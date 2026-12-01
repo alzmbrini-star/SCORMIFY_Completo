@@ -19,7 +19,7 @@ BASE = 'https://slidekiln.com/backend'
 MAX_INPUT = 32 * 1024 * 1024
 MAX_DOCUMENT = 32 * 1024 * 1024
 MAX_ZIP = 24 * 1024 * 1024
-VERSION = 'slidekiln-2026-11-27-v3'
+VERSION = 'slidekiln-2026-11-30-v4'
 
 # Install before the vendor player: its window-level keyboard navigation must
 # not consume native media keys or prevent the browser's default Play/Pause.
@@ -33,10 +33,11 @@ window.addEventListener('keyup',e=>{if(mediaEvent(e)&&keys.has(e.key))e.stopImme
 
 def runtime_document(html):
     """Non-persistent compatibility fix for new and already imported decks."""
-    from services.slidekiln_text import TEXT_FLIP_CSS
+    from services.slidekiln_text import TEXT_FLIP_CSS, TEXT_FLIP_ID, readable_text_markup, remove_legacy_text_css
+    html = readable_text_markup(remove_legacy_text_css(html))
     additions=''
     if 'id="sk-media-keyboard-v1"' not in html:additions+=MEDIA_KEYS
-    if 'id="sk-readable-text-flips-v1"' not in html:additions+=TEXT_FLIP_CSS
+    if 'id="'+TEXT_FLIP_ID+'"' not in html:additions+=TEXT_FLIP_CSS
     return re.sub(r'(<head\b[^>]*>)',lambda m:m[0]+additions,html,count=1,flags=re.I) if additions else html
 
 
