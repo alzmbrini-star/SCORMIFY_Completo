@@ -1694,7 +1694,9 @@ async def _astryx_display_response(file_path, version, request=None):
             'Content-Security-Policy': "sandbox allow-scripts allow-popups; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
             'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=0, must-revalidate'}
         if await asyncio.to_thread(streamed_document, file_path):
-            return FileResponse(file_path, media_type='text/html', headers=headers)
+            from services.slidekiln_audio import compatible_file
+            compatible = await asyncio.to_thread(compatible_file, file_path)
+            return FileResponse(compatible, media_type='text/html', headers=headers)
         document = await asyncio.to_thread(file_path.read_text, encoding='utf-8')
         return Response(runtime_document(document), media_type='text/html', headers=headers)
     from services.astryx_images import display_image, VERSION

@@ -36,6 +36,8 @@ window.addEventListener('keyup',e=>{if(mediaEvent(e)&&keys.has(e.key))e.stopImme
 def runtime_document(html):
     """Non-persistent compatibility fix for new and already imported decks."""
     from services.slidekiln_text import TEXT_FLIP_CSS, TEXT_FLIP_ID, readable_text_markup, remove_legacy_text_css
+    from services.slidekiln_audio import install
+    html = install(html)
     html = readable_text_markup(remove_legacy_text_css(html))
     additions=''
     if 'id="sk-media-keyboard-v1"' not in html:additions+=MEDIA_KEYS
@@ -262,6 +264,8 @@ def inline_module_assets(html, assets_dir):
         from services.export_media_stream import CURRENT, encode_document
         stream = CURRENT.get()
         if stream and streamed_document(path):
+            from services.slidekiln_audio import compatible_file
+            path = compatible_file(path)
             return 'data-sk-src="data:text/html;base64,' + stream.add('file', str(path)) + '"'
         document = runtime_document(path.read_text(encoding='utf-8'))
         # Keep large nested packages compact through escaping and rendering.
