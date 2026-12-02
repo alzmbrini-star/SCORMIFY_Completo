@@ -333,8 +333,15 @@ async def generate_standalone_html(project, assets_dir, base_url='', questions=N
     from services.streaming_html import JsonArraySpool
     if output_path is None:
         return await _generate_standalone_html(project, assets_dir, base_url, questions, backend_url, tutor_config)
-    with JsonArraySpool() as slides:
-        return await _generate_standalone_html(project, assets_dir, base_url, questions, backend_url, tutor_config, output_path, slides)
+    from services.export_media_stream import CURRENT, MediaStream
+    stream = MediaStream()
+    token = CURRENT.set(stream)
+    try:
+        with JsonArraySpool() as slides:
+            return await _generate_standalone_html(project, assets_dir, base_url, questions, backend_url, tutor_config, output_path, slides)
+    finally:
+        CURRENT.reset(token)
+        stream.close()
 
 
 async def _generate_standalone_html(

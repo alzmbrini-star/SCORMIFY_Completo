@@ -81,7 +81,7 @@ export default function SlideKilnImport({ companyId, onComplete }) {
   const attention=job&&!['awaiting_approval','processing','recovering','completed','expired'].includes(job.status);
   return <section className="space-y-3 text-sm" aria-label="Importar PPTX com SlideKiln">
     <p>Preserva a apresentação em <strong>um bloco interativo</strong>, com navegação interna. Não separa objetos ou slides nativos do Editor. Seus cursos atuais não são alterados.</p>
-    <p className="text-muted-foreground">PPTX até 32 MB; ZIP convertido até 24 MB e pacote autocontido até 32 MB. Pacotes maiores usam armazenamento em blocos, sem reduzir a qualidade das mídias. Compatibilidade varia conforme o arquivo.</p>
+    <p className="text-muted-foreground">PPTX até 32 MB; ZIP convertido até 128 MB, descompactado até 256 MB e pacote autocontido até 384 MB. Recebimento, armazenamento e exportação em blocos, sem recomprimir mídias. Recuperar reutiliza o pacote existente: não reconverte nem gera nova cobrança de conversão. Compatibilidade varia conforme o arquivo.</p>
     {!config?<p>Consultando configuração…</p>:!config.configured?<p role="status">Configure SLIDEKILN_API_KEY no Render. Nunca informe a chave aqui. O ConvertAPI continua disponível.</p>:<>
       {!running(job)&&<label className="block">Preparar orçamento (ainda não converte)<input className="block w-full mt-2" type="file" accept=".pptx" disabled={busy} onChange={upload}/></label>}
     </>}

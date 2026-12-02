@@ -4,6 +4,7 @@ Only new projects are created. Uncertain paid calls are never retried.
 import asyncio
 import hashlib
 import uuid
+from tempfile import TemporaryDirectory
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import httpx
@@ -21,6 +22,7 @@ from models import Project, Slide, SlideElement
 
 router = APIRouter(tags=['SlideKiln PPT'])
 _cover_lock = asyncio.Semaphore(1)
+_import_lock = asyncio.Semaphore(1)
 
 
 @router.get('/projects/{project_id}/slidekiln-cover')
@@ -29,7 +31,7 @@ async def course_cover(project_id: str, user=Depends(require_auth)):
     import json
     import re
     from services.slidekiln_cover import VERSION, build_cover
-    from services.asset_store import retrieve_asset_async
+    from services.asset_store import restore_asset_to_path
     project=await load_authorized_project(project_id,user)
     first=(project.get('course',{}).get('slides') or [{}])[0]
     element=next((el for el in first.get('elements',[]) if el.get('type')=='html' and el.get('source')=='slidekiln'),None)
@@ -40,11 +42,8 @@ async def course_cover(project_id: str, user=Depends(require_auth)):
     path=folder/match[1]
     async with _cover_lock:
         if not path.is_file():
-            data,_=await retrieve_asset_async(deps.db,project_id,match[1])
-            if not data:raise HTTPException(404,'Pacote convertido indisponível. Nenhuma conversão foi solicitada.')
-            folder.mkdir(parents=True,exist_ok=True)
-            await asyncio.to_thread(path.write_bytes,data)
-            del data
+            if not await restore_asset_to_path(deps.db,project_id,match[1],path):
+                raise HTTPException(404,'Pacote convertido indisponível. Nenhuma conversão foi solicitada.')
         if path.stat().st_size>sk.MAX_DOCUMENT:raise HTTPException(413,'Pacote excede o limite seguro.')
         def prepare():
             digest=hashlib.sha256()
@@ -222,7 +221,15 @@ async def progress(ident, phase, message, **extra):
 
 
 async def produce(ident, recovery=False):
+    async with _import_lock:
+        with TemporaryDirectory(prefix='sk-import-') as directory:
+            await _produce(ident, recovery, Path(directory))
+
+
+async def _produce(ident, recovery, directory):
     job = await deps.db.slidekiln_jobs.find_one({'id': ident})
+    package = directory / 'package.zip'
+    document = directory / 'document.html'
     submitted = False
     try:
         if not job:
@@ -232,7 +239,16 @@ async def produce(ident, recovery=False):
         result = {'stats':{'warnings':job.get('warnings') or []}}
         if job.get('packageBlob'):
             stream = await packages().open_download_stream(job['packageBlob'])
-            package = await stream.read()
+            try:
+                size = 0
+                with package.open('wb') as target:
+                    while block := await stream.read(256 * 1024):
+                        size += len(block)
+                        if size > sk.MAX_ZIP:
+                            raise ValueError('Pacote salvo excede 128 MB; nenhuma conversão foi solicitada.')
+                        target.write(block)
+            finally:
+                await stream.close()
         else:
             async with httpx.AsyncClient(timeout=120, follow_redirects=False) as client:
                 provider_id = job.get('providerJobId')
@@ -260,14 +276,15 @@ async def produce(ident, recovery=False):
                 else:
                     raise TimeoutError('O resultado não foi confirmado no prazo; consulte o acompanhamento. Não haverá reconversão automática.')
                 await progress(ident,'downloading','Conversão concluída. Baixando o pacote existente para o SCORMIFY.')
-                package = await sk.download(client, provider_id)
-            blob = await packages().upload_from_stream(ident+'.zip',package,
-                metadata={'jobId':ident,'ownerId':job['ownerId'],'companyId':job.get('companyId')})
+                await sk.download(client, provider_id, package)
+            with package.open('rb') as source:
+                blob = await packages().upload_from_stream(ident+'.zip',source,
+                    metadata={'jobId':ident,'ownerId':job['ownerId'],'companyId':job.get('companyId')})
             job['packageBlob'] = blob
             await progress(ident,'validating','Pacote salvo. Validando conteúdo e mídias.',packageBlob=blob,
                 warnings=(result.get('stats') or {}).get('warnings',[]))
         await progress(ident,'importing','Preparando o novo projeto. Os cursos existentes não são alterados.')
-        document = await asyncio.to_thread(sk.offline_document, package)
+        await asyncio.to_thread(sk.offline_document_file, package, document)
         # A fresh project and asset namespace; never update an existing course.
         pending_id = job.get('pendingProjectId') or str(uuid.uuid4())
         await progress(ident,'saving','Salvando o novo projeto e suas mídias.',pendingProjectId=pending_id)
@@ -283,7 +300,8 @@ async def produce(ident, recovery=False):
         folder = deps.PROJECTS_DIR / project.id / 'assets'
         folder.mkdir(parents=True, exist_ok=True)
         asset = folder / filename
-        await asyncio.to_thread(asset.write_text, document, encoding='utf-8')
+        import shutil
+        await asyncio.to_thread(shutil.copyfile, document, asset)
         if not await store_asset_async(deps.db, project.id, filename, str(asset)):
             raise ValueError('Não foi possível persistir o pacote. Não houve nova chamada ao provedor.')
         project.course.slides = [Slide(title=project.name, width=1280, height=800, elements=[SlideElement(

@@ -359,6 +359,17 @@ IMSMD_XSD = '''<?xml version="1.0" encoding="UTF-8"?>
 </xsd:schema>'''
 
 def export_scorm_package(project: Project, storage_dir: str, output_dir: str, questions: list = None, tutor_config: dict = None, backend_url: str = "", gamification_config: dict = None) -> str:
+    from services.export_media_stream import CURRENT, MediaStream
+    stream = MediaStream()
+    token = CURRENT.set(stream)
+    try:
+        return _export_scorm_package(project, storage_dir, output_dir, questions, tutor_config, backend_url, gamification_config)
+    finally:
+        CURRENT.reset(token)
+        stream.close()
+
+
+def _export_scorm_package(project: Project, storage_dir: str, output_dir: str, questions: list = None, tutor_config: dict = None, backend_url: str = "", gamification_config: dict = None) -> str:
     """
     Export a project as a SCORM 1.2 package
     Returns the path to the generated ZIP file

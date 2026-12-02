@@ -17,9 +17,11 @@ import httpx
 
 BASE = 'https://slidekiln.com/backend'
 MAX_INPUT = 32 * 1024 * 1024
-MAX_DOCUMENT = 32 * 1024 * 1024
-MAX_ZIP = 24 * 1024 * 1024
-VERSION = 'slidekiln-2026-11-30-v4'
+MAX_DOCUMENT = 384 * 1024 * 1024
+MAX_ZIP = 128 * 1024 * 1024
+MAX_EXPANDED = 256 * 1024 * 1024
+VERSION = 'slidekiln-2026-12-02-v5'
+STREAM_MARKER = '<!--scormify-sk-stream-v5-->'
 
 # Install before the vendor player: its window-level keyboard navigation must
 # not consume native media keys or prevent the browser's default Play/Pause.
@@ -103,7 +105,7 @@ async def status(client, ident):
     return response.json()
 
 
-async def download(client, ident):
+async def download(client, ident, destination=None):
     # Capability download redirects are followed only to the provider's GCS host.
     url = BASE + '/v1/jobs/' + ident + '/download'
     for _ in range(4):
@@ -116,20 +118,32 @@ async def download(client, ident):
                     raise ValueError('Destino de download inesperado; nenhuma credencial foi enviada.')
                 continue
             response.raise_for_status()
-            output = bytearray()
-            async for chunk in response.aiter_bytes():
-                output.extend(chunk)
-                if len(output) > MAX_ZIP:
-                    raise ValueError('Pacote convertido excede 24 MB. Nenhuma nova conversão será iniciada automaticamente.')
-            return bytes(output)
+            output = io.BytesIO() if destination is None else open(destination, 'wb')
+            size = 0
+            try:
+                async for chunk in response.aiter_bytes(chunk_size=256 * 1024):
+                    size += len(chunk)
+                    if size > MAX_ZIP:
+                        raise ValueError('Pacote convertido excede 128 MB. Nenhuma nova conversão será iniciada automaticamente.')
+                    output.write(chunk)
+                return output.getvalue() if destination is None else size
+            finally:
+                output.close()
     raise ValueError('Download excedeu o limite de redirecionamentos.')
 
 
-def offline_document(data):
-    files = safe_zip(data)
+def offline_document(data, *, files=None, media=None):
+    files = safe_zip(data) if files is None else files
     if not {'index.html', 'assets/player.js', 'assets/styles.css'} <= files.keys():
         raise ValueError('Formato do pacote SlideKiln não reconhecido.')
-    raw = files['index.html'].decode('utf-8')
+    def text(name):
+        item = files[name]
+        if media:
+            if item.stat().st_size > 16 * 1024 * 1024:
+                raise ValueError('Estrutura HTML/CSS/JS excede o limite seguro de 16 MB por arquivo.')
+            item = item.read_bytes()
+        return item.decode('utf-8')
+    raw = text('index.html')
 
     def resource(url, base=''):
         parts = urlsplit(url)
@@ -138,15 +152,17 @@ def offline_document(data):
         path = posixpath.normpath(posixpath.join(base, unquote(parts.path)))
         if path not in files or path.startswith('../'):
             raise ValueError('Recurso ausente no pacote: ' + path[:100])
+        if media:
+            return media.file(files[path])
         mime = mimetypes.guess_type(path)[0] or 'application/octet-stream'
         return 'data:' + mime + ';base64,' + base64.b64encode(files[path]).decode('ascii')
 
-    css = files['assets/styles.css'].decode('utf-8')
+    css = text('assets/styles.css')
     css = re.sub(r'url\([\'\"]?([^\)\'\"]+)[\'\"]?\)', lambda m: 'url("' + resource(m[1], 'assets') + '")', css)
     if '@import' in css.lower():
         raise ValueError('Folha de estilos externa não permitida.')
     raw = re.sub(r'<link\b[^>]*href=[\'\"]assets/styles.css[\'\"][^>]*>', lambda _: '<style>' + css + '</style>', raw, flags=re.I)
-    js = files['assets/player.js'].decode('utf-8').replace('</script', '<\\/script')
+    js = text('assets/player.js').replace('</script', '<\\/script')
     raw = re.sub(r'<script\b[^>]*src=[\'\"]assets/player.js[\'\"][^>]*>\s*</script>', lambda _: '<script>' + js + '</script>', raw, flags=re.I)
     raw = re.sub(r'\b(src|poster)=[\'\"]([^\'\"]+)[\'\"]', lambda m: m[1] + '="' + resource(m[2]) + '"', raw, flags=re.I)
     # Inline SVG assets may reference media through href/xlink:href.
@@ -157,8 +173,53 @@ def offline_document(data):
     raw = raw.replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '">', 1)
     raw = runtime_document(raw.replace('</body>', MOBILE + '</body>'))
     if len(raw.encode('utf-8')) > MAX_DOCUMENT:
-        raise ValueError('Apresentação interativa excede 32 MB após incorporação. O pacote existente pode ser recuperado enquanto disponível; nenhuma nova conversão será iniciada automaticamente.')
+        raise ValueError('Apresentação interativa excede 384 MB após incorporação. Nenhuma nova conversão será iniciada automaticamente.')
     return raw
+
+
+def offline_document_file(package, destination):
+    """Bounded extraction and base64 expansion on disk, never all media in RAM."""
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from services.export_media_stream import MediaStream
+    if Path(package).stat().st_size > MAX_ZIP:
+        raise ValueError('Pacote convertido excede 128 MB. Nenhuma nova conversão será iniciada automaticamente.')
+    with TemporaryDirectory(prefix='sk-package-') as folder:
+        files = {}
+        with zipfile.ZipFile(package) as archive:
+            entries = archive.infolist()
+            if len(entries) > 8000 or sum(e.file_size for e in entries) > MAX_EXPANDED:
+                raise ValueError('Pacote excede 256 MB de descompactação segura.')
+            total = 0
+            for entry in entries:
+                name = entry.orig_filename
+                if entry.is_dir():
+                    continue
+                if (name in files or '\\' in name or '\x00' in name or
+                    PurePosixPath(name).is_absolute() or '..' in PurePosixPath(name).parts or
+                    ':' in name or (entry.external_attr >> 16) & 0o170000 == 0o120000 or entry.flag_bits & 1):
+                    raise ValueError('Pacote contém caminho ou entrada não permitida.')
+                path = Path(folder) / str(len(files)) / Path(name).name
+                path.parent.mkdir()
+                with archive.open(entry) as source, path.open('wb') as target:
+                    while block := source.read(256 * 1024):
+                        total += len(block)
+                        if total > MAX_EXPANDED:
+                            raise ValueError('Pacote excede o limite seguro de descompactação.')
+                        target.write(block)
+                files[name] = path
+        media = MediaStream()
+        try:
+            document = offline_document(None, files=files, media=media)
+            document = document.replace('<head>', '<head>' + STREAM_MARKER, 1)
+            media.write(destination, document, max_bytes=MAX_DOCUMENT)
+        finally:
+            media.close()
+
+
+def streamed_document(path):
+    with open(path, 'rb') as source:
+        return STREAM_MARKER.encode() in source.read(4096)
 
 
 MOBILE = '''<style>
@@ -198,9 +259,11 @@ def inline_module_assets(html, assets_dir):
         if path.stat().st_size > MAX_DOCUMENT:
             raise ValueError('Pacote SlideKiln excede o limite de exportação segura.')
         # Patch only the response/export copy; never rewrite stored originals.
-        document = runtime_document(path.read_text(encoding='utf-8'))
         from services.export_media_stream import CURRENT, encode_document
         stream = CURRENT.get()
+        if stream and streamed_document(path):
+            return 'data-sk-src="data:text/html;base64,' + stream.add('file', str(path)) + '"'
+        document = runtime_document(path.read_text(encoding='utf-8'))
         # Keep large nested packages compact through escaping and rendering.
         # Exact payloads expand only at final file write, not in every HTML copy.
         if stream:

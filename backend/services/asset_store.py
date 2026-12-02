@@ -44,26 +44,31 @@ async def store_asset_async(db, project_id: str, filename: str, file_path: str):
     """Store a file in MongoDB using an existing async motor db connection.
     This is the PREFERRED method for all async contexts (routes, services)."""
     try:
-        with open(file_path, 'rb') as f:
-            raw_data = f.read()
-        
-        if _chunked_slidekiln(filename, len(raw_data)):
-            digest = hashlib.sha256(raw_data).hexdigest()
+        size = Path(file_path).stat().st_size
+        if _chunked_slidekiln(filename, size):
+            digest_state = hashlib.sha256()
+            with open(file_path, 'rb') as source:
+                while block := source.read(256 * 1024):
+                    digest_state.update(block)
+            digest = digest_state.hexdigest()
             previous = await db.project_assets.find_one({'project_id':project_id,'filename':filename},
                 {'gridfs_id':1,'sha256':1})
             if previous and previous.get('gridfs_id') and previous.get('sha256') == digest:
                 return True
             bucket = AsyncIOMotorGridFSBucket(db, bucket_name='slidekiln_assets')
-            ident = await bucket.upload_from_stream(filename, raw_data,
-                metadata={'project_id': project_id, 'filename': filename})
+            with open(file_path, 'rb') as source:
+                ident = await bucket.upload_from_stream(filename, source,
+                    metadata={'project_id': project_id, 'filename': filename})
             try:
                 await db.project_assets.update_one({'project_id':project_id,'filename':filename},
                     {'$set':{'project_id':project_id,'filename':filename,'gridfs_id':ident,
-                             'content_type':'text/html','size':len(raw_data),'sha256':digest},'$unset':{'data':''}},upsert=True)
+                             'content_type':'text/html','size':size,'sha256':digest},'$unset':{'data':''}},upsert=True)
             except Exception:
                 await bucket.delete(ident)
                 raise
             return True
+        with open(file_path, 'rb') as source:
+            raw_data = source.read()
         data_b64 = base64.b64encode(raw_data).decode('ascii')
         content_type = _get_content_type(filename)
         
@@ -91,9 +96,15 @@ def store_asset_sync(mongo_url: str, db_name: str, project_id: str, filename: st
     NOTE: This creates a new MongoClient per call. For batch operations, use
     the unified startup_asset_sync in server.py which reuses a single client."""
     try:
+        size = Path(file_path).stat().st_size
         with open(file_path, 'rb') as f:
-            raw = f.read()
-            data = None if _chunked_slidekiln(filename, len(raw)) else base64.b64encode(raw).decode('ascii')
+            if _chunked_slidekiln(filename, size):
+                state = hashlib.sha256()
+                while block := f.read(256 * 1024):state.update(block)
+                digest = state.hexdigest()
+                data = None
+            else:
+                data = base64.b64encode(f.read()).decode('ascii')
 
         content_type = _get_content_type(filename)
 
@@ -110,19 +121,19 @@ def store_asset_sync(mongo_url: str, db_name: str, project_id: str, filename: st
         )
         db = client[db_name]
         if data is None:
-            digest = hashlib.sha256(raw).hexdigest()
             previous = db.project_assets.find_one({'project_id':project_id,'filename':filename},
                 {'gridfs_id':1,'sha256':1})
             if previous and previous.get('gridfs_id') and previous.get('sha256') == digest:
                 client.close()
                 return
             bucket = GridFSBucket(db, bucket_name='slidekiln_assets')
-            ident = bucket.upload_from_stream(filename, raw,
-                metadata={'project_id':project_id,'filename':filename})
+            with open(file_path, 'rb') as source:
+                ident = bucket.upload_from_stream(filename, source,
+                    metadata={'project_id':project_id,'filename':filename})
             try:
                 db.project_assets.update_one({'project_id':project_id,'filename':filename},
                     {'$set':{'project_id':project_id,'filename':filename,'gridfs_id':ident,
-                             'content_type':'text/html','size':len(raw),'sha256':digest},'$unset':{'data':''}},upsert=True)
+                             'content_type':'text/html','size':size,'sha256':digest},'$unset':{'data':''}},upsert=True)
             except Exception:
                 bucket.delete(ident)
                 raise
@@ -182,6 +193,36 @@ def retrieve_asset_sync(mongo_url: str, db_name: str, project_id: str, filename:
     except Exception as e:
         logger.warning(f"Failed to retrieve asset from MongoDB: {e}")
         return False
+
+
+async def restore_asset_to_path(db, project_id, filename, destination):
+    """Restore large executable modules atomically with bounded memory."""
+    import uuid
+    target = Path(destination)
+    partial = target.with_name(target.name + '.' + uuid.uuid4().hex + '.partial')
+    try:
+        doc = await db.project_assets.find_one({'project_id':project_id,'filename':filename}, {'_id':0})
+        if not doc or not (doc.get('gridfs_id') or doc.get('data')):
+            return False
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with partial.open('wb') as output:
+            if doc.get('gridfs_id'):
+                source = await AsyncIOMotorGridFSBucket(db,bucket_name='slidekiln_assets').open_download_stream(doc['gridfs_id'])
+                try:
+                    total = 0
+                    while block := await source.read(256 * 1024):
+                        total += len(block)
+                        if total > 384 * 1024 * 1024:
+                            raise ValueError('Pacote salvo excede o limite seguro.')
+                        output.write(block)
+                finally:
+                    await source.close()
+            else:
+                output.write(base64.b64decode(doc['data']))
+        partial.replace(target)
+        return True
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 async def retrieve_asset_async(db, project_id: str, filename: str) -> tuple:

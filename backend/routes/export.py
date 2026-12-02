@@ -1662,6 +1662,11 @@ async def serve_asset(project_id: str, filename: str, request: Request, astryx_i
     # Fallback: try to restore from MongoDB (production ephemeral storage)
     if db is not None:
         try:
+            if filename.endswith('.sk.html'):
+                from services.asset_store import restore_asset_to_path
+                if await restore_asset_to_path(db, project_id, filename, file_path):
+                    return await _astryx_display_response(file_path, astryx_image, request)
+                raise HTTPException(404, 'Pacote convertido não disponível.')
             from services.asset_store import retrieve_asset_async
             data, content_type = await retrieve_asset_async(db, project_id, filename)
             if data:
@@ -1684,11 +1689,14 @@ async def _astryx_display_response(file_path, version, request=None):
     # Converted executable HTML must never run as the authenticated app origin,
     # even when somebody opens the asset directly instead of our sandboxed iframe.
     if file_path.name.endswith('.sk.html'):
-        from services.slidekiln import runtime_document
-        document = await asyncio.to_thread(file_path.read_text, encoding='utf-8')
-        return Response(runtime_document(document), media_type='text/html', headers={
+        from services.slidekiln import runtime_document, streamed_document
+        headers = {
             'Content-Security-Policy': "sandbox allow-scripts allow-popups; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
-            'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=0, must-revalidate'})
+            'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=0, must-revalidate'}
+        if await asyncio.to_thread(streamed_document, file_path):
+            return FileResponse(file_path, media_type='text/html', headers=headers)
+        document = await asyncio.to_thread(file_path.read_text, encoding='utf-8')
+        return Response(runtime_document(document), media_type='text/html', headers=headers)
     from services.astryx_images import display_image, VERSION
     if version == VERSION:
         optimized = await asyncio.to_thread(display_image, file_path)

@@ -91,13 +91,17 @@ class MediaStream:
         for offset in range(start, end, CHUNK):
             yield text[offset:min(offset + CHUNK, end)].encode('utf-8')
 
-    def write(self, path, text):
+    def write(self, path, text, max_bytes=None):
         # A failed expansion must never leave a seemingly complete download.
         path = Path(path)
         partial = path.with_name(path.name + '.partial-' + uuid.uuid4().hex)
         try:
             with partial.open('wb') as target:
+                size = 0
                 for block in self.chunks(text):
+                    size += len(block)
+                    if max_bytes is not None and size > max_bytes:
+                        raise ValueError('Pacote autocontido excede o limite seguro de tamanho.')
                     target.write(block)
             partial.replace(path)
         finally:

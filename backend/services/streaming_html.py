@@ -17,10 +17,25 @@ def write_json(target, value):
         value.copy_to(target)
     elif isinstance(value, str):
         target.write('"')
-        for offset in range(0, len(value), CHUNK):
-            # Escape '<' for ALL script end-tag casings, including mixed case.
-            encoded = json.dumps(value[offset:offset + CHUNK], ensure_ascii=False)[1:-1]
-            target.write(encoded.replace('<', '\\u003c').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029'))
+        from services.export_media_stream import CURRENT
+        stream = CURRENT.get()
+        def literal(text):
+            for offset in range(0, len(text), CHUNK):
+                encoded = json.dumps(text[offset:offset + CHUNK], ensure_ascii=False)[1:-1]
+                target.write(encoded.replace('<', '\\u003c').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029'))
+        position = 0
+        if stream:
+            for match in stream.pattern.finditer(value):
+                literal(value[position:match.start()])
+                # Only file/base64 tokens are emitted here; their expansion is
+                # ASCII base64, safe inside JSON and script string literals.
+                kind,_ = stream.entries[int(match[1])]
+                if kind not in ('file','base64','literal_file'):
+                    raise ValueError('Token de mídia inválido para JSON.')
+                for block in stream.chunks(match[0]):
+                    target.write(block.decode('ascii'))
+                position = match.end()
+        literal(value[position:])
         target.write('"')
     elif isinstance(value, dict):
         target.write('{')

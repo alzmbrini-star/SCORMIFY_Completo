@@ -107,13 +107,14 @@ async def test_worker_recovers_without_original_input_or_billable_submit(monkeyp
     monkeypatch.setattr(route.deps,'PROJECTS_DIR',tmp_path)
     source=Mock(open_download_stream=AsyncMock(side_effect=AssertionError('must not reopen/reupload PPT')),delete=AsyncMock())
     monkeypatch.setattr(route,'bucket',lambda:source)
-    saved=Mock(open_download_stream=AsyncMock(return_value=Mock(read=AsyncMock(return_value=b'previous-zip'))),
+    saved=Mock(open_download_stream=AsyncMock(return_value=Mock(read=AsyncMock(side_effect=[b'previous-zip',b'']),close=AsyncMock())),
                upload_from_stream=AsyncMock(return_value='saved-zip'))
     monkeypatch.setattr(route,'packages',lambda:saved)
     monkeypatch.setattr(sk,'submit',AsyncMock(side_effect=AssertionError('no paid conversion')))
     monkeypatch.setattr(sk,'status',AsyncMock(return_value={'state':'succeeded','stats':{'warnings':[]}}))
-    monkeypatch.setattr(sk,'download',AsyncMock(return_value=b'previous-zip'))
-    monkeypatch.setattr(sk,'offline_document',lambda package:'<html><head></head><body>original</body></html>')
+    async def download(_client,_ident,destination):destination.write_bytes(b'previous-zip')
+    monkeypatch.setattr(sk,'download',AsyncMock(side_effect=download))
+    monkeypatch.setattr(sk,'offline_document_file',lambda package,destination:destination.write_text('<html><head></head><body>original</body></html>'))
     monkeypatch.setattr(route,'store_asset_async',AsyncMock(return_value=True))
     await route.produce(job['id'],True)
     assert job['status']=='completed' and job['packageBlob']=='saved-zip'
@@ -131,8 +132,8 @@ async def test_interrupted_finalization_reuses_own_project_without_edit(monkeypa
     job=record();job.update(status='recovering',packageBlob='zip',pendingProjectId=str(uuid.uuid4()))
     _,projects=setup_job(monkeypatch,job)
     projects.find_one.return_value={'id':job['pendingProjectId'],'importJobId':job['id'],'userId':job['ownerId']}
-    monkeypatch.setattr(route,'packages',lambda:Mock(open_download_stream=AsyncMock(return_value=Mock(read=AsyncMock(return_value=b'zip')))))
-    monkeypatch.setattr(sk,'offline_document',lambda _: '<html>safe</html>')
+    monkeypatch.setattr(route,'packages',lambda:Mock(open_download_stream=AsyncMock(return_value=Mock(read=AsyncMock(side_effect=[b'zip',b'']),close=AsyncMock()))))
+    monkeypatch.setattr(sk,'offline_document_file',lambda _,destination:destination.write_text('<html>safe</html>'))
     await route.produce(job['id'],True)
     assert job['status']=='completed' and job['projectId']==job['pendingProjectId']
     projects.insert_one.assert_not_awaited();projects.update_one.assert_not_awaited()
@@ -147,7 +148,7 @@ def test_document_larger_than_old_limit_preserves_original_image_bytes():
     document=sk.offline_document(package.getvalue())
     assert 10*1024*1024<len(document.encode())<sk.MAX_DOCUMENT
     assert base64.b64encode(image).decode() in document
-    assert sk.MAX_DOCUMENT==32*1024*1024
+    assert sk.MAX_DOCUMENT==384*1024*1024
 
 
 @pytest.mark.asyncio

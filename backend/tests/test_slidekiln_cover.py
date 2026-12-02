@@ -50,8 +50,12 @@ async def test_old_and_future_imports_get_cached_cover_without_provider_or_cours
     monkeypatch.setattr(route,'load_authorized_project',AsyncMock(return_value=project))
     monkeypatch.setattr(route.deps,'PROJECTS_DIR',tmp_path)
     database=Mock();monkeypatch.setattr(route.deps,'db',database)
-    restore=AsyncMock(return_value=(document().encode(),'text/html'))
-    monkeypatch.setattr('services.asset_store.retrieve_asset_async',restore)
+    async def restore_file(_db,_pid,_filename,path):
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_text(document(),encoding='utf-8')
+        return True
+    restore=AsyncMock(side_effect=restore_file)
+    monkeypatch.setattr('services.asset_store.restore_asset_to_path',restore)
     submit=AsyncMock(side_effect=AssertionError('No conversions permitted'))
     monkeypatch.setattr(provider,'submit',submit)
     first=await route.course_cover(PID,{'role':'super_admin'})
@@ -66,7 +70,7 @@ async def test_old_and_future_imports_get_cached_cover_without_provider_or_cours
 async def test_authorization_precedes_asset_access(tmp_path,monkeypatch):
     guard=AsyncMock(side_effect=HTTPException(404,'Project not found'))
     monkeypatch.setattr(route,'load_authorized_project',guard)
-    restore=AsyncMock();monkeypatch.setattr('services.asset_store.retrieve_asset_async',restore)
+    restore=AsyncMock();monkeypatch.setattr('services.asset_store.restore_asset_to_path',restore)
     with pytest.raises(HTTPException):await route.course_cover(PID,{'companyId':'other'})
     restore.assert_not_awaited()
 
