@@ -301,6 +301,8 @@ from routes import music_studio as music_studio_routes
 app.include_router(music_studio_routes.router, prefix="/api")
 from routes import slidekiln as slidekiln_routes
 app.include_router(slidekiln_routes.router, prefix="/api")
+from routes import ppt_assessments as ppt_assessments_routes
+app.include_router(ppt_assessments_routes.router, prefix="/api")
 from routes import gamma as gamma_routes
 app.include_router(gamma_routes.router, prefix="/api")
 from routes import video_library as video_library_routes

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useMemo } from 'react';
+import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useProject } from '../contexts/ProjectContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -30,6 +30,7 @@ import { toast } from 'sonner';
 import CompanySelector from '../components/CompanySelector';
 import GammaCreateDialog from '../components/GammaCreateDialog';
 import SlideKilnImport from '../components/SlideKilnImport';
+import PptFinalAssessments from '../components/PptFinalAssessments';
 import {
   Plus,
   Upload,
@@ -90,6 +91,9 @@ export default function Dashboard() {
   const [showNewProjectDialog, setShowNewProjectDialog] = useState(false);
   const [showUploadDialog, setShowUploadDialog] = useState(false);
   const [pptProvider, setPptProvider] = useState('convertapi');
+  const [postAssessments,setPostAssessments]=useState(false);
+  const postAssessmentsRef=useRef(false);
+  const [assessmentProjectId,setAssessmentProjectId]=useState(null);
   useCreatorHelpNavigation({'new-project':()=>setShowNewProjectDialog(true),import:()=>setShowUploadDialog(true)});
   const [showRenameDialog, setShowRenameDialog] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
@@ -103,6 +107,11 @@ export default function Dashboard() {
   const [processingStatus, setProcessingStatus] = useState('');
   const fileInputRef = useRef(null);
   const API_URL = getApiUrl();
+  const finishPptImport=useCallback(id=>{
+    setShowUploadDialog(false);fetchProjects();
+    if(postAssessmentsRef.current)setAssessmentProjectId(id);
+    else navigate(`/editor/${id}`);
+  },[fetchProjects,navigate]);
 
   // Dashboard metrics
   const [metrics, setMetrics] = useState(null);
@@ -203,7 +212,7 @@ export default function Dashboard() {
             toast.success('PowerPoint imported successfully!');
             fetchProjects();
             if (status.result?.projectId) {
-              navigate(`/editor/${status.result.projectId}`);
+              finishPptImport(status.result.projectId);
             }
           } else if (status.status === 'failed') {
             clearInterval(interval);
@@ -227,7 +236,7 @@ export default function Dashboard() {
       }, 1000);
     }
     return () => clearInterval(interval);
-  }, [processingJobId, checkJobStatus, fetchProjects, navigate]);
+  }, [processingJobId, checkJobStatus, fetchProjects, navigate, finishPptImport]);
 
   const handleCreateProject = async () => {
     if (!newProjectName.trim()) {
@@ -543,9 +552,10 @@ export default function Dashboard() {
                       <option value="slidekiln">SlideKiln — apresentação interativa (PPTX)</option>
                     </select>
                   </label>}
+                  <label className="flex gap-2 text-sm border rounded p-3"><input type="checkbox" checked={postAssessments} disabled={!!processingJobId} onChange={e=>{setPostAssessments(e.target.checked);postAssessmentsRef.current=e.target.checked;}}/>Adicionar avaliações ao final após converter — extração ou IA, prévia editável e orçamento antes da IA. Não gera avaliações nem cobra IA ao importar.</label>
                   {pptProvider === 'slidekiln' ? <>
                     <CompanySelector value={uploadCompanyId} onChange={setUploadCompanyId} testIdPrefix="slidekiln-company"/>
-                    <SlideKilnImport companyId={uploadCompanyId} onComplete={id=>{setShowUploadDialog(false);fetchProjects();navigate(`/editor/${id}`);}}/>
+                    <SlideKilnImport companyId={uploadCompanyId} onComplete={finishPptImport}/>
                   </> : <>
                   {processingJobId ? (
                     <div className="space-y-4">
@@ -591,6 +601,7 @@ export default function Dashboard() {
           </div>
         </div>
 
+        {assessmentProjectId&&<PptFinalAssessments projectId={assessmentProjectId} onClose={()=>{const id=assessmentProjectId;setAssessmentProjectId(null);navigate(`/editor/${id}`);}} onApplied={id=>{setAssessmentProjectId(null);fetchProjects();navigate(`/editor/${id}`);}}/>}
         {/* Rename / Edit Project Dialog */}
         <Dialog open={showRenameDialog} onOpenChange={setShowRenameDialog}>
           <DialogContent>
@@ -764,6 +775,7 @@ export default function Dashboard() {
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
+                        {(project.source==='ppt'||project.importProvider==='slidekiln')&&<DropdownMenuItem onClick={e=>{e.stopPropagation();setAssessmentProjectId(project.id);}}>Avaliações finais do PPT</DropdownMenuItem>}
                         <DropdownMenuItem
                           onClick={(e) => handleOpenRenameDialog(project, e)}
                           data-testid={`rename-project-${project.id}`}

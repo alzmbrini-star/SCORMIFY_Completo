@@ -262,6 +262,15 @@ async def _produce(ident, recovery, directory):
                     data = await stream.read()
                     if hashlib.sha256(data).hexdigest() != job['sha256']:
                         raise ValueError('Arquivo diferente do orçamento aprovado.')
+                    pending_id = job.get('pendingProjectId') or str(uuid.uuid4())
+                    job['pendingProjectId'] = pending_id
+                    await progress(ident,'reading_source','Guardando textos e notas do PPT, sem chamadas de IA.',pendingProjectId=pending_id)
+                    try:
+                        from services.ppt_assessment_source import persist_async
+                        await persist_async(deps.db,data,pending_id,deps.PROJECTS_DIR)
+                    except Exception:
+                        # Import remains available even for unsupported authored source.
+                        await progress(ident,'reading_source','Texto original indisponível; poderá ser reenviado somente para leitura.')
                     submitted = True
                     provider_id = await sk.submit(client, data, job['filename'], ident)
                     job['providerJobId'] = provider_id

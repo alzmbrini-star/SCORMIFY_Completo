@@ -183,6 +183,12 @@ def process_ppt_upload(job_id: str, file_path: str, project_id: str):
                 raise FileNotFoundError("Arquivo PPT esta vazio (0 bytes).")
             logger.info(f"PPT file found on disk: {file_path} ({file_size} bytes)")
 
+        # Capture authored text before conversion/cleanup; no AI or conversion call.
+        try:
+            from services.ppt_assessment_source import persist_sync
+            persist_sync(sync_db, file_path, project_id, PROJECTS_DIR)
+        except Exception:
+            logger.warning('PPT assessment source unavailable; converted-slide fallback remains available.')
         course = parse_pptx_high_fidelity(file_path, project_id, str(PROJECTS_DIR))
         jobs[job_id]["progress"] = 80
         jobs[job_id]["message"] = "Saving course data..."
