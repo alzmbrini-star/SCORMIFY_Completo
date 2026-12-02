@@ -10,6 +10,26 @@ jest.mock('../../../components/ui/badge',()=>({Badge:({children})=><span>{childr
 let root,container,oldFetch;
 beforeEach(()=>{global.IS_REACT_ACT_ENVIRONMENT=true;jest.useFakeTimers();mockError.mockClear();oldFetch=global.fetch;container=document.createElement('div');document.body.append(container);root=createRoot(container);});
 afterEach(async()=>{await act(async()=>root.unmount());container.remove();global.fetch=oldFetch;jest.useRealTimers();});
+test('reload observes saved faithful job and offers resume without posting a conversion',async()=>{
+  global.fetch=jest.fn(async(url)=>({ok:true,json:async()=>url.includes('faithful-status')?
+    {status:'error',resumable:true,message:'Retome as páginas salvas'}:
+    {faithfulProjectId:'interrupted',fileName:'Original.pdf',pdfExtractionStatus:{status:'cancelled'}}}));
+  await act(async()=>root.render(<PdfPreviewPanel sessionId="session" apiBase="https://backend.test"/>));
+  expect(container.textContent).toContain('Retomar Modo Fiel');
+  expect(container.textContent).toContain('Retome as páginas salvas');
+  expect(global.fetch.mock.calls.every(([,options])=>!options?.method)).toBe(true);
+});
+
+test('reload keeps observing an active job instead of starting another conversion',async()=>{
+  global.fetch=jest.fn(async(url)=>({ok:true,json:async()=>url.includes('faithful-status')?
+    {status:'processing',progress:45,message:'Página 2 salva'}:
+    {faithfulProjectId:'active',fileName:'Original.pdf',pdfExtractionStatus:{status:'cancelled'}}}));
+  await act(async()=>root.render(<PdfPreviewPanel sessionId="session" apiBase="https://backend.test"/>));
+  expect(container.querySelector('[data-testid="pdf-preview-processing"]')).not.toBeNull();
+  await act(async()=>jest.advanceTimersByTime(2000));
+  expect(global.fetch.mock.calls.filter(([url])=>url.includes('faithful-status'))).toHaveLength(2);
+  expect(global.fetch.mock.calls.every(([,options])=>!options?.method)).toBe(true);
+});
 test('permanent worker error exits polling promptly instead of retrying thirty minutes',async()=>{
   global.fetch=jest.fn(async(url,options)=>({ok:true,json:async()=> options?.method==='POST'?{projectId:'new'}:url.includes('faithful-status')?{status:'error',message:'Falha ao salvar a página 2'}:{pdfExtractionStatus:{status:'pdf_ready'},fileName:'Grande.pdf'}}));
   await act(async()=>root.render(<PdfPreviewPanel sessionId="session" apiBase="https://backend.test"/>));

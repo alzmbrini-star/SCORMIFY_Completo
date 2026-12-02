@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, X as IconX, FileText, Image as ImageIcon, Save, Sparkles, Copy } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
@@ -28,15 +28,19 @@ export default function PdfPreviewPanel({ sessionId, apiBase, onSaved, onStatusC
   const [faithfulLoading, setFaithfulLoading] = useState(false);
   const [preview, setPreview] = useState(null);
   const [images, setImages] = useState([]);
+  const mounted = useRef(true);
+  const faithfulBusy = useRef(false);
 
   useEffect(() => {
     let active = true;
     let pollTimer = null;
+    let observedFaithful = false;
+    mounted.current = true;
 
     const load = async () => {
       // If Modo Fiel is running, its own polling loop drives the UI state.
       // Don't let the normal extraction poll overwrite it.
-      if (faithfulLoading) {
+      if (faithfulBusy.current) {
         pollTimer = setTimeout(load, 2000);
         return;
       }
@@ -47,6 +51,29 @@ export default function PdfPreviewPanel({ sessionId, apiBase, onSaved, onStatusC
         });
         const sessData = sessRes.ok ? await sessRes.json() : {};
         const status = sessData?.pdfExtractionStatus?.status;
+        if (sessData.faithfulProjectId) {
+          const response = await fetch(`${apiBase}/api/projects/${sessData.faithfulProjectId}/faithful-status`, {headers:authHeaders()});
+          if (!response.ok) throw new Error('Não foi possível consultar a conversão. Atualize a tela; não é necessário reenviar o PDF.');
+          const faithful = await response.json();
+          if (!active) return;
+          if (faithful.status === 'done' && observedFaithful) {
+            if (onStatusChange) onStatusChange(false);
+            navigate(`/editor/${sessData.faithfulProjectId}`);
+            return;
+          }
+          if (faithful.status === 'processing' || faithful.status === 'error') {
+            const processing = faithful.status === 'processing';
+            observedFaithful = processing;
+            setPreview({hasPdf:true, faithfulMode:true, processing, extractionFailed:!processing,
+              fileName:sessData.fileName || '', progress:Math.max(0,faithful.progress || 0),
+              statusMessage:faithful.message || 'Conferindo conversão salva...'});
+            setImages([]);
+            if (onStatusChange) onStatusChange(processing);
+            if (processing) pollTimer = setTimeout(load, 2000);
+            setLoading(false);
+            return;
+          }
+        }
 
         if (status === 'pdf_ready') {
           // PDF uploaded and ready for Modo Fiel. Don't poll — just show CTA.
@@ -132,6 +159,7 @@ export default function PdfPreviewPanel({ sessionId, apiBase, onSaved, onStatusC
     load();
     return () => {
       active = false;
+      mounted.current = false;
       if (pollTimer) clearTimeout(pollTimer);
     };
   }, [sessionId, apiBase]);
@@ -177,6 +205,7 @@ export default function PdfPreviewPanel({ sessionId, apiBase, onSaved, onStatusC
 
   const handleGenerateFaithful = async () => {
     if (faithfulLoading) return;
+    faithfulBusy.current = true;
     setFaithfulLoading(true);
     if (onStatusChange) onStatusChange(true);
     try {
@@ -209,6 +238,7 @@ export default function PdfPreviewPanel({ sessionId, apiBase, onSaved, onStatusC
       // Poll faithful status until done
       for (let i = 0; i < 900; i++) {  // 900 * 2s = 30 min max
         await new Promise(r => setTimeout(r, 2000));
+        if (!mounted.current) return;
         try {
           const sr = await fetch(`${apiBase}/api/projects/${projectId}/faithful-status`, {
             headers: authHeaders(),
@@ -227,6 +257,7 @@ export default function PdfPreviewPanel({ sessionId, apiBase, onSaved, onStatusC
             continue;
           }
           const s = await sr.json();
+          if (!mounted.current) return;
           // Backend returns progress=-1 on transient timeout — skip update
           if (s.progress === -1) continue;
           setPreview(prev => ({
@@ -255,6 +286,8 @@ export default function PdfPreviewPanel({ sessionId, apiBase, onSaved, onStatusC
       }
       throw new Error('Tempo esgotado aguardando geracao do curso fiel');
     } catch (e) {
+      faithfulBusy.current = false;
+      if (!mounted.current) return;
       toast.error(e.message || 'Falha ao gerar em Modo Fiel');
       setPreview(prev => ({...(prev || {}), hasPdf:true, processing:false, extractionFailed:true, faithfulMode:true,
         statusMessage:e.message || 'Falha ao gerar em Modo Fiel'}));
@@ -317,7 +350,7 @@ export default function PdfPreviewPanel({ sessionId, apiBase, onSaved, onStatusC
             data-testid="pdf-faithful-mode-btn"
           >
             <Sparkles className="w-4 h-4 mr-1.5" />
-            {faithfulLoading ? 'Gerando...' : 'Gerar em Modo Fiel'}
+            {faithfulLoading ? 'Gerando...' : preview.faithfulMode ? 'Retomar Modo Fiel' : 'Gerar em Modo Fiel'}
           </Button>
         </div>
       </div>
@@ -355,7 +388,7 @@ export default function PdfPreviewPanel({ sessionId, apiBase, onSaved, onStatusC
             data-testid="pdf-faithful-mode-btn-failed"
           >
             <Sparkles className="w-4 h-4 mr-1" />
-            {faithfulLoading ? 'Gerando...' : 'Gerar em Modo Fiel'}
+            {faithfulLoading ? 'Gerando...' : preview.faithfulMode ? 'Retomar Modo Fiel' : 'Gerar em Modo Fiel'}
           </Button>
         </div>
       </div>

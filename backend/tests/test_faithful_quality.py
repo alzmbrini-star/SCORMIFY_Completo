@@ -14,9 +14,10 @@ class FaithfulQualityTests(unittest.IsolatedAsyncioTestCase):
     def test_isolated_worker_memory_fallback_preserves_png(self):
         with patch.object(pdf.subprocess,'run',side_effect=[SimpleNamespace(returncode=2),SimpleNamespace(returncode=0,stdout='{"text":"ok","width":1600,"height":900}')]) as run:
             self.assertEqual(pdf._faithful_isolated_page(Path('source.pdf'),2,Path('page.png')),'ok')
-            self.assertEqual([call.args[0][-1] for call in run.call_args_list],['3000000','1500000'])
+            self.assertEqual([call.args[0][-2] for call in run.call_args_list],['3000000','1500000'])
+            self.assertTrue(all(96 <= int(call.args[0][-1]) <= 160 for call in run.call_args_list))
             self.assertTrue(all(call.kwargs['timeout']==90 for call in run.call_args_list))
-            self.assertTrue(all(call.args[0][-2]=='page.png' for call in run.call_args_list))
+            self.assertTrue(all(call.args[0][-3]=='page.png' for call in run.call_args_list))
 
     async def test_isolated_real_page_returns_text_and_png(self):
         with tempfile.TemporaryDirectory() as folder:

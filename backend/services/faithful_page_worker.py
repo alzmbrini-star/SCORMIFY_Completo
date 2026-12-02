@@ -18,12 +18,19 @@ def main():
     # allocations. Windows local tests still use per-page process isolation.
     try:
         import resource
-        resource.setrlimit(resource.RLIMIT_AS,(256*1024*1024,256*1024*1024))
-    except (ImportError, ValueError, OSError):
+        memory_mb = int(sys.argv[5]) if len(sys.argv)>5 else 160
+        resource.setrlimit(resource.RLIMIT_AS,(memory_mb*1024*1024,memory_mb*1024*1024))
+    except ImportError:
         pass
+    except (ValueError, OSError):
+        if sys.platform.startswith('linux'):
+            sys.exit(3)  # Never render unbounded if the Linux guard failed.
     try:
         import fitz
-        source,index,target,budget=sys.argv[1:]
+        source,index,target,budget=sys.argv[1:5]
+        fitz.TOOLS.store_shrink(100)
+        # Bound decoded-image cache independently of page output resolution.
+        fitz.TOOLS.set_low_memory(True)
         with fitz.open(source) as doc:
             page=doc.load_page(int(index))
             scale=page_scale(page.rect.width,page.rect.height,max_pixels=int(budget))

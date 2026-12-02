@@ -589,6 +589,9 @@ async def agent_generate_faithful_course(
     if not s:
         raise HTTPException(404, "Session not found")
 
+    if user.get('role') != 'super_admin' and (s.get('userId') != user.get('user_id') or s.get('companyId') != user.get('companyId')):
+        raise HTTPException(404, 'Sessão não encontrada para este usuário.')
+
     # Cancel the normal extraction task (if running) to free up the thread
     # pool. The user chose Modo Fiel — the slow extraction is no longer needed.
     _prev_task = _PDF_EXTRACTION_TASKS.pop(session_id, None)
@@ -637,45 +640,15 @@ async def agent_generate_faithful_course(
 
     title = (body.get("title") or s.get("fileName", "Curso").rsplit(".", 1)[0]).strip()[:160]
 
-    # Background generation to avoid Cloudflare 100s timeout on large PDFs.
-    # Build the project stub immediately and return; the heavy rendering
-    # happens in a separate task. Frontend polls pdfFaithfulStatus to know
-    # when it's done and redirect to the editor.
-    from models import Project
-    project = Project(name=title, description=f"Curso fiel ao PDF: {s.get('fileName','')}")
-    project_dict = project.model_dump()
-    project_dict["createdAt"] = project.createdAt.isoformat()
-    project_dict["updatedAt"] = project.updatedAt.isoformat()
-    project_dict["course"]["createdAt"] = project.course.createdAt.isoformat()
-    project_dict["course"]["updatedAt"] = project.course.updatedAt.isoformat()
-    project_dict["course"]["metadata"]["title"] = title
-    project_dict["course"]["metadata"]["description"] = project.description
-    project_dict["course"]["slides"] = []  # filled in background
-    project_dict["createdByAgent"] = True
-    project_dict["agentSessionId"] = session_id
-    project_dict["status"] = "generating"
-    project_dict["userId"] = s.get("userId")
-    project_dict["companyId"] = s.get("companyId")
-    project_dict["importMode"] = "faithful"
-    project_dict["faithfulStatus"] = {
-        "status": "processing",
-        "message": "Preparando PDF; aguardando a vez de processamento...",
-        "progress": 0,
-        "startedAt": datetime.now(timezone.utc).isoformat(),
-    }
-    await db.projects.insert_one(project_dict)
-    # Seed the in-memory cache so the very first poll already finds an entry
-    # (avoids racing against Mongo replication on Atlas in production).
-    _faithful_set_cache(project.id, dict(project_dict["faithfulStatus"]))
-
-    await db.agent_sessions.update_one(
-        {"id": session_id},
-        {"$set": {
-            "projectId": project.id,
-            "faithfulProjectId": project.id,
-            "updatedAt": datetime.now(timezone.utc).isoformat(),
-        }}
-    )
+    from services.faithful_jobs import prepare, ACTIVE
+    try:
+        job = await prepare(db, s, title)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    project_id = job['projectId']
+    if not job['launch']:
+        return {'status':job['status'],'projectId':project_id,'message':'A conversão já está em andamento.'}
+    _faithful_set_cache(project_id, job['initialStatus'])
 
     # Kick off background rendering in a SEPARATE THREAD with its own event
     # loop so it doesn't compete with incoming HTTP requests on the main
@@ -697,23 +670,24 @@ async def agent_generate_faithful_course(
         try:
             with _FAITHFUL_RENDER_SLOT:
                 loop.run_until_complete(
-                    _background_faithful_render(session_id, project.id, gridfs_id)
+                    _background_faithful_render(session_id, project_id, gridfs_id, job['runId'])
                 )
         except Exception as e:
             logger.error(f"[bg-faithful-thread] {e}", exc_info=True)
         finally:
+            ACTIVE.discard(project_id)
             loop.close()
 
-    _threading.Thread(target=_thread_runner, daemon=True, name=f"faithful-{project.id[:8]}").start()
+    _threading.Thread(target=_thread_runner, daemon=True, name=f"faithful-{project_id[:8]}").start()
 
     return {
         "status": "processing",
-        "projectId": project.id,
+        "projectId": project_id,
         "message": "O curso fiel esta sendo gerado em segundo plano.",
     }
 
 
-async def _background_faithful_render(session_id: str, project_id: str, gridfs_id: str):
+async def _background_faithful_render(session_id: str, project_id: str, gridfs_id: str, run_id: str):
     """Render the PDF into faithful slides in the background.
 
     IMPORTANT: this function is expected to run in its OWN asyncio event loop
@@ -725,12 +699,14 @@ async def _background_faithful_render(session_id: str, project_id: str, gridfs_i
     local_client = AsyncIOMotorClient(os.environ['MONGO_URL'])
     local_db = local_client[os.environ['DB_NAME']]
     source_path = None
+    heartbeat_task = None
     try:
         from services.pdf_extractor import (
             extract_pdf_faithful, build_faithful_slides,
         )
         from services.asset_store import store_asset_async
         from services.faithful_source import download_source
+        from services.faithful_jobs import completed_pages, save_page, BOOT_ID, stamp
         from motor.motor_asyncio import AsyncIOMotorGridFSBucket
         from bson import ObjectId
 
@@ -739,56 +715,56 @@ async def _background_faithful_render(session_id: str, project_id: str, gridfs_i
         source_stream = await AsyncIOMotorGridFSBucket(local_db, bucket_name='pdf_imports').open_download_stream(ObjectId(gridfs_id))
         source_path = await download_source(source_stream)
 
-        import time as _time
-        last_update = {"t": 0.0}
+        recovered = await completed_pages(local_db, project_id, gridfs_id)
+        current = {'status':'processing','progress':0,'message':f'Recuperadas {len(recovered)} páginas salvas. Preparando PDF...',
+                   'bootId':BOOT_ID,'runId':run_id,'reusedPages':len(recovered)}
+
+        async def heartbeat():
+            while True:
+                current['heartbeatAt'] = stamp()
+                _faithful_set_cache(project_id, dict(current))
+                await local_db.projects.update_one({'id':project_id,'faithfulRunId':run_id},
+                    {'$set':{'faithfulStatus':dict(current),'updatedAt':stamp()}})
+                await asyncio.sleep(10)
+        heartbeat_task = asyncio.create_task(heartbeat())
 
         def _progress(pct, msg):
-            now = _time.monotonic()
-            if now - last_update["t"] < 1.0 and pct < 0.999:
-                return
-            last_update["t"] = now
             progress_int = int(pct * 90)
-            status_payload = {
-                "status": "processing",
-                "progress": progress_int,
-                "message": f"Renderizando {msg}...",
-            }
-            # 1. Update in-memory cache IMMEDIATELY (no I/O, no await) so the
-            #    polling endpoint can answer fast even when the main event
-            #    loop is starved by GIL-holding PyMuPDF calls.
-            _faithful_set_cache(project_id, status_payload)
-            # 2. Best-effort Mongo update for durability across pod restarts.
-            try:
-                asyncio.create_task(local_db.projects.update_one(
-                    {"id": project_id},
-                    {"$set": {
-                        "faithfulStatus.progress": progress_int,
-                        "faithfulStatus.message": f"Renderizando {msg}...",
-                        "updatedAt": datetime.now(timezone.utc).isoformat(),
-                    }}
-                ))
-            except Exception:
-                pass
+            current.update(progress=progress_int, message=f'{msg}.', heartbeatAt=stamp())
+            _faithful_set_cache(project_id, dict(current))
 
         async def _persist_page(p):
+            owner = await local_db.projects.find_one({'id':project_id,'faithfulRunId':run_id,'course.slides':{'$size':0}}, {'id':1})
+            if not owner:
+                raise ValueError('A execução mudou ou o curso recebeu edições; o conteúdo existente foi preservado.')
             fpath = project_dir / "assets" / p["filename"]
             if not fpath.exists() or not await store_asset_async(local_db, project_id, p["filename"], str(fpath)):
                 raise ValueError(f'Não foi possível salvar a imagem da página {p["page_num"]}. A conversão não foi marcada como concluída.')
+            await save_page(local_db, project_id, gridfs_id, p)
+            # One page is durable before rendering the next; no pending writes.
+            current['heartbeatAt'] = stamp()
+            await local_db.projects.update_one({'id':project_id,'faithfulRunId':run_id},
+                {'$set':{'faithfulStatus':dict(current),'updatedAt':stamp()}})
 
         extraction = await extract_pdf_faithful(
-            source_path, project_dir / "assets", progress_cb=_progress, page_cb=_persist_page
+            source_path, project_dir / "assets", progress_cb=_progress, page_cb=_persist_page, completed_pages=recovered
         )
 
         slides = build_faithful_slides(extraction["pages"], project_id)
+        heartbeat_task.cancel()
+        await asyncio.gather(heartbeat_task, return_exceptions=True)
+        heartbeat_task = None
 
         done_status = {
             "status": "done",
             "message": f"Curso fiel criado: {len(slides)} slides.",
             "progress": 100,
             "finishedAt": datetime.now(timezone.utc).isoformat(),
+            "reusedPages": len(recovered),
+            "totalPages": len(slides),
         }
-        await local_db.projects.update_one(
-            {"id": project_id},
+        saved = await local_db.projects.update_one(
+            {"id": project_id, "faithfulRunId":run_id, "course.slides":{"$size":0}},
             {"$set": {
                 "course.slides": slides,
                 "status": "generated",
@@ -796,18 +772,27 @@ async def _background_faithful_render(session_id: str, project_id: str, gridfs_i
                 "updatedAt": datetime.now(timezone.utc).isoformat(),
             }}
         )
+        if not saved.matched_count:
+            raise ValueError('O curso recebeu edições durante o processamento; nenhum slide existente foi substituído.')
         _faithful_set_cache(project_id, done_status)
 
-        await local_db.agent_sessions.update_one(
-            {"id": session_id},
-            {"$set": {
-                "step": "generated",
-                "courseProgress": {"message": "Curso fiel criado com sucesso!", "progress": 100},
-                "updatedAt": datetime.now(timezone.utc).isoformat(),
-            }}
-        )
+        try:
+            await local_db.agent_sessions.update_one(
+                {"id": session_id},
+                {"$set": {
+                    "step": "generated",
+                    "courseProgress": {"message": "Curso fiel criado com sucesso!", "progress": 100},
+                    "updatedAt": datetime.now(timezone.utc).isoformat(),
+                }}
+            )
+        except Exception:
+            logger.warning('[bg-faithful] course saved; session notification unavailable')
         logger.info(f"[bg-faithful] project {project_id} done: {len(slides)} slides")
     except Exception as e:
+        if heartbeat_task:
+            heartbeat_task.cancel()
+            await asyncio.gather(heartbeat_task, return_exceptions=True)
+            heartbeat_task = None
         import traceback as _tb
         logger.error(f"[bg-faithful] project={project_id} failed: {e}\n{_tb.format_exc()}")
         error_status = {
@@ -815,11 +800,12 @@ async def _background_faithful_render(session_id: str, project_id: str, gridfs_i
             "message": f"Falha: {str(e)[:180]}",
             "progress": 0,
             "finishedAt": datetime.now(timezone.utc).isoformat(),
+            "resumable": True,
         }
         _faithful_set_cache(project_id, error_status)
         try:
             await local_db.projects.update_one(
-                {"id": project_id},
+                    {"id": project_id, "faithfulRunId":run_id, "course.slides":{"$size":0}},
                 {"$set": {
                     "status": "error",
                     "faithfulStatus": error_status,
@@ -828,6 +814,9 @@ async def _background_faithful_render(session_id: str, project_id: str, gridfs_i
         except Exception:
             pass
     finally:
+        if heartbeat_task:
+            heartbeat_task.cancel()
+            await asyncio.gather(heartbeat_task, return_exceptions=True)
         if source_path is not None:
             source_path.unlink(missing_ok=True)
         try:
@@ -875,6 +864,10 @@ async def get_faithful_status(project_id: str, user: dict = Depends(require_auth
         raise HTTPException(404, "Project not found")
     status = p.get("faithfulStatus") or {"status": "done", "progress": 100, "message": ""}
     if status.get('status')=='processing':
+        from services.faithful_jobs import BOOT_ID
+        if status.get('bootId') and status['bootId'] != BOOT_ID:
+            return {'status':'error','progress':status.get('progress',0),'resumable':True,
+                    'message':'A conversão foi interrompida por reinício do servidor. Use Retomar Modo Fiel para reaproveitar as páginas salvas; o PDF original permanece preservado.'}
         # A cache miss after restart must not become an eternal cached spinner.
         stamp=p.get('updatedAt') or status.get('startedAt')
         try:
@@ -882,7 +875,8 @@ async def get_faithful_status(project_id: str, user: dict = Depends(require_auth
             if touched.tzinfo is None: touched=touched.replace(tzinfo=timezone.utc)
             if (datetime.now(timezone.utc)-touched).total_seconds()>300:
                 return {'status':'error','progress':status.get('progress',0),
-                        'message':'A conversão foi interrompida após reinício ou falta de recursos do servidor. O PDF original foi preservado; tente novamente em Modo Fiel.'}
+                        'resumable':True,
+                        'message':'A conversão foi interrompida após reinício ou falta de recursos do servidor. O PDF original foi preservado; use Retomar Modo Fiel. Páginas com ponto de recuperação serão reaproveitadas.'}
         except (TypeError,ValueError):
             pass
         return status

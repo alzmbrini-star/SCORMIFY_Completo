@@ -888,10 +888,12 @@ def faithful_page_scale(width, height):
 
 def _faithful_isolated_page(source, index, target):
     import json
+    from services.faithful_memory import worker_memory_mb, release_unused_memory
+    release_unused_memory()
     worker=Path(__file__).with_name('faithful_page_worker.py')
     for budget in (FAITHFUL_MAX_PIXELS,1_500_000):
         try:
-            completed=subprocess.run([sys.executable,str(worker),str(source),str(index),str(target),str(budget)],
+            completed=subprocess.run([sys.executable,str(worker),str(source),str(index),str(target),str(budget),str(worker_memory_mb())],
                                      capture_output=True,text=True,encoding='utf8',timeout=90,check=False)
         except subprocess.TimeoutExpired:
             raise ValueError('A renderização desta página excedeu 90 segundos; o processo foi encerrado com segurança.') from None
@@ -905,7 +907,7 @@ def _faithful_isolated_page(source, index, target):
 
 
 async def extract_pdf_faithful(pdf_bytes: bytes | Path, assets_dir: Path,
-                               progress_cb=None, page_cb=None) -> dict:
+                               progress_cb=None, page_cb=None, completed_pages=None) -> dict:
     """Render each PDF page as a high-definition, lossless background so the
     course slide preserves the page's original layout, images, colors, logos
     and fonts verbatim.
@@ -928,6 +930,9 @@ async def extract_pdf_faithful(pdf_bytes: bytes | Path, assets_dir: Path,
     if pdf.needs_pass or not total_pages:
         pdf.close()
         raise ValueError('PDF vazio ou protegido por senha. Envie uma cópia desbloqueada.')
+    if not isinstance(pdf_bytes, bytes):
+        pdf.close()  # Child owns all PDF resources; parent retains no document.
+    completed_pages = completed_pages or {}
     logger.info(
         f"[pdf_extractor/faithful] rendering {total_pages} pages as lossless PNG, "
         f"max edge {FAITHFUL_MAX_EDGE}, max pixels {FAITHFUL_MAX_PIXELS} (PDF {source_size / (1024*1024):.1f} MB)"
@@ -985,6 +990,14 @@ async def extract_pdf_faithful(pdf_bytes: bytes | Path, assets_dir: Path,
     try:
         for i in range(total_pages):
             try:
+                if i+1 in completed_pages:
+                    result = completed_pages[i+1]
+                    if result.get('filename') != f'pdf_page_{i+1}.png' or result.get('page_num') != i+1:
+                        raise ValueError('Ponto de recuperação incompatível com esta página.')
+                    pages_out.append(result)
+                    if progress_cb:
+                        progress_cb((i+1)/total_pages, f'página {i+1}/{total_pages} reaproveitada')
+                    continue
                 # Never cancel a native renderer and start a second operation
                 # on the same document while that thread is still running.
                 result = await _render_page(i)
@@ -1003,7 +1016,8 @@ async def extract_pdf_faithful(pdf_bytes: bytes | Path, assets_dir: Path,
             else:
                 await asyncio.sleep(FAITHFUL_PAGE_COOLDOWN)
     finally:
-        pdf.close()
+        if not pdf.is_closed:
+            pdf.close()
     logger.info(f"[pdf_extractor/faithful] rendered {len(pages_out)} pages")
     return {"pages": pages_out, "total_pages": total_pages}
 
