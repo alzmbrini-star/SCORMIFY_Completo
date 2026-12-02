@@ -35,6 +35,7 @@ export default function PdfPreviewPanel({ sessionId, apiBase, onSaved, onStatusC
     let active = true;
     let pollTimer = null;
     let observedFaithful = false;
+    let reconnects = 0;
     mounted.current = true;
 
     const load = async () => {
@@ -49,6 +50,11 @@ export default function PdfPreviewPanel({ sessionId, apiBase, onSaved, onStatusC
         const sessRes = await fetch(`${apiBase}/api/agent/sessions/${sessionId}?light=1`, {
           headers: authHeaders(),
         });
+        if (sessRes.status === 401 || sessRes.status === 403) {
+          if (active) { setPreview({hasPdf:false}); if (onStatusChange) onStatusChange(false); }
+          return;
+        }
+        if (!sessRes.ok) throw new Error('Não foi possível consultar a sessão. Tentando reconectar...');
         const sessData = sessRes.ok ? await sessRes.json() : {};
         const status = sessData?.pdfExtractionStatus?.status;
         if (sessData.faithfulProjectId) {
@@ -150,7 +156,14 @@ export default function PdfPreviewPanel({ sessionId, apiBase, onSaved, onStatusC
           pollTimer = setTimeout(load, 3000);
         }
       } catch (e) {
-        if (active) toast.error(e.message || 'Erro ao carregar preview');
+        if (active) {
+          if (observedFaithful) {
+            setPreview(prev=>({...prev, statusMessage:'Conexão temporariamente indisponível. Reconectando ao acompanhamento; não é necessário iniciar outra conversão.'}));
+          } else if (reconnects === 0) {
+            toast.error('Não foi possível consultar o PDF agora. O acompanhamento tentará reconectar.');
+          }
+          pollTimer = setTimeout(load, Math.min(15000, 2000 * (++reconnects)));
+        }
       } finally {
         if (active) setLoading(false);
       }

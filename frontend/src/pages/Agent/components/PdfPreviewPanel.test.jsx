@@ -30,6 +30,22 @@ test('reload keeps observing an active job instead of starting another conversio
   expect(global.fetch.mock.calls.filter(([url])=>url.includes('faithful-status'))).toHaveLength(2);
   expect(global.fetch.mock.calls.every(([,options])=>!options?.method)).toBe(true);
 });
+test('temporary connection failure retries observation without restarting the job',async()=>{
+  let polls=0;
+  global.fetch=jest.fn(async(url)=>{
+    if(url.includes('faithful-status') && ++polls===2) throw new TypeError('Failed to fetch');
+    return {ok:true,json:async()=>url.includes('faithful-status')?
+      {status:'processing',progress:45,message:'Página 2 salva'}:
+      {faithfulProjectId:'active',fileName:'Original.pdf',pdfExtractionStatus:{status:'cancelled'}}};
+  });
+  await act(async()=>root.render(<PdfPreviewPanel sessionId="session" apiBase="https://backend.test"/>));
+  await act(async()=>jest.advanceTimersByTime(2000));
+  expect(container.textContent).toContain('Reconectando');
+  await act(async()=>jest.advanceTimersByTime(2000));
+  expect(container.textContent).toContain('Página 2 salva');
+  expect(polls).toBe(3);
+  expect(global.fetch.mock.calls.every(([,options])=>!options?.method)).toBe(true);
+});
 test('permanent worker error exits polling promptly instead of retrying thirty minutes',async()=>{
   global.fetch=jest.fn(async(url,options)=>({ok:true,json:async()=> options?.method==='POST'?{projectId:'new'}:url.includes('faithful-status')?{status:'error',message:'Falha ao salvar a página 2'}:{pdfExtractionStatus:{status:'pdf_ready'},fileName:'Grande.pdf'}}));
   await act(async()=>root.render(<PdfPreviewPanel sessionId="session" apiBase="https://backend.test"/>));
