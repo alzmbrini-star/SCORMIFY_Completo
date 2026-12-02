@@ -30,13 +30,14 @@ class Cursor:
 
 
 class Collection:
-    def __init__(self, rows=()): self.rows=copy.deepcopy(list(rows)); self.queries=[]
+    def __init__(self, rows=()): self.rows=copy.deepcopy(list(rows)); self.queries=[]; self.updates=[]
     async def find_one(self, query, projection=None):
         self.queries.append((query,projection))
         return next((copy.deepcopy(r) for r in self.rows if matches(r,query)), None)
     def find(self,query,projection=None):return Cursor(r for r in self.rows if matches(r,query))
     async def insert_one(self,row):self.rows.append(copy.deepcopy(row))
     async def update_one(self,query,update,upsert=False):
+        self.updates.append((copy.deepcopy(query),copy.deepcopy(update)))
         row=next((r for r in self.rows if matches(r,query)),None)
         matched=row is not None
         if row is None and upsert:row=dict(query);self.rows.append(row)
@@ -177,3 +178,7 @@ async def test_worker_failure_then_resume_reuses_durable_page_and_preserves_sour
     assert project['faithfulStatus']['status']=='done' and project['faithfulStatus']['reusedPages']==1
     assert len(project['course']['slides'])==2 and len(db.faithful_pages.rows)==2
     assert session['rawFileGridFS']=='a'*24
+    for query,update in db.projects.updates:
+        state=update.get('$set',{}).get('faithfulStatus',{})
+        if state.get('status')=='processing':
+            assert query['course.slides']=={'$size':0}  # Late heartbeat cannot replace a terminal/edited course.

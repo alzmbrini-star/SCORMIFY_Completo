@@ -723,7 +723,7 @@ async def _background_faithful_render(session_id: str, project_id: str, gridfs_i
             while True:
                 current['heartbeatAt'] = stamp()
                 _faithful_set_cache(project_id, dict(current))
-                await local_db.projects.update_one({'id':project_id,'faithfulRunId':run_id},
+                await local_db.projects.update_one({'id':project_id,'faithfulRunId':run_id,'course.slides':{'$size':0}},
                     {'$set':{'faithfulStatus':dict(current),'updatedAt':stamp()}})
                 await asyncio.sleep(10)
         heartbeat_task = asyncio.create_task(heartbeat())
@@ -743,7 +743,7 @@ async def _background_faithful_render(session_id: str, project_id: str, gridfs_i
             await save_page(local_db, project_id, gridfs_id, p)
             # One page is durable before rendering the next; no pending writes.
             current['heartbeatAt'] = stamp()
-            await local_db.projects.update_one({'id':project_id,'faithfulRunId':run_id},
+            await local_db.projects.update_one({'id':project_id,'faithfulRunId':run_id,'course.slides':{'$size':0}},
                 {'$set':{'faithfulStatus':dict(current),'updatedAt':stamp()}})
 
         extraction = await extract_pdf_faithful(
