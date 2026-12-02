@@ -84,7 +84,7 @@ async def test_stream_download_never_posts_or_forwards_key(tmp_path):
 @pytest.mark.asyncio
 async def test_large_restore_uses_bounded_reads_and_atomic_file(tmp_path,monkeypatch):
     data=b'original-chunk'*10000
-    source=Mock(read=AsyncMock(side_effect=[data,b'']),close=AsyncMock())
+    source=Mock(read=AsyncMock(side_effect=[data,b'']),close=Mock(return_value=None))
     bucket=Mock(open_download_stream=AsyncMock(return_value=source))
     db=Mock(project_assets=Mock(find_one=AsyncMock(return_value={'gridfs_id':'saved'})))
     monkeypatch.setattr(asset_store,'AsyncIOMotorGridFSBucket',lambda *_a,**_k:bucket)
@@ -92,7 +92,7 @@ async def test_large_restore_uses_bounded_reads_and_atomic_file(tmp_path,monkeyp
     assert await asset_store.restore_asset_to_path(db,'new-project',target.name,target)
     assert hashlib.sha256(target.read_bytes()).digest()==hashlib.sha256(data).digest()
     assert all(call.args==(256*1024,) for call in source.read.call_args_list)
-    source.close.assert_awaited_once()
+    source.close.assert_called_once()
 
 
 @pytest.mark.asyncio

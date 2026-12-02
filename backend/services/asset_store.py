@@ -216,7 +216,8 @@ async def restore_asset_to_path(db, project_id, filename, destination):
                             raise ValueError('Pacote salvo excede o limite seguro.')
                         output.write(block)
                 finally:
-                    await source.close()
+                    # Motor GridOut.close is a synchronous delegated method.
+                    source.close()
             else:
                 output.write(base64.b64decode(doc['data']))
         partial.replace(target)

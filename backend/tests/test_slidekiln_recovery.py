@@ -107,7 +107,7 @@ async def test_worker_recovers_without_original_input_or_billable_submit(monkeyp
     monkeypatch.setattr(route.deps,'PROJECTS_DIR',tmp_path)
     source=Mock(open_download_stream=AsyncMock(side_effect=AssertionError('must not reopen/reupload PPT')),delete=AsyncMock())
     monkeypatch.setattr(route,'bucket',lambda:source)
-    saved=Mock(open_download_stream=AsyncMock(return_value=Mock(read=AsyncMock(side_effect=[b'previous-zip',b'']),close=AsyncMock())),
+    saved=Mock(open_download_stream=AsyncMock(return_value=Mock(read=AsyncMock(side_effect=[b'previous-zip',b'']),close=Mock(return_value=None))),
                upload_from_stream=AsyncMock(return_value='saved-zip'))
     monkeypatch.setattr(route,'packages',lambda:saved)
     monkeypatch.setattr(sk,'submit',AsyncMock(side_effect=AssertionError('no paid conversion')))
@@ -132,7 +132,7 @@ async def test_interrupted_finalization_reuses_own_project_without_edit(monkeypa
     job=record();job.update(status='recovering',packageBlob='zip',pendingProjectId=str(uuid.uuid4()))
     _,projects=setup_job(monkeypatch,job)
     projects.find_one.return_value={'id':job['pendingProjectId'],'importJobId':job['id'],'userId':job['ownerId']}
-    monkeypatch.setattr(route,'packages',lambda:Mock(open_download_stream=AsyncMock(return_value=Mock(read=AsyncMock(side_effect=[b'zip',b'']),close=AsyncMock()))))
+    monkeypatch.setattr(route,'packages',lambda:Mock(open_download_stream=AsyncMock(return_value=Mock(read=AsyncMock(side_effect=[b'zip',b'']),close=Mock(return_value=None)))))
     monkeypatch.setattr(sk,'offline_document_file',lambda _,destination:destination.write_text('<html>safe</html>'))
     await route.produce(job['id'],True)
     assert job['status']=='completed' and job['projectId']==job['pendingProjectId']

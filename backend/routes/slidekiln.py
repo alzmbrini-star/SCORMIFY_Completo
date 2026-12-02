@@ -248,7 +248,7 @@ async def _produce(ident, recovery, directory):
                             raise ValueError('Pacote salvo excede 128 MB; nenhuma conversão foi solicitada.')
                         target.write(block)
             finally:
-                await stream.close()
+                stream.close()  # Motor GridOut.close is synchronous.
         else:
             async with httpx.AsyncClient(timeout=120, follow_redirects=False) as client:
                 provider_id = job.get('providerJobId')
