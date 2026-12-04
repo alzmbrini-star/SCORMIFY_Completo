@@ -38,6 +38,20 @@ test('Context follows font/contrast controls, current scene and supports dismiss
  fireEvent.keyDown(screen.getByRole('dialog'),{key:'Escape'});expect(screen.queryByRole('dialog')).toBeNull();
  expect(controller.state.view().node.id).toBe('start');
 });
+test('Decision prompt uses the alternatives base size, follows accessibility controls and preserves content',()=>{
+ const data={...scenario,fontSize:20,nodes:[{...scenario.nodes[0],decision_prompt:'Durante a produção de um curso, qual etapa deve iniciar?'},scenario.nodes[1]]};
+ const original=JSON.stringify(data);controller=window.ScormifyScenario.mount(host,data);
+ const prompt=host.querySelector('.sc-decision>h3');
+ expect(prompt.textContent).toBe(data.nodes[0].decision_prompt);
+ expect(window.ScormifyScenario.css).toContain('.sc-story .sc-decision>h3{font-family:inherit;font-size:1em;font-weight:600;line-height:1.45');
+ expect(window.ScormifyScenario.css).toContain('overflow-wrap:anywhere');
+ expect(host.style.getPropertyValue('--sc-font')).toBe('20px');
+ fireEvent.click(screen.getByRole('button',{name:'A+'}));
+ expect(host.style.getPropertyValue('--sc-font')).toBe('22px');
+ fireEvent.click(screen.getByRole('button',{name:'A−'}));
+ expect(host.style.getPropertyValue('--sc-font')).toBe('20px');
+ expect(JSON.stringify(data)).toBe(original);expect(controller.state.view().history).toHaveLength(0);
+});
 test('Empty optional context is handled without empty sections',()=>{
  controller=window.ScormifyScenario.mount(host,{title:'Sem contexto',nodes:[{id:'s',choices:[]}]});
  fireEvent.click(screen.getByRole('button',{name:'Consultar contexto'}));
