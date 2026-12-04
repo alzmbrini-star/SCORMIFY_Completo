@@ -18,7 +18,12 @@ def upgrade_astryx_viewport(document):
         return document if fixed==raw else '__B64__:'+base64.b64encode(fixed.encode()).decode()
     from services.astryx_images import prepare_astryx_images
     document=prepare_astryx_images(document)
-    if not re.search(r'data-astryx-lesson=["\']',document) or 'id="astryx-viewport-v2"' in document:return document
+    if not re.search(r'data-astryx-lesson=["\']',document):return document
+    from services.reading_scrollbars import SCROLLBAR_ID, scrollbar_style
+    if 'id="'+SCROLLBAR_ID+'"' not in document:
+        snippet=scrollbar_style('.ax-agent *')
+        document=re.sub(r'</head\s*>',lambda m:snippet+m[0],document,count=1,flags=re.I) if re.search(r'</head\s*>',document,re.I) else snippet+document
+    if 'id="astryx-viewport-v2"' in document:return document
     document=re.sub(r'<script id="astryx-viewport-v1">[\s\S]*?</script>', '', document, flags=re.I)
     snippet='<script id="astryx-viewport-v2">'+viewport_script()+'</script>'
     return re.sub(r'</body\s*>',lambda m:snippet+m[0],document,count=1,flags=re.I) if re.search(r'</body\s*>',document,re.I) else document+snippet

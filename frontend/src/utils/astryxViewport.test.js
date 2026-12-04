@@ -7,6 +7,13 @@ test('display upgrade is scoped idempotent and preserves authored content',()=>{
  const encoded='__B64__:'+btoa(unescape(encodeURIComponent(raw)));expect(isAgentAstryxLesson(encoded)).toBe(true);
  const upgraded=upgradeAstryxViewport(encoded);expect(isAgentAstryxLesson(upgraded)).toBe(true);expect(upgradeAstryxViewport(upgraded)).toBe(upgraded);
 });
+test('existing viewport gets thin scrollbars without changing authored code',()=>{
+ const raw='<html><head></head><body><main data-astryx-lesson="1">Texto</main><script id="astryx-viewport-v2">original()</script></body></html>';
+ const fixed=upgradeAstryxViewport(raw);
+ expect(fixed).toContain('scrollbar-width:thin');expect(fixed).toContain('width:6px;height:6px');
+ expect(fixed).toContain('forced-colors:active');expect(fixed).toContain('<script id="astryx-viewport-v2">original()</script>');
+ expect(upgradeAstryxViewport(fixed)).toBe(fixed);
+});
 test('old display runtime is replaced, leaving authored scripts untouched',()=>{
  const raw='<body><main data-astryx-lesson="1">Texto</main><script>original()</script><script id="astryx-viewport-v1">oldViewport()</script></body>';
  const fixed=upgradeAstryxViewport(raw);expect(fixed).not.toContain('oldViewport()');expect(fixed).toContain('<script>original()</script>');expect(fixed).toContain('id="astryx-viewport-v2"');

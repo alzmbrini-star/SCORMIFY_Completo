@@ -6,7 +6,8 @@ from services.astryx_agent import build_elements,TEMPLATE
 def test_only_agent_astryx_is_upgraded_without_changing_authored_source():
     raw='<html><head></head><body><main data-astryx-lesson="1"><h1>Original</h1><img alt="Captura" src="/api/a.png"><script>function original(){return 4}</script></main></body></html>'
     fixed=upgrade_astryx_viewport(raw)
-    assert fixed.replace(fixed[fixed.index('<script id="astryx-viewport-v2">'):fixed.rindex('</script>')+9],'')==raw
+    from services.reading_scrollbars import scrollbar_style
+    assert fixed.replace(fixed[fixed.index('<script id="astryx-viewport-v2">'):fixed.rindex('</script>')+9],'').replace(scrollbar_style('.ax-agent *'),'')==raw
     assert upgrade_astryx_viewport(fixed)==fixed
     for marker in ('data-astryx-slide="1"','data-sim-engine="finite-rules-v1"','id="assessment-data"'):
         other=raw.replace('data-astryx-lesson="1"',marker)

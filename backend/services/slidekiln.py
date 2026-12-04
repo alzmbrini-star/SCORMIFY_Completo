@@ -40,6 +40,8 @@ def runtime_document(html):
     html = install(html)
     html = readable_text_markup(remove_legacy_text_css(html))
     additions=''
+    from services.reading_scrollbars import SCROLLBAR_ID, scrollbar_style
+    if 'id="'+SCROLLBAR_ID+'"' not in html:additions+=scrollbar_style('*')
     if 'id="sk-media-keyboard-v1"' not in html:additions+=MEDIA_KEYS
     if 'id="'+TEXT_FLIP_ID+'"' not in html:additions+=TEXT_FLIP_CSS
     return re.sub(r'(<head\b[^>]*>)',lambda m:m[0]+additions,html,count=1,flags=re.I) if additions else html
