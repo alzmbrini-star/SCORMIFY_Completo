@@ -209,8 +209,11 @@ async def approve(project_id:str,ident:str,payload:Approval,background:Backgroun
     if datetime.now(timezone.utc)>=datetime.fromisoformat(draft['expiresAt']):raise HTTPException(409,'Orçamento expirado; prepare outro.')
     if fingerprint(project)!=draft['sourceFingerprint']:raise HTTPException(409,'O curso mudou. Prepare uma nova prévia.')
     if not os.environ.get('OPENAI_API_KEY'):raise HTTPException(503,'Chave de IA indisponível. Nenhuma chamada foi enviada.')
+    from services.approved_budgets import snapshot
+    approved_at=now()
+    event=snapshot('ppt_assessment_drafts',draft,draft['budget'],{'maxBrl':payload.maxBrl,'userId':str(user.get('user_id') or user.get('id'))},approved_at)
     claimed=await deps.db.ppt_assessment_drafts.update_one({'id':ident,'state':'awaiting_approval'},
-        {'$set':{'state':'generating','approvedAt':now(),'updatedAt':now()}})
+        {'$set':{'state':'generating','approvedAt':approved_at,'updatedAt':now()},'$addToSet':{'approvedCostHistory':event}})
     if claimed.modified_count:background.add_task(generate,ident)
     return public(await deps.db.ppt_assessment_drafts.find_one({'id':ident},{'_id':0}))
 

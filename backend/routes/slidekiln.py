@@ -181,10 +181,13 @@ async def approve(ident: str, payload: Approval, background: BackgroundTasks, us
         raise HTTPException(409, 'Orçamento expirado. Prepare outro antes de converter.')
     if not sk.configured():
         raise HTTPException(503, 'Chave SlideKiln indisponível; nenhuma chamada foi enviada.')
+    from services.approved_budgets import snapshot
+    approved_at=datetime.now(timezone.utc).isoformat()
+    event=snapshot('slidekiln_jobs',job,job.get('budget') or {},{'userId':str(user.get('user_id') or user.get('id'))},approved_at)
     claim = await deps.db.slidekiln_jobs.update_one({'id': ident, 'status': 'awaiting_approval'},
-        {'$set': {'status': 'processing', 'approvedAt': datetime.now(timezone.utc).isoformat(),
+        {'$set': {'status': 'processing', 'approvedAt': approved_at,
             'message': 'Conversão autorizada. Não envie novamente.', 'phase':'starting',
-            'updatedAt':datetime.now(timezone.utc).isoformat()}})
+            'updatedAt':datetime.now(timezone.utc).isoformat()},'$addToSet':{'approvedCostHistory':event}})
     if claim.modified_count:
         background.add_task(produce, ident)
     return public(await authorized(ident, user))

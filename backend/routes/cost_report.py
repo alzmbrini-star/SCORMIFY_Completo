@@ -307,6 +307,9 @@ async def cost_report(
     all_company_ids.update(elevenlabs_counts.keys())
     all_company_ids.update(heygen_counts.keys())
 
+    from services.approved_budgets import report as approved_budget_report
+    approved_budgets=await approved_budget_report(db,from_date,to_date)
+    all_company_ids.update(approved_budgets['byCompany'])
     companies_out = []
     for cid in sorted(all_company_ids):
         if not cid:
@@ -325,7 +328,8 @@ async def cost_report(
 
         companies_out.append({
             "companyId": cid,
-            "companyName": company_index.get(cid, "(empresa removida)"),
+            "companyName": "Empresa não identificada" if cid=='__unassigned__' else company_index.get(cid, "(empresa removida)"),
+            "approvedBudgets":approved_budgets['byCompany'].get(cid,{'count':0,'usd':0,'brl':0,'limitUsd':0,'limitBrl':0,'missingBrl':0,'missingUsd':0}),
             "projects": proj_by_company.get(cid, {"total": 0}),
             "krea": {
                 "total": krea["total"],
@@ -343,6 +347,7 @@ async def cost_report(
 
     return {
         "companies": companies_out,
+        "approvedBudgets":approved_budgets,
         "from": from_date,
         "to": to_date,
         "generatedAt": datetime.now(timezone.utc).isoformat(),

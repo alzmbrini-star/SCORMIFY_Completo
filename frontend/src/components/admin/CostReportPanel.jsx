@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getApiUrl } from '../../utils/apiUrl';
+import ApprovedBudgets from './ApprovedBudgets';
 
 const API_URL = getApiUrl();
 
@@ -192,7 +193,8 @@ export default function CostReportPanel() {
                   <th className="px-3 py-2.5 font-medium text-right">Tutor</th>
                   <th className="px-3 py-2.5 font-medium text-right">11Labs</th>
                   <th className="px-3 py-2.5 font-medium text-right">HeyGen</th>
-                  <th className="px-3 py-2.5 font-bold text-right text-emerald-400">Total {currency}</th>
+                  <th className="px-3 py-2.5 font-bold text-right text-emerald-400">Consumo estimado {currency}</th>
+                  <th className="px-3 py-2.5 font-bold text-right text-teal-300">Orçamentos aprovados {currency}</th>
                 </tr>
               </thead>
               <tbody>
@@ -220,10 +222,11 @@ export default function CostReportPanel() {
                     <td className="px-3 py-3 text-right font-bold text-emerald-300 text-base">
                       {fmtMoney(currency === 'USD' ? c.totalUsd : c.totalBrl, currency)}
                     </td>
+                    <td className="px-3 py-3 text-right text-teal-300"><div>{c.approvedBudgets?.count||0} aprovação(ões)</div><div>{fmtMoney(c.approvedBudgets?.[moneyKey]||0,currency)}</div>{(c.approvedBudgets?.[currency==='USD'?'missingUsd':'missingBrl']||0)>0&&<div className="text-xs text-amber-300">Há valores não registrados</div>}</td>
                   </tr>
                 ))}
                 {!loading && (data?.companies || []).length === 0 && (
-                  <tr><td colSpan={8} className="px-4 py-8 text-center text-slate-500 text-sm">
+                  <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-500 text-sm">
                     Nenhuma empresa encontrada para o período selecionado.
                   </td></tr>
                 )}
@@ -239,6 +242,7 @@ export default function CostReportPanel() {
         </p>
       )}
 
+      <ApprovedBudgets data={data?.approvedBudgets} companies={data?.companies||[]} currency={currency}/>
       <PricingDialog open={showPricing} onClose={() => { setShowPricing(false); load(); }} />
     </div>
   );

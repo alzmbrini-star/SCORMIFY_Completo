@@ -99,7 +99,12 @@ async def approve(ident:str,body:Approve,user=Depends(require_auth)):
     if job['status'] not in ('quoted','approved'):raise HTTPException(409,'Esta geração já foi iniciada ou encerrada; não será repetida.')
     try:approval=music.validate_approval(job,body.quoteId,body.ceilingBrl,body.consent)
     except ValueError as exc:raise HTTPException(409,str(exc)) from None
-    await deps.db.music_jobs.update_one({'id':ident,'status':{'$in':['quoted','approved']}},{'$set':{'status':'approved','approval':approval}})
+    from services.approved_budgets import snapshot
+    if (job.get('approval') or {}).get('quoteId')==body.quoteId:approval['approvedAt']=job['approval']['approvedAt']
+    company=job.get('companyId')
+    if job.get('sourceProjectId'):company=(await load_authorized_project(job['sourceProjectId'],user)).get('companyId') or '__unassigned__'
+    event=snapshot('music_jobs',job,job['quote'],{**approval,'userId':str(user.get('user_id') or user.get('id'))},approval['approvedAt'],company)
+    await deps.db.music_jobs.update_one({'id':ident,'status':{'$in':['quoted','approved']}},{'$set':{'status':'approved','approval':approval},'$addToSet':{'approvedCostHistory':event}})
     return view(await authorized(ident,user))
 
 

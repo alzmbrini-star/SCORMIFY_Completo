@@ -222,7 +222,17 @@ async def approve_budget(film_id:str,body:BudgetApproval,user=Depends(require_au
     except ValueError as exc:raise HTTPException(400,str(exc)) from None
     values={'status':'budget_approved','updatedAt':now(),'budgetApproval':{'revision':body.revision,'quoteId':priced['id'],
         'ceilingUsd':body.ceilingUsd,'token':str(uuid.uuid4()),'userId':str(user.get('user_id') or user.get('id')),'at':now()}}
-    done=await db.educational_films.update_one({'id':film_id,'revision':body.revision,'status':film['status']},{'$set':values})
+    from services.approved_budgets import snapshot
+    from services.film_exchange import usd_brl_reference
+    try:priced['exchange']=await usd_brl_reference()
+    except Exception:priced['exchange']={}
+    values['budgetApproval']['quoteSnapshot']=priced
+    prior=film.get('budgetApproval') or {}
+    if prior.get('quoteId')==priced['id']:
+        values['budgetApproval']['at']=prior['at']
+        if prior.get('quoteSnapshot'):priced=prior['quoteSnapshot'];values['budgetApproval']['quoteSnapshot']=priced
+    event=snapshot('educational_films',film,priced,values['budgetApproval'],values['budgetApproval']['at'])
+    done=await db.educational_films.update_one({'id':film_id,'revision':body.revision,'status':film['status']},{'$set':values,'$addToSet':{'approvedCostHistory':event}})
     if not done.matched_count:raise HTTPException(409,'O filme mudou. Atualize a tela.')
     return view({**film,**values})
 
