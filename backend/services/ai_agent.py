@@ -457,7 +457,7 @@ async def _resilient_send(session_id_prefix: str, system_msg: str, prompt: str) 
     raise Exception("All LLM models failed")
 
 
-async def analyze_content(session_id: str, content_text: str, file_info: str = "") -> dict:
+async def analyze_content(session_id: str, content_text: str, file_info: str = "", single_attempt: bool = False) -> dict:
     """Step 1: Analyze uploaded content and extract key information."""
     prompt = f"""Analise o seguinte conteúdo educacional e retorne um JSON com:
 
@@ -481,13 +481,15 @@ CONTEÚDO:
 
 Retorne APENAS o JSON dentro de ```json```."""
 
-    models = [PRIMARY_MODEL, FALLBACK_MODEL]
+    models = [PRIMARY_MODEL] if single_attempt else [PRIMARY_MODEL, FALLBACK_MODEL]
     for provider, model in models:
         try:
             chat = _new_chat(f"agent-analyze-{session_id}", provider=provider, model=model)
+            if single_attempt:chat=chat.with_params(max_tokens=2400,timeout=90,num_retries=0,max_retries=0)
             response = await chat.send_message(UserMessage(text=prompt))
             data = _extract_json(response)
             if data:
+                if single_attempt and (not isinstance(data,dict) or not isinstance(data.get('title'),str) or not data['title'].strip()):raise ValueError('Resposta de análise incompleta.')
                 sections = source_sections(content_text)
                 if sections:
                     data['mainTopics'] = [s['title'] for s in sections]
@@ -500,6 +502,7 @@ Retorne APENAS o JSON dentro de ```json```."""
             logger.warning(f"Analyze with {provider}/{model} failed: {str(e)[:80]}")
             continue
 
+    if single_attempt:raise RuntimeError('A análise não retornou um resultado válido; nenhuma repetição automática foi iniciada.')
     fallback_title = _derive_fallback_course_title(content_text, file_info)
     fallback_parts = _fallback_content_topics(content_text)
     return {

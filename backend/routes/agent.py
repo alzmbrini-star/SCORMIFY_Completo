@@ -611,6 +611,9 @@ async def get_agent_session(session_id: str, request: Request, user: dict = Depe
         from services.storyboard_jobs import recover_session_view
         run = await db.agent_storyboard_runs.find_one({'_id': session_id})
         s = recover_session_view(s, run)
+    if s.get('step') == 'analyzing':
+        from services.analysis_jobs import recovery_view
+        s=recovery_view(s,await db.agent_analysis_runs.find_one({'_id':session_id}))
     return s
 
 
@@ -631,6 +634,9 @@ async def get_owned_agent_draft(session_id: str, user: dict = Depends(require_ag
     if session.get('step') == 'storyboarding':
         run = await db.agent_storyboard_runs.find_one({'_id': session_id})
         session = recover_session_view(session, run)
+    if session.get('step') == 'analyzing':
+        from services.analysis_jobs import recovery_view
+        session=recovery_view(session,await db.agent_analysis_runs.find_one({'_id':session_id}))
     return session
 
 
@@ -831,9 +837,13 @@ async def _convert_api_extract(file_name: str, file_bytes: bytes, ext: str) -> s
 
 
 @router.post("/agent/sessions/{session_id}/analyze")
-async def agent_analyze(session_id: str, background_tasks: BackgroundTasks, force: bool = False):
+async def agent_analyze(session_id: str, background_tasks: BackgroundTasks, force: bool = False, resume: bool = False, request_id: Optional[str] = None, user: dict = Depends(require_agent_access)):
     """Step 1: Analyze content with AI (async background processing to avoid 504 timeout)."""
-    s = await db.agent_sessions.find_one({"id": session_id}, {"_id": 0})
+    s = await _owned_diagnostic_session(session_id,user)
+    if (force or resume) and not request_id:raise HTTPException(400,'Atualize o Agente antes de confirmar uma nova tentativa.')
+    if request_id:
+        try:uuid.UUID(request_id)
+        except ValueError:raise HTTPException(400,'Identificador de solicitação inválido.') from None
     if not s:
         raise HTTPException(404, "Session not found")
 
@@ -864,53 +874,26 @@ async def agent_analyze(session_id: str, background_tasks: BackgroundTasks, forc
                                   "storyboarded", "generated")):
         return s["analysis"]
 
-    # If already analyzing, check if stuck (> 3 min)
-    if s.get("step") == "analyzing":
-        updated = s.get("updatedAt", "")
-        try:
-            from datetime import datetime as dt
-            cache_time = dt.fromisoformat(updated.replace("Z", "+00:00"))
-            age_seconds = (datetime.now(timezone.utc) - cache_time).total_seconds()
-            if age_seconds > 180:
-                logger.warning(f"Stale analyzing step for session {session_id} (age={age_seconds:.0f}s), restarting")
-                # Fall through to restart analysis
-            else:
-                return {"status": "processing", "message": "Analise em andamento..."}
-        except Exception:
-            return {"status": "processing", "message": "Analise em andamento..."}
-
-    # Mark as processing
-    await db.agent_sessions.update_one(
-        {"id": session_id},
-        {"$set": {"step": "analyzing", "updatedAt": datetime.now(timezone.utc).isoformat()}}
-    )
-
-    def _sync_analyze():
-        import asyncio
-        loop = asyncio.new_event_loop()
-        try:
-            from services.ai_agent import analyze_content
-            analysis = loop.run_until_complete(
-                analyze_content(session_id, s["contentText"], s.get("fileName", ""))
-            )
-            _bgdb = _get_bg_db()
-            _bgdb.agent_sessions.update_one(
-                {"id": session_id},
-                {"$set": {"analysis": analysis, "step": "analyzed", "updatedAt": datetime.now(timezone.utc).isoformat()}}
-            )
-            logger.info(f"Analysis complete for session {session_id}")
-        except Exception as e:
-            logger.error(f"Analysis failed for session {session_id}: {e}")
-            _bgdb = _get_bg_db()
-            _bgdb.agent_sessions.update_one(
-                {"id": session_id},
-                {"$set": {"step": "analysis_error", "error": str(e)[:500], "updatedAt": datetime.now(timezone.utc).isoformat()}}
-            )
-        finally:
-            loop.close()
-
+    from services.analysis_jobs import acquire,execute,now as analysis_now
+    database=_get_bg_db()
+    decision=await asyncio.to_thread(acquire,database,s,force,resume,request_id=request_id)
+    if decision['status']=='cached':
+        # Reattach durable output without making another provider request.
+        await db.agent_sessions.update_one({'id':session_id,'contentText':s['contentText'],'updatedAt':s.get('updatedAt')},
+            {'$set':{'analysis':decision['analysis'],'step':'analyzed','error':None,'updatedAt':analysis_now().isoformat()}})
+        return decision['analysis']
+    if decision['status']!='claimed':return decision
+    run=decision['run']
+    changed=await db.agent_sessions.update_one({'id':session_id,'contentText':s['contentText'],'updatedAt':s.get('updatedAt')},
+        {'$set':{'step':'analyzing','analysisRunId':run['runId'],'analysisInputHash':run['fingerprint'],
+                 'analysisRecovery':None,'error':None,'updatedAt':analysis_now().isoformat()}})
+    if not changed.matched_count:
+        await asyncio.to_thread(database.agent_analysis_runs.update_one,{'_id':session_id,'runId':run['runId']},
+            {'$set':{'status':'failed','leaseUntil':analysis_now()}})
+        raise HTTPException(409,'O rascunho mudou antes da análise. Atualize a tela; nenhuma chamada foi enviada.')
+    from services.ai_agent import analyze_content
     import threading
-    threading.Thread(target=_sync_analyze, daemon=True).start()
+    threading.Thread(target=execute,args=(database,s,run,analyze_content),daemon=True).start()
 
     return {"status": "processing", "message": "Analise iniciada em segundo plano..."}
 

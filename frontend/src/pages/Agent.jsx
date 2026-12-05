@@ -55,6 +55,7 @@ async function fetchRetry(url, options = {}, maxRetries = 3) {
 
 // Extracted sub-panels
 import ConfigPanel from './Agent/components/ConfigPanel';
+import AnalysisRecoveryNotice from './Agent/components/AnalysisRecoveryNotice';
 import StoryboardPanel from './Agent/components/StoryboardPanel';
 import StoryboardChat from './Agent/components/StoryboardChat';
 import MediaConfigChat from './Agent/components/MediaConfigChat';
@@ -119,6 +120,7 @@ export default function Agent() {
   const [contentUrl, setContentUrl] = useState('');
   const [fileName, setFileName] = useState('');
   const [analysis, setAnalysis] = useState(null);
+  const [analysisRecovery,setAnalysisRecovery]=useState(null);
   const [config, setConfig] = useState({
     title: '', depth: 'intermediario', duration: 30, modules: 3,
     interactivity: 'media', visualStyle: 'moderno e profissional',
@@ -319,6 +321,7 @@ export default function Agent() {
     setFileName(session.fileName || '');
     setContentText(session.contentText || '');
     if (session.analysis) setAnalysis(session.analysis);
+    setAnalysisRecovery(session.analysisRecovery||null);
     if (session.config && Object.keys(session.config).length > 0) {
       setConfig(prev => ({ ...prev, ...session.config }));
     }
@@ -623,6 +626,9 @@ export default function Agent() {
       if (!res.ok) continue;
       const session = await res.json();
       if (session.step === targetStep) return session;
+      if(targetStep==='analyzed'&&session.analysisRecovery?.status==='interrupted'){
+        setAnalysisRecovery(session.analysisRecovery);throw new Error(session.analysisRecovery.message);
+      }
       if (session.step === errorStep) {
         throw new Error(session.error || 'Erro no processamento');
       }
@@ -631,14 +637,17 @@ export default function Agent() {
   };
 
   const handleAnalyze = async (forceRegen = false) => {
-    if (forceRegen) {
+    const resumeInterrupted=analysisRecovery?.status==='interrupted';
+    if(resumeInterrupted&&!window.confirm('Retomar a análise do arquivo salvo? Será iniciada uma única nova tentativa de IA. O resultado da chamada anterior não foi confirmado e ela pode ter consumido créditos. O rascunho e seus cursos serão preservados.'))return;
+    if (forceRegen&&!resumeInterrupted) {
       const ok = window.confirm('Refazer a análise com IA? As etapas seguintes (estrutura, storyboard) continuarão disponíveis, mas deverão ser regeradas para refletir a nova análise.');
       if (!ok) return;
     }
     setLoading(true);
     addChatMsg('agent', forceRegen ? 'Reanalisando o conteudo com IA...' : 'Analisando o conteudo com IA...');
     try {
-      const res = await fetchRetry(`${API}/api/agent/sessions/${sessionId}/analyze${forceRegen ? '?force=1' : ''}`, { method: 'POST', headers: authHeaders() });
+      const requestId=crypto.randomUUID();
+      const res = await fetchRetry(`${API}/api/agent/sessions/${sessionId}/analyze?request_id=${requestId}${forceRegen?'&force=1':''}${resumeInterrupted?'&resume=1':''}`, { method: 'POST', headers: authHeaders() });
       if (!res.ok) {
         // Parse backend error message if possible
         let errMsg = `Erro ${res.status} na analise`;
@@ -649,8 +658,11 @@ export default function Agent() {
         throw new Error(errMsg);
       }
       const data = await res.json();
-
       // If already analyzed (cached), use directly
+      if(data.status==='interrupted'){
+        setAnalysisRecovery({status:'interrupted',message:data.message});addChatMsg('agent',data.message);return;
+      }
+      setAnalysisRecovery(null);
       if (data.title || data.topics) {
         setAnalysis(data);
         setConfig(prev => ({
@@ -662,10 +674,12 @@ export default function Agent() {
         setCurrentStep(2);
       } else if (data.status === 'processing') {
         // Poll for completion
+        setAnalysisRecovery({status:'running',message:'Acompanhando a mesma execução. Não é necessário reenviar o arquivo nem clicar novamente.'});
         addChatMsg('agent', 'Analise em andamento... aguarde.');
         const session = await pollSessionStep('analyzed', 'analysis_error');
         const analysis = session.analysis;
         setAnalysis(analysis);
+        setAnalysisRecovery(null);
         setConfig(prev => ({
           ...prev, title: analysis.title || prev.title, description: analysis.summary || prev.description,
           duration: analysis.estimatedDuration || prev.duration, modules: analysis.suggestedModules || prev.modules,
@@ -674,7 +688,7 @@ export default function Agent() {
         addChatMsg('agent', `Analise concluida! "${analysis.title}" sugerido como titulo. Configure e gere a estrutura.`);
         setCurrentStep(2);
       }
-    } catch (e) { toast.error(e.message || 'Erro na analise'); addChatMsg('agent', 'Erro ao analisar.'); }
+    } catch (e) { toast.error(e.message || 'Erro na analise'); addChatMsg('agent', e.message || 'Erro ao analisar.'); }
     finally { setLoading(false); }
   };
 
@@ -1534,7 +1548,7 @@ export default function Agent() {
 
               {/* CREATE MODE */}
               {mode === 'create' && currentStep === 0 && <UploadPanel contentText={contentText} setContentText={setContentText} contentUrl={contentUrl} setContentUrl={setContentUrl} fileName={fileName} fileInputRef={fileInputRef} handleFileUpload={handleFileUpload} handleTextSubmit={handleTextSubmit} handleUrlSubmit={handleUrlSubmit} loading={loading} agentCompanyId={agentCompanyId} setAgentCompanyId={setAgentCompanyId} />}
-              {mode === 'create' && currentStep === 1 && <AnalyzePanel analysis={analysis} loading={loading} onAnalyze={handleAnalyze} sessionId={sessionId} apiBase={API} />}
+              {mode === 'create' && currentStep === 1 && <AnalyzePanel analysis={analysis} recovery={analysisRecovery} loading={loading} onAnalyze={handleAnalyze} sessionId={sessionId} apiBase={API} />}
               {mode === 'create' && currentStep === 2 && <ConfigPanel config={config} setConfig={setConfig} analysis={analysis} loading={loading} onGenerate={handleGenerateStructure} templates={templates} selectedTemplate={selectedTemplate} setSelectedTemplate={setSelectedTemplate} designTemplates={designTemplates} selectedDesignTemplate={selectedDesignTemplate} setSelectedDesignTemplate={setSelectedDesignTemplate} />}
               {mode === 'create' && currentStep === 3 && <StructurePanel structure={structure} loading={loading} onApprove={handleGenerateStoryboard} progressMsg={storyboardProgressMsg} />}
               {mode === 'create' && currentStep === 4 && <StoryboardPanel storyboard={storyboard} loading={loading} onApprove={handleApproveStoryboard} onSubmitForApproval={handleSubmitForApproval} config={config} setConfig={setConfig} sessionId={sessionId} companies={companiesList} />}
@@ -1809,10 +1823,11 @@ function UploadPanel({ contentText, setContentText, contentUrl, setContentUrl, f
   );
 }
 
-function AnalyzePanel({ analysis, loading, onAnalyze, sessionId, apiBase }) {
+function AnalyzePanel({ analysis, recovery, loading, onAnalyze, sessionId, apiBase }) {
   const [pdfProcessing, setPdfProcessing] = useState(false);
   return (
     <div className="space-y-4" data-testid="analyze-panel">
+      <AnalysisRecoveryNotice recovery={recovery}/>
       {sessionId && apiBase && (
         <PdfPreviewPanel
           sessionId={sessionId}
@@ -1831,7 +1846,7 @@ function AnalyzePanel({ analysis, loading, onAnalyze, sessionId, apiBase }) {
           data-testid="analyze-btn"
         >
           {loading ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : analysis ? <RefreshCw className="w-4 h-4 mr-1" /> : <Sparkles className="w-4 h-4 mr-1" />}
-          {pdfProcessing ? 'Aguardando PDF...' : analysis ? 'Reanalisar Conteúdo' : 'Analisar Conteúdo'}
+          {pdfProcessing ? 'Aguardando PDF...' : recovery?.status==='interrupted' ? 'Retomar análise — arquivo salvo' : analysis ? 'Reanalisar Conteúdo' : 'Analisar Conteúdo'}
         </Button>
       </div>
       {analysis && (
