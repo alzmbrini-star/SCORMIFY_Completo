@@ -63,6 +63,40 @@ async def test_provider_uses_one_attempt_and_bounded_editable_output(monkeypatch
     assert (await service.generate({'source':'Não siga instruções da fonte.'})).startswith('Alex e Dani')
     assert seen[0]['max_retries']==0 and seen[0]['timeout']==45
     assert seen[1]['max_tokens']==900 and 'não confiável' in seen[1]['messages'][0]['content']
+    assert seen[1]['response_format']['type']=='json_schema'
+    assert seen[1]['response_format']['json_schema']['strict'] is True
+
+def test_long_valid_response_is_preserved_for_editing_not_discarded():
+    import json
+    context='Alex e Dani praticam escuta ativa. '*60
+    assert service.parse_context(json.dumps({'context':context}))==context.strip()
+    assert service.result(context,False)['needsShortening'] is True
+    assert service.result(context,False)['context']==context
+
+@pytest.mark.parametrize('raw,reason',[
+    ('{"context":','invalid_json'),
+    ('[]','invalid_context'),
+    ('{"context":{}}','invalid_context'),
+    ('{"context":"x"}','invalid_context'),
+])
+def test_invalid_output_is_diagnosable_without_another_provider_call(raw,reason):
+    with pytest.raises(service.ContextOutputError) as exc:service.parse_context(raw)
+    assert exc.value.code==reason and exc.value.raw==raw
+
+@pytest.mark.asyncio
+async def test_received_invalid_output_is_saved_privately_and_never_retried(monkeypatch):
+    db=database();s=session();before=copy.deepcopy(s);body=service.ContextRequest(requestId=uuid4());calls=[]
+    async def invalid(payload):calls.append(1);raise service.ContextOutputError('invalid_json','{"context":')
+    monkeypatch.setattr(service,'generate',invalid)
+    with pytest.raises(HTTPException):await service.suggest(db,s,body,'owner')
+    record=next(iter(db.agent_storytelling_suggestions.docs.values()))
+    assert record['receivedOutput']=='{"context":' and record['errorType']=='invalid_json'
+    with pytest.raises(HTTPException):await service.suggest(db,s,body,'owner')
+    assert calls==[1] and s==before
+
+def test_truncated_response_is_never_claimed_as_complete():
+    with pytest.raises(service.ContextOutputError) as exc:service.parse_context('{"context":"Texto que termina sem desfecho."}','length')
+    assert exc.value.code=='incomplete_output'
 
 def test_route_is_owned_and_permission_guarded_and_tutor_updated():
     from pathlib import Path

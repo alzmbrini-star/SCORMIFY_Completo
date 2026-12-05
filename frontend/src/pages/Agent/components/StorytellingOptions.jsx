@@ -14,11 +14,12 @@ export default function StorytellingOptions({config,setConfig,sessionId,onReuseI
    const data=await response.json();
    if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'Não foi possível sugerir o contexto. Nada foi substituído.');
    if(data.status!=='done')throw new Error('Solicitação em andamento. Não foi iniciada outra chamada; o contexto atual foi mantido.');
-   setCandidate(data.context);setNotice(data.partialSource?'Sugestão baseada no início e fim do material extenso. Confira os assuntos intermediários antes de usar.':'Sugestão pronta para revisão. Seu contexto atual ainda não foi substituído.');
+   setCandidate(data.context);setNotice([data.partialSource?'Sugestão baseada no início e fim do material extenso. Confira os assuntos intermediários antes de usar.':'Sugestão pronta para revisão. Seu contexto atual ainda não foi substituído.',data.needsShortening?'A IA ultrapassou o limite do campo. O texto completo foi preservado; encurte a proposta antes de usar, sem nova chamada paga.':''].filter(Boolean).join(' '));
   }catch(e){setNotice(e.message||'Não foi possível confirmar a sugestão. Não há repetição automática.');}
   finally{flight.current=false;setBusy(false);}
  }
  function apply(){
+  if(!candidate.trim()||candidate.length>1500)return;
   if((config.storytellingContext||'')!==base.current&&!window.confirm('O contexto foi editado enquanto a sugestão era preparada. Substituir pelo texto revisado?'))return;
   setConfig(p=>({...p,storytellingContext:candidate}));setCandidate('');setNotice('Contexto preenchido e editável. Será salvo com a configuração ao gerar a Estrutura. Etapas já salvas não foram reescritas.');
  }
@@ -38,8 +39,9 @@ export default function StorytellingOptions({config,setConfig,sessionId,onReuseI
    <p className="text-xs text-amber-200">Sugerir usa créditos de texto da IA configurada, em uma única tentativa. Não gera mídias nem altera slides. Você revisa antes de usar. O filme exige seu próprio storyboard e orçamento aprovados.</p>
    {notice&&<p role="status" className="text-xs text-cyan-200">{notice}</p>}
    {candidate&&<div className="rounded border border-cyan-800 p-3 space-y-2">
-    <label className="block text-xs">Sugestão de contexto — revise e edite<textarea aria-label="Sugestão de contexto" maxLength={1500} rows={5} className="mt-1 w-full rounded bg-slate-800 p-2 text-sm" value={candidate} onChange={e=>setCandidate(e.target.value)}/></label>
-    <button type="button" disabled={!candidate.trim()||busy} onClick={apply} className="rounded bg-emerald-800 px-3 py-2 text-sm">Usar sugestão revisada</button>
+    <label className="block text-xs">Sugestão de contexto — revise e edite<textarea aria-label="Sugestão de contexto" maxLength={6000} rows={5} className="mt-1 w-full rounded bg-slate-800 p-2 text-sm" value={candidate} onChange={e=>setCandidate(e.target.value)}/></label>
+    <p className="text-xs text-cyan-200">{candidate.length} caracteres · limite para usar: 1.500. {candidate.length>1500?'Encurte o texto para habilitar o uso.':''}</p>
+    <button type="button" disabled={!candidate.trim()||candidate.length>1500||busy} onClick={apply} className="rounded bg-emerald-800 px-3 py-2 text-sm disabled:opacity-50">Usar sugestão revisada</button>
     <button type="button" onClick={()=>setCandidate('')} className="ml-2 text-xs underline">Descartar sugestão</button>
    </div>}
    <p className="text-xs text-slate-400">Revise e edite a Estrutura e o Storyboard antes de aprovar. A geração de texto usa a IA já configurada; mídias e seus créditos continuam na etapa Mídia. Esta escolha não altera cursos salvos.</p>

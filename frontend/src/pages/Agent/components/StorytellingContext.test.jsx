@@ -27,3 +27,13 @@ test('rapid double click submits once and failed response preserves authored con
  expect(setConfig).not.toHaveBeenCalled();expect(host.textContent).toContain('Sem confirmação');
  expect(host.querySelector('textarea').value).toBe('Contexto original');
 });
+test('oversized proposal is visible intact and requires shortening, without overwriting or retrying',async()=>{
+ const long='Alex e Dani praticam empatia. '.repeat(70);
+ fetch.mockImplementation(async()=>({ok:true,json:async()=>({status:'done',context:long,needsShortening:true})}));
+ await act(async()=>root.render(<StorytellingOptions config={config} setConfig={setConfig} sessionId="s"/>));
+ await act(async()=>button('Sugerir contexto com IA').click());
+ expect(host.querySelector('[aria-label="Sugestão de contexto"]').value).toBe(long);
+ expect(button('Usar sugestão revisada').disabled).toBe(true);
+ expect(host.textContent).toContain('texto completo foi preservado');
+ expect(setConfig).not.toHaveBeenCalled();expect(fetch).toHaveBeenCalledTimes(1);
+});
