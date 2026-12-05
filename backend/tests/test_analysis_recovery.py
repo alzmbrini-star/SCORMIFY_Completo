@@ -1,4 +1,4 @@
-import copy,json,threading
+import asyncio,copy,json,threading,time
 from datetime import timedelta
 from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor
@@ -77,8 +77,8 @@ def test_executor_saves_output_and_cache_without_touching_other_draft_fields():
     assert stored['step']=='analyzed' and stored['config']==s['config'] and stored['storyboard']==s['storyboard']
     assert jobs.acquire(db,s,force=True,request_id='click')['status']=='cached'
     db.agent_analysis_runs.docs['s'].update(status='completed',requestId='other',analysis={'title':'Outra'})
-    # Even a delayed retry of an older forced request reuses its own receipt.
-    assert jobs.acquire(db,s,force=True,request_id='click')['analysis']['title']=='Empatia'
+    # An old request follows the latest result without rolling it back.
+    assert jobs.acquire(db,s,force=True,request_id='click')['analysis']['title']=='Outra'
 
 def test_unknown_provider_result_requires_new_click_and_preserves_input():
     db=DB();s=session();run=reserve(db,s);calls=[]
@@ -88,6 +88,35 @@ def test_unknown_provider_result_requires_new_click_and_preserves_input():
     assert db.agent_sessions.docs['s']['contentText']==s['contentText']
     assert jobs.acquire(db,s,resume=True,request_id='click')['status']=='interrupted'
     assert jobs.acquire(db,s,resume=True,request_id='new-explicit-click')['status']=='claimed'
+
+def test_sdk_executor_cleanup_does_not_delay_saved_analysis():
+    db=DB();s=session();run=reserve(db,s);release=threading.Event()
+    async def analyze(*a,**kw):
+        asyncio.get_running_loop().run_in_executor(None,release.wait)
+        return {'title':'Empatia'}
+    worker=threading.Thread(target=jobs.execute,args=(db,s,run,analyze),daemon=True)
+    try:
+        worker.start();worker.join(1)
+        assert not worker.is_alive()
+        assert db.agent_sessions.docs['s']['step']=='analyzed'
+    finally:release.set();worker.join(1)
+
+def test_wall_clock_watchdog_fences_blocked_provider(monkeypatch):
+    db=DB();s=session();run=reserve(db,s);release=threading.Event()
+    monkeypatch.setattr(jobs,'CALL_TIMEOUT',0.01)
+    monkeypatch.setattr(jobs,'HEARTBEAT_SECONDS',0.01)
+    async def analyze(*a,**kw):
+        release.wait(1)  # Simulate a blocking SDK operation ignoring async cancellation.
+        return {'title':'Late output'}
+    worker=threading.Thread(target=jobs.execute,args=(db,s,run,analyze),daemon=True)
+    try:
+        worker.start()
+        deadline=time.monotonic()+1
+        while db.agent_analysis_runs.docs['s']['status']=='running' and time.monotonic()<deadline:time.sleep(.01)
+        assert db.agent_analysis_runs.docs['s']['status']=='unknown'
+        assert db.agent_sessions.docs['s']['step']=='analysis_error'
+    finally:release.set();worker.join(1)
+    assert db.agent_sessions.docs['s']['step']=='analysis_error'
 
 def test_saved_result_survives_lost_session_update_and_old_worker_is_fenced():
     db=DB();s=session();run=reserve(db,s)

@@ -692,6 +692,31 @@ export default function Agent() {
     finally { setLoading(false); }
   };
 
+  // Reopening an active draft only follows persisted status. No POST/AI call.
+  useEffect(()=>{
+    if(mode!=='create'||!sessionId||loading||analysisRecovery?.status!=='running')return;
+    let cancelled=false;let timer;
+    const follow=async()=>{
+      try{
+        const res=await fetch(`${API}/api/agent/sessions/${sessionId}?light=1`,{headers:authHeaders()});
+        if(res.ok){
+          const saved=await res.json();
+          if(cancelled)return;
+          if(saved.step==='analyzed'&&saved.analysis){
+            setAnalysis(saved.analysis);setAnalysisRecovery(null);
+            setConfig(prev=>({...prev,title:saved.analysis.title||prev.title,description:saved.analysis.summary||prev.description}));
+            setCurrentStep(step=>step===1?2:step);return;
+          }
+          if(saved.analysisRecovery?.status==='interrupted'){
+            setAnalysisRecovery(saved.analysisRecovery);return;
+          }
+        }
+      }catch{/* A failed read must never submit another analysis. */}
+      if(!cancelled)timer=setTimeout(follow,3000);
+    };
+    follow();return()=>{cancelled=true;clearTimeout(timer);};
+  },[mode,sessionId,loading,analysisRecovery?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleGenerateStructure = async () => {
     if (structure) {
       const ok = window.confirm('Já existe uma estrutura gerada. Deseja REGENERAR a estrutura com as configurações atuais? (Cancelar mantém a estrutura existente)');

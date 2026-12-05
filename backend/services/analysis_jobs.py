@@ -3,7 +3,9 @@ import asyncio
 import copy
 import hashlib
 import json
+import logging
 import threading
+import time
 import uuid
 from datetime import datetime,timedelta,timezone
 from pymongo import ReturnDocument
@@ -13,6 +15,7 @@ LEASE_SECONDS=120
 HEARTBEAT_SECONDS=15
 CALL_TIMEOUT=110
 RETRY_GUARD_SECONDS=150
+logger=logging.getLogger(__name__)
 MESSAGE=('A análise foi interrompida ou perdeu a confirmação do servidor. O arquivo e o rascunho foram preservados. '
          'Nenhuma chamada será repetida automaticamente. Retomar inicia uma nova tentativa; a chamada anterior pode ter consumido créditos.')
 
@@ -36,7 +39,8 @@ def recovery_view(session,run):
     if session.get('step')!='analyzing':return result
     if live(run):
         result['analysisRecovery']={'status':'running','message':'Análise em andamento; acompanhando a mesma execução.'}
-    elif (run or {}).get('status')=='completed' and run.get('analysis') and session.get('analysisInputHash')==run.get('fingerprint'):
+    elif ((run or {}).get('status')=='completed' and run.get('analysis') and session.get('analysisInputHash')==run.get('fingerprint')
+          and ('contentText' not in session or run.get('fingerprint')==fingerprint(session))):
         result.update(step='analyzed',analysis=copy.deepcopy(run['analysis']),analysisRecovery={'status':'recovered','message':'Resultado salvo recuperado sem nova chamada de IA.'})
     else:
         result.update(step='analysis_error',error=MESSAGE,analysisRecovery={'status':'interrupted','message':MESSAGE})
@@ -51,6 +55,13 @@ def acquire(database,session,force=False,resume=False,at=None,request_id=None):
             database.agent_analysis_requests.insert_one({'_id':receipt_id,'sessionId':sid,'fingerprint':fp,'status':'reserved','createdAt':at})
         except DuplicateKeyError:
             receipt=database.agent_analysis_requests.find_one({'_id':receipt_id}) or {}
+            # A delayed old click follows the current run, never rolls back
+            # a newer completed analysis or replaces a running one.
+            if previous.get('requestId')!=request_id:
+                if live(previous,at):return {'status':'processing'}
+                if previous.get('status')=='completed' and previous.get('fingerprint')==fp and previous.get('analysis'):
+                    return {'status':'cached','analysis':copy.deepcopy(previous['analysis'])}
+                return {'status':'interrupted','message':MESSAGE}
             if receipt.get('fingerprint')==fp and receipt.get('status')=='completed' and receipt.get('analysis'):
                 return {'status':'cached','analysis':copy.deepcopy(receipt['analysis'])}
             if previous.get('requestId')==request_id and previous.get('fingerprint')==fp and previous.get('status')=='completed' and previous.get('analysis'):
@@ -80,10 +91,17 @@ def acquire(database,session,force=False,resume=False,at=None,request_id=None):
 def execute(database,session,run,analyze):
     sid=session['id'];owner={'_id':sid,'runId':run['runId'],'status':'running'}
     session_owner={'id':sid,'analysisRunId':run['runId'],'step':'analyzing','contentText':session.get('contentText')}
-    stop=threading.Event();lost=threading.Event()
+    stop=threading.Event();lost=threading.Event();started=time.monotonic()
+    def fail_unknown(error_type):
+        logger.warning('Analysis attempt ended without confirmed output session=%s run=%s type=%s',sid,run['runId'],error_type)
+        failed=database.agent_analysis_runs.update_one(owner,{'$set':{'status':'unknown','errorType':error_type,'updatedAt':now(),'leaseUntil':now()}})
+        if failed.matched_count:
+            database.agent_sessions.update_one(session_owner,{'$set':{'step':'analysis_error','error':MESSAGE,'analysisRecovery':{'status':'interrupted','message':MESSAGE},'updatedAt':now().isoformat()}})
     def heartbeat():
         while not stop.wait(HEARTBEAT_SECONDS):
             try:
+                if time.monotonic()-started>CALL_TIMEOUT+HEARTBEAT_SECONDS:
+                    lost.set();fail_unknown('WallClockTimeout');return
                 at=now()
                 result=database.agent_analysis_runs.update_one(dict(owner,leaseUntil={'$gt':at}),{'$set':{'leaseUntil':at+timedelta(seconds=LEASE_SECONDS),'updatedAt':at}})
                 if not result.matched_count:lost.set();return
@@ -97,20 +115,27 @@ def execute(database,session,run,analyze):
         if not claim.matched_count:return
         current=database.agent_sessions.find_one(session_owner,{'_id':0,'id':1})
         if not current:return
+        logger.info('Analysis single attempt starting session=%s run=%s',sid,run['runId'])
         async def call():
             return await asyncio.wait_for(analyze(sid,session['contentText'],session.get('fileName',''),single_attempt=True),CALL_TIMEOUT)
-        analysis=asyncio.run(call())
+        # asyncio.run waits for every SDK executor thread at shutdown, even
+        # after the response/timeout. Those cleanup tasks must not hold this
+        # persisted job open indefinitely.
+        loop=asyncio.new_event_loop()
+        try:analysis=loop.run_until_complete(call())
+        finally:
+            for task in asyncio.all_tasks(loop):task.cancel()
+            loop.close()
         if lost.is_set():return
         saved=database.agent_analysis_runs.update_one(dict(owner,leaseUntil={'$gt':now()}),
             {'$set':{'status':'completed','phase':'saved','analysis':analysis,'updatedAt':now(),'leaseUntil':now()}})
         if saved.matched_count:
+            logger.info('Analysis output saved session=%s run=%s',sid,run['runId'])
             if run.get('requestId'):
                 database.agent_analysis_requests.update_one({'_id':sid+':'+run['requestId']},
                     {'$set':{'status':'completed','analysis':analysis,'updatedAt':now()}})
             database.agent_sessions.update_one(session_owner,{'$set':{'analysis':analysis,'step':'analyzed','error':None,'updatedAt':now().isoformat()}})
     except Exception as exc:
         # Unknown result means no retry/fallback here, even on transport timeout.
-        failed=database.agent_analysis_runs.update_one(owner,{'$set':{'status':'unknown','errorType':type(exc).__name__,'updatedAt':now(),'leaseUntil':now()}})
-        if failed.matched_count:
-            database.agent_sessions.update_one(session_owner,{'$set':{'step':'analysis_error','error':MESSAGE,'analysisRecovery':{'status':'interrupted','message':MESSAGE},'updatedAt':now().isoformat()}})
+        fail_unknown(type(exc).__name__)
     finally:stop.set()
