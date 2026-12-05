@@ -29,6 +29,12 @@ beforeEach(()=>{
 afterEach(()=>{act(()=>root.unmount());host.remove();jest.restoreAllMocks();});
 async function openFilm(){await act(async()=>root.render(<FilmStudioDialog open onOpenChange={()=>{}}/>));await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent.includes('História de teste')).click());}
 
+test('saved diagnosis remains visible after recovery preparation, without any paid request',async()=>{
+ current={...draft(),status:'storyboard_approved',recoveryPlan:{revision:'rev1',readyCount:16,remainingKeys:['video_1'],notice:'Novo orçamento obrigatório'},operations:{video_1:{status:'failed',diagnostic:{status:'FAILED',reason:'INTERNAL.BAD_OUTPUT.CODE01',checkedAt:'2026-12-05T12:00:00Z'}}}};
+ await openFilm();expect(host.textContent).toContain('INTERNAL.BAD_OUTPUT.CODE01');expect(host.textContent).toContain('16 mídias prontas');
+ expect(fetch.mock.calls.every(([,o])=>o.method==='GET')).toBe(true);
+ expect(host.querySelector('[data-testid="film-generate"]').disabled).toBe(true);
+});
 test('failure diagnosis and preparation cannot generate media or approve budget',async()=>{
  current={...draft(),status:'failed',operations:{video_1:{status:'failed',taskId:'existing-task',diagnostic:{status:'FAILED',code:'INTERNAL.BAD_OUTPUT',reason:'Código retornado: INTERNAL.BAD_OUTPUT',checkedAt:'2026-12-05T12:00:00Z'}}}};
  await openFilm();expect(host.textContent).toContain('Vídeo da cena 2');
