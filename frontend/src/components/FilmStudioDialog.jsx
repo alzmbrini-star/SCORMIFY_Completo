@@ -102,6 +102,22 @@ export default function FilmStudioDialog({open,onOpenChange,sourceProjectId=null
      <Button variant="outline" disabled={busy||dirty} onClick={()=>act(()=>request('/films/'+film.revisionOfFilmId))}>Consultar filme original</Button></div>}
    </section>
    {film.error&&<p role="alert" className="p-3 rounded bg-amber-950 text-amber-100">{film.error}</p>}
+   {film.status==='failed'&&<section className="rounded border border-amber-700 p-3 space-y-2" aria-label="Diagnóstico e recuperação do filme">
+    <h3 className="font-semibold">Diagnóstico e recuperação — sem gerar mídias</h3>
+    <p className="text-xs">Consultar usa somente a tarefa já existente no Runway. Não reenvia a cena nem confirma cobrança ou estorno. Mensagens brutas do provedor não são armazenadas.</p>
+    <Button disabled={busy||dirty} onClick={()=>act(()=>request('/films/'+film.id+'/diagnose-failure','POST',{revision:film.revision}))}>Consultar motivo da falha — sem gerar</Button>
+    {Object.entries(film.operations||{}).filter(([,op])=>op.status==='failed').map(([key,op])=><div key={key} className="text-sm border border-slate-700 p-2 rounded">
+     <p>{key.startsWith('video_')?'Vídeo da cena '+(Number(key.split('_')[1])+1):key}</p>
+     <p>{op.diagnostic?.reason||'Motivo técnico ainda não consultado. Nenhuma nova tentativa foi iniciada.'}</p>
+     {op.taskId&&<p className="text-xs break-all">Tarefa Runway: {op.taskId}</p>}
+     {op.diagnostic&&<p className="text-xs">Estado no provedor: {op.diagnostic.status} · Consulta: {new Date(op.diagnostic.checkedAt).toLocaleString('pt-BR')}</p>}
+    </div>)}
+    <Button disabled={busy||dirty} onClick={()=>act(()=>request('/films/'+film.id+'/prepare-recovery','POST',{revision:film.revision}))}>Preparar recuperação e novo orçamento — sem gerar</Button>
+   </section>}
+   {film.recoveryPlan?.revision===film.revision&&<section className="rounded border border-teal-700 p-3 text-sm" aria-label="Recuperação preparada">
+    <h3 className="font-semibold">Recuperação preparada</h3><p>{film.recoveryPlan.readyCount} mídias prontas compatíveis serão reaproveitadas; {film.recoveryPlan.remainingKeys.length} itens restantes.</p>
+    <p>{film.recoveryPlan.notice}</p><p>Confira o orçamento em reais antes de aprovar. O valor é para o restante, não para refazer o filme inteiro. Arquivos prontos precisam continuar disponíveis; se não forem encontrados, a produção para sem regenerá-los automaticamente.</p>
+   </section>}
    {['generating','planning'].includes(film.status)&&<Button variant="outline" disabled={busy} onClick={()=>act(()=>request('/films/'+film.id+'/recover-interrupted','POST',{}))}>Conferir execução interrompida (após 10 min sem atividade)</Button>}
    <div className="grid lg:grid-cols-[1fr_330px] gap-5"><section className="space-y-4 min-w-0">
     {mode==='guided'&&<FilmGuidedReview film={film} board={board} locked={locked} busy={busy} dirty={dirty} change={change} sceneChange={sceneChange} save={save} voices={voices} voiceNotice={voiceNotice} loadVoices={loadVoices} suggest={suggest} inputClass={inputClass}/>}

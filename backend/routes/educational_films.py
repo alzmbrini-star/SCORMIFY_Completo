@@ -212,6 +212,39 @@ async def approve_storyboard(film_id:str,body:Approval,user=Depends(require_auth
     if not done.matched_count:raise HTTPException(409,'O filme mudou. Atualize a tela.')
     return view({**film,**values})
 
+@router.post('/films/{film_id}/diagnose-failure')
+async def diagnose_failure(film_id:str,body:Approval,user=Depends(require_auth)):
+    from services.film_recovery import task_diagnostic
+    film=await authorized(film_id,user)
+    if film['revision']!=body.revision or film['status']!='failed':
+        raise HTTPException(409,'Atualize o filme interrompido antes de consultar o diagnóstico.')
+    values={}
+    for key,op in film.get('operations',{}).items():
+        if op.get('status')!='failed' or not op.get('taskId'):continue
+        if (op.get('diagnostic') or {}).get('status') in ('FAILED','CANCELLED'):continue
+        try:
+            data=await runway_ai.get_task(op['taskId'])  # GET only: no paid submission.
+        except Exception:
+            raise HTTPException(502,'Não foi possível consultar a tarefa existente. Nenhuma mídia foi gerada; tente a consulta mais tarde.') from None
+        values[f'operations.{key}.diagnostic']=task_diagnostic(data)
+    if values:
+        done=await db.educational_films.update_one({'id':film_id,'revision':body.revision,'status':'failed','updatedAt':film['updatedAt']},{'$set':values})
+        if not done.matched_count:raise HTTPException(409,'O filme mudou durante a consulta. Atualize a tela.')
+    return view(await authorized(film_id,user))
+
+@router.post('/films/{film_id}/prepare-recovery')
+async def prepare_recovery(film_id:str,body:Approval,user=Depends(require_auth)):
+    from services.film_recovery import recovery_plan
+    film=await authorized(film_id,user)
+    if film['revision']!=body.revision:raise HTTPException(409,'O filme mudou. Atualize a tela.')
+    if (film.get('recoveryPlan') or {}).get('revision')==film['revision'] and film['status']=='storyboard_approved':return view(film)
+    try:plan=recovery_plan(film)
+    except ValueError as exc:raise HTTPException(409,str(exc)) from None
+    values={'recoveryPlan':plan,'budgetApproval':None,'status':'storyboard_approved','updatedAt':now()}
+    done=await db.educational_films.update_one({'id':film_id,'revision':body.revision,'status':film['status'],'updatedAt':film['updatedAt']},{'$set':values})
+    if not done.matched_count:raise HTTPException(409,'O filme mudou. Atualize a tela antes de preparar a recuperação.')
+    return view({**film,**values})
+
 @router.post('/films/{film_id}/approve-budget')
 async def approve_budget(film_id:str,body:BudgetApproval,user=Depends(require_auth)):
     film=await authorized(film_id,user);editable(film,body.revision)

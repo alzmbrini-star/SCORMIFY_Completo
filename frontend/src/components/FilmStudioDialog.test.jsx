@@ -28,6 +28,17 @@ beforeEach(()=>{
 });
 afterEach(()=>{act(()=>root.unmount());host.remove();jest.restoreAllMocks();});
 async function openFilm(){await act(async()=>root.render(<FilmStudioDialog open onOpenChange={()=>{}}/>));await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent.includes('História de teste')).click());}
+
+test('failure diagnosis and preparation cannot generate media or approve budget',async()=>{
+ current={...draft(),status:'failed',operations:{video_1:{status:'failed',taskId:'existing-task',diagnostic:{status:'FAILED',code:'INTERNAL.BAD_OUTPUT',reason:'Código retornado: INTERNAL.BAD_OUTPUT',checkedAt:'2026-12-05T12:00:00Z'}}}};
+ await openFilm();expect(host.textContent).toContain('Vídeo da cena 2');
+ await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Consultar motivo da falha — sem gerar').click());
+ await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Preparar recuperação e novo orçamento — sem gerar').click());
+ expect(fetch.mock.calls.some(([p])=>p.endsWith('/diagnose-failure'))).toBe(true);
+ expect(fetch.mock.calls.some(([p])=>p.endsWith('/prepare-recovery'))).toBe(true);
+ expect(fetch.mock.calls.some(([p])=>/\/(generate|approve-budget|approve-storyboard)$/.test(p))).toBe(false);
+ expect(host.querySelector('[data-testid="film-generate"]').disabled).toBe(true);
+});
 test('Storytelling prefill is editable and performs only reads, without approvals or creation',async()=>{
  const seed={title:'Empatia',audience:'Equipe',goal:'Praticar escuta ativa',context:'Alex e Dani aprendem a ouvir antes de julgar.'};
  await act(async()=>root.render(<FilmStudioDialog open onOpenChange={()=>{}} storytellingSeed={seed}/>));

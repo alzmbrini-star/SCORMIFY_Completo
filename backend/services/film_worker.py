@@ -13,7 +13,10 @@ from services.educational_film import voice_for
 LIMIT=asyncio.Semaphore(1)
 
 
-class KnownFailure(ValueError):pass
+class KnownFailure(ValueError):
+    def __init__(self,message,diagnostic=None):
+        super().__init__(message)
+        self.diagnostic=diagnostic
 class UncertainSubmission(ValueError):pass
 
 
@@ -49,7 +52,10 @@ async def poll(task_id,touch):
             result=data.get('output') or []
             if not result or not isinstance(result[0],str):raise KnownFailure('O provedor não retornou o arquivo da tarefa.')
             return result[0]
-        if data.get('status') in ('FAILED','CANCELLED'):raise KnownFailure('A tarefa do provedor falhou. Reveja a cena; outra tentativa requer novo orçamento aprovado.')
+        if data.get('status') in ('FAILED','CANCELLED'):
+            from services.film_recovery import task_diagnostic
+            diagnostic=task_diagnostic(data)
+            raise KnownFailure('A tarefa Runway falhou. '+diagnostic['reason']+' Reveja o diagnóstico; outra tentativa exige novo orçamento.',diagnostic)
         await touch()
         await asyncio.sleep(5)
     raise TimeoutError('A tarefa ainda não concluiu. Retome a consulta da mesma tarefa, sem outra geração.')
@@ -97,8 +103,10 @@ async def run(film_id,run_id,database,projects_dir):
                 op.update(status='submitted',taskId=task_id);operations[key]=op
                 await write({f'operations.{key}':op})
             try:remote=await poll(op['taskId'],lambda:write({}))
-            except KnownFailure:
-                op.update(status='failed');await write({f'operations.{key}':op});raise
+            except KnownFailure as exc:
+                op.update(status='failed')
+                if exc.diagnostic:op['diagnostic']=exc.diagnostic
+                await write({f'operations.{key}':op});raise
             suffix={'image':'.png','video':'.mp4','music':'.mp3'}[kind]
             path=folder/f'film_{film_id}_{key}_{signature[:10]}{suffix}'
             await runway_ai.download(remote,path,{'image':'image','video':'video','music':'audio'}[kind])
