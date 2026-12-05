@@ -29,7 +29,7 @@ export default function CostReportPanel() {
   const [error, setError] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [currency, setCurrency] = useState('BRL'); // BRL | USD
+  const currency = 'BRL';
   const [showPricing, setShowPricing] = useState(false);
 
   const load = useCallback(async () => {
@@ -64,6 +64,9 @@ export default function CostReportPanel() {
     { projects: 0, krea: 0, leonardo: 0, tutor: 0, elevenlabs: 0, heygen: 0, usd: 0, brl: 0 },
   );
   const moneyKey = currency === 'USD' ? 'usd' : 'brl';
+  const approvedGroups = Object.values(data?.approvedBudgets?.byCompany || {});
+  const approvedBrl = approvedGroups.reduce((n, g) => n + (g.brl || 0), 0);
+  const missingApprovedBrl = approvedGroups.reduce((n, g) => n + (g.missingBrl || 0), 0);
 
   return (
     <div className="space-y-6" data-testid="cost-report-panel">
@@ -74,25 +77,11 @@ export default function CostReportPanel() {
             Custos por Empresa
           </h2>
           <p className="text-sm text-slate-400 mt-1">
-            Estimativas de custo de IA por empresa cliente para faturamento.
+            Consumo registrado e orçamentos aprovados por empresa. Não substitui as faturas dos provedores.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 bg-slate-800 rounded-md p-1" role="group">
-            {['BRL', 'USD'].map((cur) => (
-              <button
-                key={cur} type="button"
-                onClick={() => setCurrency(cur)}
-                aria-pressed={currency === cur}
-                className={`px-2.5 py-1 rounded text-[11px] font-bold transition-colors ${
-                  currency === cur ? 'bg-emerald-500/20 text-emerald-300' : 'text-slate-400 hover:text-slate-200'
-                }`}
-                data-testid={`cost-currency-${cur}`}
-              >
-                {cur}
-              </button>
-            ))}
-          </div>
+          <Badge variant="outline">Valores em reais (R$)</Badge>
           <Button
             variant="outline" size="sm"
             onClick={() => setShowPricing(true)}
@@ -149,20 +138,28 @@ export default function CostReportPanel() {
         <Card className="bg-gradient-to-r from-emerald-900/30 to-emerald-800/20 border-emerald-700/40" data-testid="cost-grand-total">
           <CardContent className="p-4 flex items-center justify-between">
             <div>
-              <div className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold">Custo total estimado</div>
+              <div className="text-[10px] uppercase tracking-wider text-emerald-300 font-bold">Consumo registrado — estimativa parcial</div>
               <div className="text-3xl font-bold text-emerald-300 mt-1">
                 {fmtMoney(totals[moneyKey], currency)}
               </div>
               <div className="text-[11px] text-emerald-200/60 mt-1">
-                {currency === 'BRL'
-                  ? `≈ ${fmtMoney(totals.usd, 'USD')} • cotação ${data.pricing?.usdToBrl || 5.0} R$/US$`
-                  : `≈ ${fmtMoney(totals.brl, 'BRL')}`}
+                {`Cotação da tabela: ${fmtMoney(data.pricing?.usdToBrl || 5.0, 'BRL')} por dólar. Não é cotação automática.`}
               </div>
+              <p className="text-xs text-slate-300 mt-2">Inclui somente os registros disponíveis de Krea, Leonardo, Tutor, ElevenLabs e HeyGen. Não representa todo o gasto da plataforma.</p>
+              <p className="text-xs text-amber-300 mt-2">Gasto efetivamente cobrado pelos provedores: não apurado. Ausência de registros não significa custo zero.</p>
             </div>
             <DollarSign className="w-12 h-12 text-emerald-500/30" />
           </CardContent>
         </Card>
       )}
+
+      {data?.approvedBudgets && <div className="rounded-lg border border-teal-700/40 p-4 text-teal-200" data-testid="cost-approved-summary">
+        <h3 className="font-semibold">Orçamentos aprovados — estimativas autorizadas</h3>
+        <p className="text-2xl font-bold">{fmtMoney(approvedBrl, 'BRL')}</p>
+        {missingApprovedBrl > 0 && <p className="text-xs text-amber-300">Subtotal conhecido: {missingApprovedBrl} orçamento(s) sem valor histórico em reais, não incluídos neste subtotal.</p>}
+        <p className="text-xs mt-2">Não são gastos confirmados nem saldo a pagar. Não devem ser somados ao consumo: uma geração pode estar representada nos dois indicadores. Detalhamento e valores históricos ausentes abaixo.</p>
+      </div>}
+      {(data?.usageWarnings || []).map(w => <p key={w} role="alert" className="text-sm text-amber-300">{w}</p>)}
 
       {data?.companies && (
         <div className="grid grid-cols-2 md:grid-cols-6 gap-3" data-testid="cost-totals">
@@ -193,7 +190,7 @@ export default function CostReportPanel() {
                   <th className="px-3 py-2.5 font-medium text-right">Tutor</th>
                   <th className="px-3 py-2.5 font-medium text-right">11Labs</th>
                   <th className="px-3 py-2.5 font-medium text-right">HeyGen</th>
-                  <th className="px-3 py-2.5 font-bold text-right text-emerald-400">Consumo estimado {currency}</th>
+                  <th className="px-3 py-2.5 font-bold text-right text-emerald-400">Consumo registrado (R$)</th>
                   <th className="px-3 py-2.5 font-bold text-right text-teal-300">Orçamentos aprovados {currency}</th>
                 </tr>
               </thead>
@@ -226,7 +223,7 @@ export default function CostReportPanel() {
                   </tr>
                 ))}
                 {!loading && (data?.companies || []).length === 0 && (
-                  <tr><td colSpan={9} className="px-4 py-8 text-center text-slate-500 text-sm">
+                  <tr><td colSpan={10} className="px-4 py-8 text-center text-slate-500 text-sm">
                     Nenhuma empresa encontrada para o período selecionado.
                   </td></tr>
                 )}
@@ -311,6 +308,11 @@ function PricingDialog({ open, onClose }) {
   }, [open]);
 
   const onSave = async () => {
+    if (!Number.isFinite(usdToBrl) || usdToBrl <= 0 ||
+        [...Object.values(rates), ...Object.values(kreaOverrides)].some(v => !Number.isFinite(v) || v < 0)) {
+      toast.error('Informe uma cotação positiva e preços válidos.');
+      return;
+    }
     setSaving(true);
     try {
       await axios.put(`${API_URL}/api/admin/cost-pricing`, {
@@ -339,8 +341,7 @@ function PricingDialog({ open, onClose }) {
             <SettingsIcon className="w-5 h-5 text-emerald-400" /> Tabela de Preços
           </DialogTitle>
           <DialogDescription>
-            Ajuste o custo unitário (USD) de cada integração. Os valores afetam o cálculo
-            de custos no relatório. Cotação USD → BRL aplica-se ao total.
+            Ajuste as estimativas unitárias em reais. A conversão interna usa a cotação configurada abaixo, não uma cotação automática. Não altera orçamentos históricos aprovados nem faturas.
           </DialogDescription>
         </DialogHeader>
 
@@ -351,16 +352,17 @@ function PricingDialog({ open, onClose }) {
         ) : (
           <div className="space-y-6 py-2">
             <div className="space-y-3">
-              <h3 className="text-sm font-semibold text-slate-200">Preços padrão (USD)</h3>
+              <h3 className="text-sm font-semibold text-slate-200">Preços estimados por unidade (R$)</h3>
               <div className="grid md:grid-cols-2 gap-3">
                 {Object.keys(RATE_LABELS).map((k) => (
                   <div key={k} className="space-y-1">
                     <Label className="text-xs text-slate-400">{RATE_LABELS[k]}</Label>
                     <Input
                       type="number" step="0.001" min="0"
-                      value={rates[k] ?? ''}
-                      onChange={(e) => setRate(k, e.target.value)}
-                      placeholder={`default: $${pricing.defaults[k]}`}
+                      value={rates[k] == null ? '' : Number((rates[k] * usdToBrl).toFixed(6))}
+                      disabled={usdToBrl <= 0}
+                      onChange={(e) => setRate(k, Number(e.target.value) / usdToBrl)}
+                      placeholder={`Padrão: ${fmtMoney(pricing.defaults[k] * usdToBrl, 'BRL')}`}
                       className="bg-slate-900 border-slate-700"
                       data-testid={`pricing-rate-${k}`}
                     />
@@ -370,7 +372,7 @@ function PricingDialog({ open, onClose }) {
             </div>
 
             <div className="space-y-2">
-              <Label className="text-xs text-slate-400">Cotação USD → BRL</Label>
+              <Label className="text-xs text-slate-400">Cotação de referência manual (reais por dólar)</Label>
               <Input
                 type="number" step="0.01" min="0.01"
                 value={usdToBrl}
@@ -379,7 +381,7 @@ function PricingDialog({ open, onClose }) {
                 data-testid="pricing-usd-brl"
               />
               <p className="text-[11px] text-slate-500">
-                Default: {pricing.defaultUsdToBrl} R$/US$
+                Padrão: {fmtMoney(pricing.defaultUsdToBrl, 'BRL')} por dólar. Alterar a cotação recalcula as estimativas do relatório, mas não as aprovações históricas.
               </p>
             </div>
 
@@ -399,12 +401,13 @@ function PricingDialog({ open, onClose }) {
                           {m.label}
                           <span className="text-[9px]">{m.tier === 'premium' ? '⭐' : '⚡'}</span>
                         </div>
-                        <div className="text-[10px] text-slate-500">catálogo: ${m.default}</div>
+                        <div className="text-[10px] text-slate-500">catálogo: {fmtMoney(m.default * usdToBrl, 'BRL')}</div>
                       </div>
                       <Input
                         type="number" step="0.001" min="0"
-                        value={kreaOverrides[m.id] ?? ''}
-                        onChange={(e) => setKreaOverride(m.id, e.target.value)}
+                        value={kreaOverrides[m.id] == null ? '' : Number((kreaOverrides[m.id] * usdToBrl).toFixed(6))}
+                        disabled={usdToBrl <= 0}
+                        onChange={(e) => setKreaOverride(m.id, e.target.value === '' ? '' : Number(e.target.value) / usdToBrl)}
                         placeholder="—"
                         className="bg-slate-900 border-slate-700 w-24 text-xs"
                         data-testid={`pricing-krea-${m.id}`}

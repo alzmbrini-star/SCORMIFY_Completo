@@ -109,3 +109,43 @@ async def test_actual_report_keeps_approved_budget_separate_from_usage(monkeypat
     assert company['totalBrl']==0 and company['totalUsd']==0
     assert company['approvedBudgets']['brl']==5.5
     assert result['approvedBudgets']['rows'][0]['estimatedUsd']==1
+    assert result['currency']=='BRL'
+    assert result['accounting']['providerBilledBrl'] is None
+    assert result['accounting']['usageIsPartialEstimate'] is True
+    assert result['accounting']['addUsageAndApprovals'] is False
+
+@pytest.mark.asyncio
+async def test_pricing_rejects_nonfinite_values_without_writing(monkeypatch):
+    from routes import cost_report as route
+    from fastapi import HTTPException
+    monkeypatch.setattr(route,'db',SimpleNamespace())
+    for payload in [{'usdToBrl':float('nan')},{'usdToBrl':0},{'rates':{'tutor':float('inf')}},{'kreaOverrides':{'m':float('nan')}}]:
+        with pytest.raises(HTTPException) as error:
+            await route.update_pricing(payload,user={'role':'super_admin'})
+        assert error.value.status_code==400
+
+@pytest.mark.asyncio
+async def test_tracked_usage_is_not_inflated_by_approvals_and_query_failures_are_visible(monkeypatch):
+    from routes import cost_report as route
+    class Cursor:
+        def __init__(self,rows):self.rows=rows
+        async def to_list(self,length=None):return self.rows
+    class C:
+        def __init__(self,name):self.name=name
+        def find(self,*args):return Cursor([{'id':'c','name':'Cliente'}])
+        def aggregate(self,*args):
+            if self.name=='leonardo_generations':raise RuntimeError('offline test')
+            return Cursor([{'_id':'c','count':15}] if self.name=='tutor_logs' else [])
+    class ReportDB:
+        def __getattr__(self,name):return C(name)
+        def __getitem__(self,name):return C(name)
+    monkeypatch.setattr(route,'db',ReportDB())
+    monkeypatch.setattr(route,'_load_pricing',AsyncMock(return_value={'rates':route.DEFAULT_PRICING_USD,'usdToBrl':5,'kreaOverrides':{}}))
+    import services.approved_budgets as budgets
+    monkeypatch.setattr(budgets,'report',AsyncMock(return_value={'byCompany':{'c':{'brl':30.23,'count':9}},'rows':[]}))
+    result=await route.cost_report(user={'role':'super_admin'},from_date=None,to_date=None)
+    row=result['companies'][0]
+    assert row['totalBrl']==0.38
+    assert row['approvedBudgets']['brl']==30.23
+    assert any('leonardo_generations' in w for w in result['usageWarnings'])
+    assert result['accounting']['providerBilledBrl'] is None

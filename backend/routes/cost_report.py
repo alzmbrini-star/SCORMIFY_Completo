@@ -14,6 +14,7 @@ Pricing model:
 from __future__ import annotations
 
 import logging
+import math
 from datetime import datetime, timezone
 from typing import Optional, List, Dict, Any
 
@@ -58,14 +59,14 @@ async def _load_pricing() -> Dict[str, Any]:
         doc = await db.cost_pricing.find_one({"_id": "active"}, {"_id": 0})
         if doc:
             for k, v in (doc.get("rates") or {}).items():
-                if isinstance(v, (int, float)) and v >= 0:
+                if isinstance(v, (int, float)) and math.isfinite(v) and v >= 0:
                     pricing[k] = float(v)
-            if isinstance(doc.get("usdToBrl"), (int, float)):
+            if isinstance(doc.get("usdToBrl"), (int, float)) and math.isfinite(doc["usdToBrl"]) and doc["usdToBrl"] > 0:
                 usd_brl = float(doc["usdToBrl"])
             ko = doc.get("kreaOverrides") or {}
             if isinstance(ko, dict):
                 for k, v in ko.items():
-                    if isinstance(v, (int, float)) and v >= 0:
+                    if isinstance(v, (int, float)) and math.isfinite(v) and v >= 0:
                         krea_overrides[str(k)] = float(v)
     except Exception:
         pass
@@ -137,20 +138,20 @@ async def update_pricing(payload: Dict[str, Any], user: dict = Depends(require_a
     if isinstance(rates, dict):
         clean: Dict[str, float] = {}
         for k, v in rates.items():
-            if not isinstance(v, (int, float)) or v < 0:
+            if not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
                 raise HTTPException(400, f"Preço inválido para '{k}'")
             clean[k] = float(v)
         update_doc["rates"] = clean
     if "usdToBrl" in payload:
         v = payload["usdToBrl"]
-        if not isinstance(v, (int, float)) or v <= 0:
+        if not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0:
             raise HTTPException(400, "Cotação USD→BRL inválida")
         update_doc["usdToBrl"] = float(v)
     krea_o = payload.get("kreaOverrides")
     if isinstance(krea_o, dict):
         clean_k: Dict[str, float] = {}
         for k, v in krea_o.items():
-            if not isinstance(v, (int, float)) or v < 0:
+            if not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
                 raise HTTPException(400, f"Preço Krea inválido para '{k}'")
             clean_k[str(k)] = float(v)
         update_doc["kreaOverrides"] = clean_k
@@ -189,6 +190,7 @@ async def cost_report(
     rates = pricing["rates"]
     usd_brl = pricing["usdToBrl"]
     krea_overrides = pricing["kreaOverrides"]
+    usage_warnings = []
 
     date_filter: Dict[str, Any] = {}
     if from_date:
@@ -210,6 +212,7 @@ async def cost_report(
             agg = await db[collection_name].aggregate(pipeline).to_list(length=None)
         except Exception as e:
             logger.warning(f"agg failed for {collection_name}: {e}")
+            usage_warnings.append(f"Consulta de consumo incompleta: {collection_name}. O valor disponível não representa o total gasto.")
             return {}
         return {row["_id"]: row["count"] for row in agg if row.get("_id")}
 
@@ -227,6 +230,7 @@ async def cost_report(
         proj_agg = await db.projects.aggregate(projects_pipeline).to_list(length=None)
     except Exception:
         proj_agg = []
+        usage_warnings.append("Não foi possível consultar a contagem de cursos.")
     proj_by_company: Dict[str, Dict[str, int]] = {}
     for row in proj_agg:
         cid = (row.get("_id") or {}).get("companyId")
@@ -251,6 +255,7 @@ async def cost_report(
         krea_agg = await db.krea_generations.aggregate(krea_pipeline).to_list(length=None)
     except Exception:
         krea_agg = []
+        usage_warnings.append("Não foi possível consultar o consumo Krea. O valor disponível é parcial.")
     krea_by_company: Dict[str, Dict[str, Any]] = {}  # cid → {total, byModel: {id: {count, usd}}, usd}
     for row in krea_agg:
         cid = (row.get("_id") or {}).get("companyId")
@@ -289,6 +294,7 @@ async def cost_report(
             agg = await db[collection_name].aggregate(pipeline).to_list(length=None)
             return {row["_id"]: row["count"] for row in agg if row.get("_id")}
         except Exception:
+            usage_warnings.append(f"Não foi possível vincular consumo a empresas: {collection_name}.")
             return {}
 
     elevenlabs_counts = await _count_by_company("elevenlabs_generations")
@@ -348,6 +354,14 @@ async def cost_report(
     return {
         "companies": companies_out,
         "approvedBudgets":approved_budgets,
+        "usageWarnings": usage_warnings,
+        "currency": "BRL",
+        "accounting": {
+            "usageIsPartialEstimate": True,
+            "providerBilledBrl": None,
+            "approvedBudgetsAreSpend": False,
+            "addUsageAndApprovals": False,
+        },
         "from": from_date,
         "to": to_date,
         "generatedAt": datetime.now(timezone.utc).isoformat(),
