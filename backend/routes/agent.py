@@ -897,6 +897,14 @@ async def agent_analyze(session_id: str, background_tasks: BackgroundTasks, forc
 
     return {"status": "processing", "message": "Analise iniciada em segundo plano..."}
 
+from services.storytelling_context import ContextRequest
+
+@router.post('/agent/sessions/{session_id}/suggest-storytelling-context')
+async def suggest_storytelling_context(session_id:str,body:ContextRequest,user:dict=Depends(require_agent_access)):
+    session=await _owned_diagnostic_session(session_id,user)
+    from services.storytelling_context import suggest
+    return await suggest(db,session,body,user.get('user_id'))
+
 @router.post("/agent/sessions/{session_id}/configure")
 async def agent_configure(session_id: str, data: AgentConfigUpdate, user: dict = Depends(require_agent_access)):
     """Set course configuration parameters."""

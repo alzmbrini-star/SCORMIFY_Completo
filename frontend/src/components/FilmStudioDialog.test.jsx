@@ -28,6 +28,27 @@ beforeEach(()=>{
 });
 afterEach(()=>{act(()=>root.unmount());host.remove();jest.restoreAllMocks();});
 async function openFilm(){await act(async()=>root.render(<FilmStudioDialog open onOpenChange={()=>{}}/>));await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent.includes('História de teste')).click());}
+test('Storytelling prefill is editable and performs only reads, without approvals or creation',async()=>{
+ const seed={title:'Empatia',audience:'Equipe',goal:'Praticar escuta ativa',context:'Alex e Dani aprendem a ouvir antes de julgar.'};
+ await act(async()=>root.render(<FilmStudioDialog open onOpenChange={()=>{}} storytellingSeed={seed}/>));
+ await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Preencher com contexto do Storytelling').click());
+ expect(host.querySelector('[aria-label="Tema do filme guiado"]').value).toBe('Empatia');
+ expect(host.querySelector('[aria-label="Roteiro do filme guiado"]').value).toBe(seed.context);
+ expect(host.querySelector('[aria-label="Objetivo do filme"]').value).toBe(seed.goal);
+ expect(fetch.mock.calls.every(([,o])=>o.method==='GET')).toBe(true);
+ expect(host.textContent).toContain('não transfere aprovações');
+});
+
+test('reuse with existing film never mutates its board or approvals',async()=>{
+ const original=JSON.stringify(current);
+ await act(async()=>root.render(<FilmStudioDialog open onOpenChange={()=>{}} storytellingSeed={{title:'Empatia',context:'Uma história fictícia de escuta ativa.'}}/>));
+ await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent.includes('História de teste')).click());
+ await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Preparar outro filme com o contexto').click());
+ expect(JSON.stringify(current)).toBe(original);
+ expect(fetch.mock.calls.every(([,o])=>o.method==='GET')).toBe(true);
+ expect(host.querySelector('[data-testid="film-approve-storyboard"]')).toBeNull();
+});
+
 test('opening the studio only reads history/configuration and does not generate anything',async()=>{
  await act(async()=>root.render(<FilmStudioDialog open onOpenChange={()=>{}} sourceProjectId="original"/>));
  expect(host.textContent).toContain('projeto separado');

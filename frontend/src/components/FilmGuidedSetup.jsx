@@ -3,7 +3,7 @@ import {Button} from './ui/button';
 import {authHeaders} from '../contexts/AuthContext';
 import {getApiUrl} from '../utils/apiUrl';
 
-export default function FilmGuidedSetup({busy,onPrepare,inputClass}){
+export default function FilmGuidedSetup({busy,onPrepare,inputClass,storytellingSeed=null}){
  const [source,setSource]=useState('theme'),[theme,setTheme]=useState(''),[audience,setAudience]=useState('Adultos em treinamento'),[goal,setGoal]=useState('');
  const [castCount,setCastCount]=useState(2),[details,setDetails]=useState('');
  const [duration,setDuration]=useState(60),[style,setStyle]=useState('3d'),[doc,setDoc]=useState(null),[reviewed,setReviewed]=useState(false),[reading,setReading]=useState(false),[error,setError]=useState('');
@@ -27,6 +27,10 @@ export default function FilmGuidedSetup({busy,onPrepare,inputClass}){
  }
  return <section className="rounded-xl border border-cyan-800 bg-cyan-950/20 p-4 space-y-4" aria-label="Preparação guiada do filme">
   <div><h3 className="font-semibold text-cyan-200">1. O que o filme vai ensinar?</h3><p className="text-sm text-slate-300 mt-1">A IA transforma o conteúdo em uma história. Você revisa as cenas e o orçamento antes das mídias.</p></div>
+  {storytellingSeed?.context&&<section aria-label="Contexto do Storytelling" className="rounded border border-cyan-700 p-3 space-y-2"><p className="text-sm">Reaproveitar a história do curso não transfere aprovações nem gera mídias. Revise duração, elenco e roteiro do novo filme.</p><Button disabled={busy||reading} onClick={()=>{
+   if((theme.trim()||details.trim()||goal.trim()||source==='document')&&!window.confirm('Preencher tema, público, objetivo e orientações com o contexto do Storytelling? Os campos locais serão substituídos; nenhum filme salvo será alterado.'))return;
+   setSource('theme');setTheme((storytellingSeed.title||'Filme educativo').slice(0,160));setAudience((storytellingSeed.audience||'Adultos em treinamento').slice(0,300));setGoal((storytellingSeed.goal||'Compreender e aplicar os conceitos do tema.').slice(0,1000));setDetails(storytellingSeed.context.slice(0,1500));
+  }}>Preencher com contexto do Storytelling</Button></section>}
   <div className="flex gap-2" aria-label="Origem do conteúdo"><Button variant={source==='theme'?'default':'outline'} disabled={busy||reading} onClick={()=>setSource('theme')}>Por tema</Button><Button variant={source==='document'?'default':'outline'} disabled={busy||reading} onClick={()=>setSource('document')}>Por documento</Button></div>
   <label className="block text-sm">{source==='theme'?'Tema do filme':'Título ou tema (opcional)'}<input aria-label="Tema do filme guiado" className={inputClass} maxLength={160} value={theme} disabled={busy} onChange={e=>setTheme(e.target.value)} placeholder="Ex.: Trabalho em equipe na prática"/></label>
   {source==='document'&&<div className="rounded border border-slate-600 p-3 space-y-2">

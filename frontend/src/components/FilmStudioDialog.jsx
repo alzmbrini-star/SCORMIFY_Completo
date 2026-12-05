@@ -14,12 +14,13 @@ async function request(path,method='GET',body) {
  const data=await res.json();if(!res.ok)throw new Error(typeof data.detail==='string'?data.detail:'Revise os campos e tente novamente. Nenhuma mídia foi liberada por esta resposta.');return data;
 }
 
-export default function FilmStudioDialog({open,onOpenChange,sourceProjectId=null,sourceTitle=''}) {
+export default function FilmStudioDialog({open,onOpenChange,sourceProjectId=null,sourceTitle='',storytellingSeed=null}) {
  const [film,setFilm]=useState(null),[history,setHistory]=useState([]),[voices,setVoices]=useState([]),[config,setConfig]=useState(null);
  const [title,setTitle]=useState(''),[topic,setTopic]=useState(''),[count,setCount]=useState(6);
  const [dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [voiceNotice,setVoiceNotice]=useState('');
  const [mode,setMode]=useState('guided');
+ useEffect(()=>{if(open&&storytellingSeed?.context)setMode('guided');},[open,storytellingSeed]);
  const [storyConsent,setStoryConsent]=useState(false),[budgetConsent,setBudgetConsent]=useState(false);
  const inFlight=useRef(false),createId=useRef(null),copyId=useRef(null);
  const accept=data=>{setFilm(data);setDirty(false);setStoryConsent(false);setBudgetConsent(false);};
@@ -72,9 +73,10 @@ export default function FilmStudioDialog({open,onOpenChange,sourceProjectId=null
   <div className="flex gap-2 text-xs flex-wrap" aria-label="Etapas do filme">{['1 · Storyboard','2 · Aprovar roteiro','3 · Aprovar orçamento','4 · Gerar mídias'].map(s=><span key={s} className="px-3 py-2 bg-cyan-950 border border-cyan-800 rounded">{s}</span>)}</div>
   <div className="flex gap-2" aria-label="Modo de criação do filme"><Button aria-pressed={mode==='guided'} variant={mode==='guided'?'default':'outline'} disabled={busy} onClick={()=>setMode('guided')}>Modo guiado com IA</Button><Button aria-pressed={mode==='advanced'} variant={mode==='advanced'?'default':'outline'} disabled={busy} onClick={()=>setMode('advanced')}>Modo avançado</Button></div>
   {error&&<p role="alert" className="rounded border border-amber-700 bg-amber-950 p-3 text-amber-100">{error}</p>}
+  {storytellingSeed?.context&&film&&<div className="rounded border border-cyan-700 p-3 text-sm"><p>Há um contexto do Storytelling disponível. Este filme e suas aprovações não serão substituídos.</p><Button disabled={busy||dirty} onClick={()=>{setFilm(null);setMode('guided');setStoryConsent(false);setBudgetConsent(false);}}>Preparar outro filme com o contexto</Button>{dirty&&<p>Salve suas alterações antes de trocar de rascunho.</p>}</div>}
   {config&&(!config.runway || !config.narration || !config.mediaTools)&&<p className="text-sm text-amber-200">Você pode preparar e revisar o roteiro. Para gerar mídias, é necessário Runway, ElevenLabs, vozes PT-BR, FFmpeg/FFprobe e permissão de narração da empresa configurados no servidor.</p>}
   {!film ? <div className="grid md:grid-cols-2 gap-5"><section className="rounded border border-slate-700 p-4 space-y-3">
-   {mode==='guided'&&<FilmGuidedSetup busy={busy} onPrepare={prepareGuided} inputClass={inputClass}/>}
+   {mode==='guided'&&<FilmGuidedSetup busy={busy} onPrepare={prepareGuided} inputClass={inputClass} storytellingSeed={storytellingSeed}/>}
    <div hidden={mode!=='advanced'}><h3 className="font-semibold">Novo filme{sourceTitle?' para '+sourceTitle:''}</h3>
    <label className="block text-sm">Título<input aria-label="Título do filme" className={inputClass} value={title} maxLength={160} onChange={e=>setTitle(e.target.value)}/></label>
    <label className="block text-sm">Conteúdo, público e objetivo educativo<textarea aria-label="Conteúdo do filme" className={inputClass+' min-h-[160px]'} value={topic} maxLength={12000} onChange={e=>setTopic(e.target.value)} placeholder="Cole o conteúdo que a história deve ensinar. Os slides em imagem não são relidos automaticamente."/></label>

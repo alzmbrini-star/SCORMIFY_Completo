@@ -36,7 +36,7 @@ const TEMPLATE_ICONS = {
   'hard-hat': HardHat, 'trending-up': TrendingUp,
 };
 
-export default function ConfigPanel({ config, setConfig, analysis, loading, onGenerate, templates, selectedTemplate, setSelectedTemplate, designTemplates, selectedDesignTemplate, setSelectedDesignTemplate }) {
+export default function ConfigPanel({ config, setConfig, analysis, loading, onGenerate, templates, selectedTemplate, setSelectedTemplate, designTemplates, selectedDesignTemplate, setSelectedDesignTemplate,sessionId,onReuseInFilm }) {
   const { canCreateSimulators } = useAuth();
   useEffect(() => {
     if (!canCreateSimulators && config.enabledResources?.simulator) setConfig(previous => ({...previous, enabledResources: {...previous.enabledResources, simulator: false}}));
@@ -243,7 +243,7 @@ export default function ConfigPanel({ config, setConfig, analysis, loading, onGe
               )}
             </div>
             <div>
-              <StorytellingOptions config={config} setConfig={setConfig}/>
+              <StorytellingOptions config={config} setConfig={setConfig} sessionId={sessionId} onReuseInFilm={onReuseInFilm}/>
               <label className="text-xs text-slate-400 mb-1 block mt-4" htmlFor="agent-duration">Duração alvo em minutos</label>
               <Input id="agent-duration" type="number" min={5} max={10080} step={5} value={config.duration} onChange={e=>update('duration',Number(e.target.value))} />
               <p className="text-xs text-slate-400 mt-1">Inclua oficinas e atividades práticas na estimativa. A duração não autoriza omitir assuntos nem corresponde ao tempo automático do player.</p>
