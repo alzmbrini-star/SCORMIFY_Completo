@@ -110,6 +110,8 @@ class AgentConfigUpdate(BaseModel):
     interactivity: Optional[str] = "media"
     visualStyle: Optional[str] = "moderno e profissional"
     visualCourseMode: Optional[str] = "standard"
+    narrativeMode: Literal['standard','storytelling'] = 'standard'
+    storytellingContext: str = Field(default='', max_length=1500)
     guidedUnitPassingScore: int = Field(default=100, ge=0, le=100)
     guidedPassingScore: int = Field(default=80, ge=0, le=100)
     guidedQuestionsPerUnit: int = Field(default=3, ge=1, le=10)

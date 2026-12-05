@@ -679,7 +679,8 @@ def _premiumize_course_structure(structure: dict, config: dict) -> dict:
         return structure
     if config.get('visualCourseMode') == 'guided_practice_project':
         from services.guided_path import plan_guided_path
-        return plan_guided_path(structure, config)
+        from services.storytelling import plan_storytelling
+        return plan_storytelling(plan_guided_path(structure, config), config)
 
     balance = str(config.get("resourceBalance") or config.get("interactivity") or "media").lower()
     illustrated_journey = config.get("visualCourseMode") == "illustrated_journey"
@@ -822,7 +823,8 @@ def _premiumize_course_structure(structure: dict, config: dict) -> dict:
         structure=restrict_structure(structure,{'permissions':{'createSimulators':False}})
     from services.agent_language import normalize_structure_language
     from services.agent_assessments import plan_assessments
-    return normalize_structure_language(plan_assessments(structure, config), config)
+    from services.storytelling import plan_storytelling
+    return plan_storytelling(normalize_structure_language(plan_assessments(structure, config), config), config)
 
 
 async def generate_structure(session_id: str, content_text: str, config: dict) -> dict:
@@ -976,6 +978,8 @@ REGRAS GERAIS:
 
     from services.agent_language import language_instruction
     prompt += '\n\n' + language_instruction(config)
+    from services.storytelling import instructions as storytelling_instructions
+    prompt += storytelling_instructions(config)
     models = [PRIMARY_MODEL, FALLBACK_MODEL]
     last_error = ""
     for provider, model in models:
@@ -996,7 +1000,8 @@ REGRAS GERAIS:
 async def generate_storyboard(session_id: str, content_text: str, structure: dict, config: dict, progress_callback=None, checkpoint_store=None) -> dict:
     """Step 3: Generate detailed storyboard - processes slides in batches to avoid timeouts."""
     from services.agent_language import normalize_structure_language
-    structure = normalize_structure_language(structure, config)
+    from services.storytelling import plan_storytelling, instructions as storytelling_instructions
+    structure = plan_storytelling(normalize_structure_language(structure, config), config)
     planned = ensure_coverage(structure, content_text)
     original_count = sum(len(m.get('slides', [])) for m in structure.get('modules', []))
     if planned.get('totalSlides', original_count) > original_count:
@@ -1038,6 +1043,7 @@ async def generate_storyboard(session_id: str, content_text: str, structure: dic
         from services.learning_complements import preserve_complement_metadata
         preserve_complement_metadata(completed, source_batch)
         for item,source in zip(completed,source_batch):
+            if 'storytelling' in source:item['storytelling']=source['storytelling']
             for key in ('guidedStage','guidedUnitId'):
                 if key in source:item[key]=source[key]
         for item in completed:
@@ -1082,6 +1088,7 @@ async def generate_storyboard(session_id: str, content_text: str, structure: dic
         if len(batch)==1 and batch[0].get('assessmentRequest'):
             from services.agent_assessments import generate_assessment, render_assessment
             async def ask_assessment(attempt, prompt):
+                prompt += storytelling_instructions(config, structure.get('storytellingPlan'), batch)
                 provider,model=(PRIMARY_MODEL,FALLBACK_MODEL)[attempt]
                 chat=_new_chat(f'{session_id}_assessment_{batch_start}_{attempt}',provider=provider,model=model)
                 return _extract_json(await asyncio.wait_for(chat.send_message(UserMessage(text=prompt)),timeout=150))
@@ -1097,6 +1104,7 @@ async def generate_storyboard(session_id: str, content_text: str, structure: dic
         if len(batch)==1 and batch[0].get('guidedRequest'):
             from services.guided_path import generate_activity, activity_element
             async def ask_guided(attempt, prompt):
+                prompt += storytelling_instructions(config, structure.get('storytellingPlan'), batch)
                 provider,model=(PRIMARY_MODEL,FALLBACK_MODEL)[attempt]
                 chat=_new_chat(f'{session_id}_guided_{batch_start}_{attempt}',provider=provider,model=model)
                 return _extract_json(await asyncio.wait_for(chat.send_message(UserMessage(text=prompt)),timeout=150))
@@ -1142,6 +1150,7 @@ async def generate_storyboard(session_id: str, content_text: str, structure: dic
         if len(batch) == 1 and batch[0].get("type") == "game":
             from services.storyboard_game_plan import plan_game
             async def ask_game_plan(attempt, game_prompt):
+                game_prompt += storytelling_instructions(config, structure.get('storytellingPlan'), batch)
                 provider, model = (PRIMARY_MODEL, FALLBACK_MODEL)[attempt]
                 chat = _new_chat(f'{session_id}_game_plan_{batch_start}_{attempt}', provider=provider, model=model)
                 return _extract_json(await chat.send_message(UserMessage(text=game_prompt)))
@@ -1156,6 +1165,7 @@ async def generate_storyboard(session_id: str, content_text: str, structure: dic
             source = batch[0]
             try:
                 simulator_prompt, simulator_context = simulator_request(source, batch_source(content_text, batch), config)
+                simulator_prompt += storytelling_instructions(config, structure.get('storytellingPlan'), batch)
                 generated = await generate_visual_simulator(
                     simulator_prompt, simulator_context,
                     f"{session_id}_visual_simulator_{batch_start}",
@@ -1181,7 +1191,7 @@ async def generate_storyboard(session_id: str, content_text: str, structure: dic
                 generated = await generate_case_study(
                     json.dumps({"slide": source, "courseTitle": config.get("title"),
                                 "audience": config.get("audience"), "depth": config.get("depth")}, ensure_ascii=False),
-                    batch_source(content_text, batch), _resilient_send, f"{session_id}-case-{batch_start}")
+                    batch_source(content_text, batch)+storytelling_instructions(config, structure.get('storytellingPlan'), batch), _resilient_send, f"{session_id}-case-{batch_start}")
             except Exception as exc:
                 raise StoryboardActivityError('estudo de caso', source.get('title'), exc) from exc
             spec = generated["spec"]
@@ -1449,6 +1459,7 @@ PARA TODOS OS SLIDES:
 
         from services.storyboard_batches import teaching_prompt, decode_batch
         prompt = teaching_prompt(batch, config, batch_source(content_text, batch), story_bible) or prompt
+        prompt += storytelling_instructions(config, structure.get('storytellingPlan'), batch)
         retries = 0
         max_retries = 2
         batch_success = False
@@ -1614,6 +1625,8 @@ licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas exte
 
         # If batch failed, use fallback content
         if not batch_success:
+            if config.get('narrativeMode') == 'storytelling':
+                raise StoryboardActivityError('storytelling',batch[0].get('title'),ValueError('O lote narrativo não pôde ser concluído. '+last_batch_error+' Os lotes válidos foram preservados; revise e retome.'))
             if config.get('adaptiveAssessments') is True and any(s.get('type')=='quiz' for s in batch):
                 raise StoryboardActivityError('avaliação adaptativa',batch[0].get('title'),ValueError('Não foram geradas questões válidas nos três níveis. '+last_batch_error+' Os lotes válidos foram preservados; revise e retome.'))
             if 'CONTEUDO_DIDATICO_AUSENTE' in last_batch_error:
@@ -1725,6 +1738,7 @@ licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas exte
             validate_generated_levels(slide.get('quizQuestions',[]),config.get('adaptiveAssessments') is True)
     return {
         "slides": all_slides,
+        **({'storytellingPlan': structure['storytellingPlan']} if structure.get('storytellingPlan') else {}),
         **({'sourceCoverage': dict(structure['sourceCoverage'], status='generated')} if structure.get('sourceCoverage') else {}),
         **({'learningComplements': structure['learningComplements']} if structure.get('learningComplements') else {}),
         **({'guidedPath': structure['guidedPath']} if structure.get('guidedPath') else {}),
@@ -3996,6 +4010,7 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
             # Generate the scenario
             try:
                 from services.scenario_service import generate_scenario_with_ai
+                from services.storytelling import instructions as storytelling_instructions
                 scenario_ai_data = await generate_scenario_with_ai({
                     "project_id": project_id,
                     "theme": scenario_config["theme"],
@@ -4005,6 +4020,7 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
                     "industry": "",
                     "duration_minutes": 10,
                     "language": "pt-BR",
+                    "narrativeGuidance": storytelling_instructions(config,storyboard.get('storytellingPlan'),[sb_slide]),
                 })
                 # Save scenario to DB using pymongo (sync) to avoid event loop issues
                 scenario_id = generate_id()
@@ -4378,6 +4394,8 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
     # Add assessments after source-indexed media work, without dropping lessons.
     from services.agent_assessments import apply_media_assessments
     async def ask_media_assessment(attempt, prompt):
+        from services.storytelling import instructions as storytelling_instructions
+        prompt += storytelling_instructions(config,storyboard.get('storytellingPlan'))
         provider,model=(PRIMARY_MODEL,FALLBACK_MODEL)[attempt]
         chat=_new_chat(f'{session_id}_media_assessment_{uuid.uuid4().hex}_{attempt}',provider=provider,model=model)
         return _extract_json(await asyncio.wait_for(chat.send_message(UserMessage(text=prompt)),timeout=150))
@@ -4443,6 +4461,7 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
             "title": config.get("title", "Curso Gerado por IA"),
             "description": config.get("description", ""),
             "visualCourseMode": config.get("visualCourseMode", "standard"),
+            **({'narrativeMode':'storytelling','storytellingPlan':storyboard.get('storytellingPlan',{})} if config.get('narrativeMode')=='storytelling' else {}),
             **({'designTemplateId': 'astryx', 'astryxDesignVersion': '0.7.16-agent-v1', 'astryxAppearance': palette['astryxAppearance']} if design_template_id == 'astryx' else {}),
             "playerTemplate": "visual_journey" if config.get("visualCourseMode") == "illustrated_journey" else "traditional",
             "visualStoryBible": storyboard.get("visualStoryBible", {}),
@@ -5163,6 +5182,8 @@ Quando Simuladores estiver habilitado, inclua pelo menos 1 slide type="simulator
     
     from services.agent_language import language_instruction
     prompt += '\n\n' + language_instruction(config)
+    from services.storytelling import instructions as storytelling_instructions
+    prompt += storytelling_instructions(config)
     response = await chat.send_message(UserMessage(text=prompt))
     return _premiumize_course_structure(ensure_coverage(_extract_json(response) or {}, content_text), config)
 

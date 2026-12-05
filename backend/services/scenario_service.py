@@ -150,6 +150,7 @@ IMPORTANTE:
 - As escolhas devem testar pensamento crítico, não ter respostas óbvias
 - Inclua pelo menos um dilema onde todas as opções têm prós e contras
 - A narrativa deve ser envolvente e realista para o contexto corporativo"""
+    prompt += str(config.get('narrativeGuidance') or '')
 
     try:
         chat = LlmChat(

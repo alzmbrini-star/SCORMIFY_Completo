@@ -12,6 +12,7 @@ import { AnimPreviewButton } from '../../../components/AnimPreviewButton';
 import { Checkbox } from '../../../components/ui/checkbox';
 import { toast } from 'sonner';
 import SimulatorExperienceOptions from '../../../components/SimulatorExperienceOptions';
+import StorytellingOptions from './StorytellingOptions';
 import {AstryxAppearanceButton} from '../../../components/AstryxAppearanceDialog';
 import {
   Brain, Upload, FileText, Settings, BookOpen, Layers, Play,
@@ -242,7 +243,8 @@ export default function ConfigPanel({ config, setConfig, analysis, loading, onGe
               )}
             </div>
             <div>
-              <label className="text-xs text-slate-400 mb-1 block" htmlFor="agent-duration">Duração alvo em minutos</label>
+              <StorytellingOptions config={config} setConfig={setConfig}/>
+              <label className="text-xs text-slate-400 mb-1 block mt-4" htmlFor="agent-duration">Duração alvo em minutos</label>
               <Input id="agent-duration" type="number" min={5} max={10080} step={5} value={config.duration} onChange={e=>update('duration',Number(e.target.value))} />
               <p className="text-xs text-slate-400 mt-1">Inclua oficinas e atividades práticas na estimativa. A duração não autoriza omitir assuntos nem corresponde ao tempo automático do player.</p>
             </div>

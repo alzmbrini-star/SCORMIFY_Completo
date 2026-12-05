@@ -275,6 +275,13 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
         <BookOpen className="w-5 h-5 text-emerald-400" /> Storyboard
       </h2>
 
+      {storyboard?.storytellingPlan&&<div className="rounded-lg border border-emerald-700 bg-emerald-950/30 p-3 text-sm" data-testid="storytelling-review">
+        <p className="font-medium">Storyboard com Storytelling — situações ilustrativas</p>
+        <p className="mt-1">{storyboard.storytellingPlan.context}</p>
+        <p className="mt-1 text-xs text-slate-300">Personagens recorrentes: {(storyboard.storytellingPlan.cast||[]).map(p=>p.name).join(' e ')}. Confira a continuidade da história, a explicação dos conceitos e os desafios em cada tela antes de aprovar. Use os controles de edição ou o chat do Storyboard para revisar os textos.</p>
+        <p className="mt-1 text-xs text-slate-400">A história complementa os recursos de avaliação selecionados; não os substitui nem garante retenção ao longo do tempo.</p>
+      </div>}
+
       {/* Visual Density summary banner — alerts the author of dense sections
           before they approve so they can request edits or apply quick fixes. */}
       {(() => {
