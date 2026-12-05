@@ -26,6 +26,8 @@ class Scene(BaseModel):
     speaker: Literal['narrator','character1','character2','character3','character4','character5','character6'] = 'narrator'
     visibleCharacters: List[int] = Field(default_factory=list, max_length=3)
     duration: Literal[5,10] = 10
+    animationPrompt: str = Field(default='', max_length=600)
+    videoCropBottom: int = Field(default=0, ge=0, le=50)
 
 
 class Board(BaseModel):
@@ -46,6 +48,9 @@ class Board(BaseModel):
 def normalized_board(value, complete=False):
     board = Board.model_validate(value).model_dump()
     for i, scene in enumerate(board['scenes']):
+        scene['animationPrompt']=scene['animationPrompt'].strip()
+        if not scene['animationPrompt']:scene.pop('animationPrompt')
+        if not scene['videoCropBottom']:scene.pop('videoCropBottom')
         if complete and (len(scene['visual'].strip()) < 15 or not scene['narration'].strip()):
             raise ValueError(f'Complete a ação visual e a fala da cena {i+1}.')
         if len(scene['narration']) > (55 if scene['duration']==5 else 110):

@@ -29,6 +29,16 @@ beforeEach(()=>{
 afterEach(()=>{act(()=>root.unmount());host.remove();jest.restoreAllMocks();});
 async function openFilm(){await act(async()=>root.render(<FilmStudioDialog open onOpenChange={()=>{}}/>));await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent.includes('História de teste')).click());}
 
+test('video-only correction controls are explicit and opening them does not submit or alter the board',async()=>{
+ const before=JSON.stringify(current);
+ await openFilm();await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Modo avançado').click());
+ expect(host.querySelector('[aria-label="Animação da cena 1"]').value).toBe('');
+ expect(host.querySelector('[aria-label="Recorte inferior do vídeo da cena 1"]').value).toBe('0');
+ expect(host.textContent).toContain('Não altera o arquivo original');
+ expect(JSON.stringify(current)).toBe(before);
+ expect(fetch.mock.calls.every(([,o])=>o.method==='GET')).toBe(true);
+});
+
 test('saved diagnosis remains visible after recovery preparation, without any paid request',async()=>{
  current={...draft(),status:'storyboard_approved',recoveryPlan:{revision:'rev1',readyCount:16,remainingKeys:['video_1'],notice:'Novo orçamento obrigatório'},operations:{video_1:{status:'failed',diagnostic:{status:'FAILED',reason:'INTERNAL.BAD_OUTPUT.CODE01',checkedAt:'2026-12-05T12:00:00Z'}}}};
  await openFilm();expect(host.textContent).toContain('INTERNAL.BAD_OUTPUT.CODE01');expect(host.textContent).toContain('16 mídias prontas');

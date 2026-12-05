@@ -41,7 +41,10 @@ def operation_signature(board,key):
         else:
             data=[board['style'],[(c['name'],c['description']) for c in board['characters']],scene['visual']]
             if scene.get('visibleCharacters'):data.append(scene['visibleCharacters'])
-            if kind=='video':data += [board['model'],scene['duration']]
+            if kind=='video':
+                data += [board['model'],scene['duration']]
+                if scene.get('animationPrompt') or scene.get('videoCropBottom'):
+                    data += [{'animationPrompt':scene.get('animationPrompt',''),'videoCropBottom':scene.get('videoCropBottom',0)}]
     return revision(data)
 
 
@@ -141,8 +144,9 @@ async def run(film_id,run_id,database,projects_dir):
                 prompt=(f"Educational {board['style']} cartoon scene. Keep the exact appearance and clothes of "+' and '.join('@'+c['tag'] for c in refs)+'. '+scene['visual']+'. No written text, subtitles or logos.')[:1000]
                 frame=await operation(f'frame_{i}',lambda p=prompt:runway_ai.request('POST','text_to_image',{
                     'model':'gen4_image','ratio':'1280:720','promptText':p,'referenceImages':refs}),'image')
+                from services.film_video_input import animation_prompt,video_image_input
                 _,payload=runway_ai.build_payload({'model':board['model'],'duration':scene['duration'],'aspectRatio':'16:9',
-                    'image':image_input(frame),'prompt':(f"{board['style']} cartoon animation. "+scene['visual']+'. Natural character movements, consistent faces and clothes, stable camera. No text.')[:1000]})
+                    'image':video_image_input(frame,scene),'prompt':animation_prompt(board,scene)})
                 video=await operation(f'video_{i}',lambda p=payload:runway_ai.request('POST','image_to_video',p),'video')
                 clip=folder/f'film_{film_id}_scene_{i}.mp4'
                 ffmpeg,_=runway_narration.media_tools()

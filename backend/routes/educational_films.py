@@ -56,6 +56,8 @@ async def authorized(film_id,user):
 
 def view(film):
     result={k:v for k,v in film.items() if k not in ('_id','ownerId','runId')}
+    result['readyMediaCount']=sum(op.get('status')=='ready' and bool(op.get('filename')) and bool(op.get('url'))
+                                 for op in film.get('operations',{}).values())
     if film.get('revisionOfFilmId'):
         result['reusedMediaCount']=sum(op.get('status')=='ready' and bool(op.get('reusedFromFilmId')) for op in film.get('operations',{}).values())
     try:result['quote']=quote(film)
