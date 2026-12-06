@@ -74,11 +74,22 @@ def text_tree(value, replace):
     return result,count
 
 
+def changed_texts(before,after):
+    if isinstance(before,str) and isinstance(after,str):return [(before,after)] if before!=after else []
+    pairs=[]
+    if isinstance(before,dict) and isinstance(after,dict):
+        for key in before:
+            if key in after:pairs.extend(changed_texts(before[key],after[key]))
+    elif isinstance(before,list) and isinstance(after,list):
+        for a,b in zip(before,after):pairs.extend(changed_texts(a,b))
+    return pairs
+
+
 class TextHTML(HTMLParser):
     def __init__(self,source,replace):
         super().__init__(convert_charrefs=False)
         self.source=source;self.replace=replace;self.patches=[];self.count=0
-        self.stack=[];self.script_id='';self.skipped=False
+        self.stack=[];self.script_id='';self.skipped=False;self.examples=[]
         self.offsets=[0]
         for match in re.finditer('\n',source):self.offsets.append(match.end())
     def handle_starttag(self,tag,attrs):
@@ -91,7 +102,9 @@ class TextHTML(HTMLParser):
         if self.stack:
             if self.stack[-1]=='script' and self.script_id=='assessment-data':
                 try:
-                    updated,n=text_tree(json.loads(data),self.replace)
+                    original=json.loads(data)
+                    updated,n=text_tree(original,self.replace)
+                    self.examples.extend(changed_texts(original,updated))
                 except (ValueError,TypeError):self.skipped=True;return
                 changed=json.dumps(updated,ensure_ascii=False).replace('<','\\u003c')
             else:
@@ -99,6 +112,7 @@ class TextHTML(HTMLParser):
                 return
         else:
             changed,n=self.replace(data)
+            if n:self.examples.append((data,changed))
             # Literal text cannot introduce executable markup.
             if n:changed=html.escape(changed,quote=False)
         if n:
@@ -118,16 +132,17 @@ def make_plan(project,request,current_slide_id=None):
     if index=='current':index=next((i for i,s in enumerate(slides) if s.get('id')==current_slide_id),-1)
     if index is not None and (not isinstance(index,int) or not 0<=index<len(slides)):
         raise HTTPException(400,'Selecione um slide válido antes de preparar a correção.')
-    def add(path,old,new,count,label):
+    def add(path,old,new,count,label,examples=None):
         if not count or new==old:return
         patches.append({'path':path,'before':old,'after':new})
-        # Keep previews readable; complete originals remain in the undo snapshot.
-        before=old if isinstance(old,str) else json.dumps(old,ensure_ascii=False)
-        after=new if isinstance(new,str) else json.dumps(new,ensure_ascii=False)
-        found=re.search('|'.join(re.escape(t) for t in request['terms']),before,re.I)
-        start=max(0,found.start()-70) if found else 0
-        excerpt=before[start:start+350]
-        rows.append({'field':label,'count':count,'before':excerpt,'after':replace(excerpt)[0]})
+        # Preview authored phrases, not IDs, player source, or JSON internals.
+        pairs=list(dict.fromkeys(examples if examples is not None else changed_texts(old,new)))
+        excerpts=[]
+        for before,after in pairs:
+            found=re.search('|'.join(re.escape(t) for t in request['terms']),before,re.I)
+            start=max(0,found.start()-70) if found else 0
+            excerpts.append((before[start:start+350],after[start:start+350]))
+        rows.append({'field':label,'count':count,'before':'\n'.join(a for a,b in excerpts)[:2400],'after':'\n'.join(b for a,b in excerpts)[:2400]})
     if index is None:
         for key in ('name','description'):
             if isinstance(project.get(key),str):
@@ -151,15 +166,16 @@ def make_plan(project,request,current_slide_id=None):
             if element.get('type')=='image':images+=1
             for key,value in element.items():
                 if key in TEXT_KEYS and isinstance(value,str):
+                    examples=None
                     if key=='content' and '<' in value:
-                        parser=TextHTML(value,replace);parser.feed(value);new,n=parser.output(),parser.count
+                        parser=TextHTML(value,replace);parser.feed(value);new,n=parser.output(),parser.count;examples=parser.examples
                     else:new,n=replace(value)
-                    add(path+'.'+key,value,new,n,el_label+' · '+key)
+                    add(path+'.'+key,value,new,n,el_label+' · '+key,examples)
                 elif key in STRUCTURES and isinstance(value,(dict,list)):
                     new,n=text_tree(value,replace);add(path+'.'+key,value,new,n,el_label+' · '+key)
                 elif key=='htmlContent' and isinstance(value,str):
                     parser=TextHTML(value,replace);parser.feed(value)
-                    add(path+'.'+key,value,parser.output(),parser.count,el_label+' · cópia do player HTML')
+                    add(path+'.'+key,value,parser.output(),parser.count,el_label+' · cópia do player HTML',parser.examples)
                     if parser.skipped:warnings.append(el_label+': scripts/estilos não editáveis foram preservados.')
     if images:warnings.append(f'{images} imagens/fundos preservados: texto dentro dos pixels não é pesquisado nem corrigido automaticamente (inclui Gamma/PPT).')
     if len(patches)>500 or len(json.dumps(patches,ensure_ascii=False).encode())>1_200_000:

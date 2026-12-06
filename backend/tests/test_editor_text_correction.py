@@ -58,6 +58,7 @@ def test_preserves_structure_answers_links_styles_and_original_source():
     assert elements[3]['scenarioData']['nodes'][0]['choices'][0]['next_node_id']=='SCPRMIFY'
     assert any('imagens' in warning for warning in plan['warnings'])
     assert all('SCPRMIFY' in row['before'] or 'SCOPRMIFY' in row['before'] for row in plan['rows'])
+    assert all('SCPRMIFY-id' not in row['before'] and 'assessment-data' not in row['before'] for row in plan['rows'])
 
 def test_literal_boundaries_and_slide_scope():
     p=fixture();p['course']['slides'].append({'id':'s2','title':'SCPRMIFY','elements':[]})
