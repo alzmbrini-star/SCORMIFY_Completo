@@ -15,9 +15,14 @@ def now():
 
 
 async def ask_questions(attempt, prompt):
-    from services.ai_agent import PRIMARY_MODEL, FALLBACK_MODEL, _new_chat, _extract_json, UserMessage
-    provider, model = (PRIMARY_MODEL, FALLBACK_MODEL)[attempt]
+    # The shared validator may request a repair. Gamma approval permits only
+    # one paid text request; a failed/uncertain response needs a new approval.
+    if attempt != 0:
+        raise ValueError('A tentativa única terminou sem uma avaliação válida. Nenhuma segunda chamada foi autorizada.')
+    from services.ai_agent import PRIMARY_MODEL, _new_chat, _extract_json, UserMessage
+    provider, model = PRIMARY_MODEL
     chat = _new_chat('gamma_assessment_' + uuid.uuid4().hex, provider=provider, model=model)
+    chat = chat.with_params(max_tokens=4000, timeout=90, num_retries=0, max_retries=0)
     response = await asyncio.wait_for(chat.send_message(UserMessage(text=prompt)), timeout=150)
     return _extract_json(response)
 

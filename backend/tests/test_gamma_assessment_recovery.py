@@ -1,6 +1,8 @@
 import copy
 import asyncio
 from types import SimpleNamespace
+import sys
+from unittest.mock import Mock
 from unittest.mock import AsyncMock, patch
 import pytest
 from services import gamma_assessments as service
@@ -103,3 +105,15 @@ async def test_cancelled_worker_keeps_cache_and_requires_review_not_paid_retry()
     assert update['$set']['assessment.reason']=='worker_interrupted'
     assert 'assessmentSpec' not in update['$set']
     database.projects.update_one.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_single_approved_text_request_has_no_provider_fallback_or_transport_retries(monkeypatch):
+    chat=Mock();chat.with_params.return_value=chat
+    chat.send_message=AsyncMock(return_value='valid')
+    new_chat=Mock(return_value=chat)
+    monkeypatch.setitem(sys.modules,'services.ai_agent',SimpleNamespace(PRIMARY_MODEL=('openai','test'),_new_chat=new_chat,_extract_json=lambda s:{'result':s},UserMessage=lambda **kwargs:kwargs))
+    assert await service.ask_questions(0,'prompt')=={'result':'valid'}
+    with pytest.raises(ValueError,match='tentativa única'):await service.ask_questions(1,'repair')
+    new_chat.assert_called_once();chat.send_message.assert_awaited_once()
+    assert chat.with_params.call_args.kwargs['num_retries']==0 and chat.with_params.call_args.kwargs['max_retries']==0
