@@ -2121,17 +2121,26 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
             
             function renderSidebar() {{
                 var sidebar = document.getElementById('sidebar-content');
-                var html = '';
+                sidebar.innerHTML = '';
                 
                 course.slides.forEach(function(slide, index) {{
                     var isActive = index === currentSlide;
-                    html += '<div class="sidebar-item ' + (isActive ? 'active' : '') + '" onclick="Player.goTo(' + index + ')">';
-                    html += '<div class="sidebar-item-number">Slide ' + (index + 1) + '</div>';
-                    html += '<div class="sidebar-item-title">' + (slide.title || 'Slide ' + (index + 1)) + '</div>';
-                    html += '</div>';
+                    var item = document.createElement('div');
+                    item.className = 'sidebar-item ' + (isActive ? 'active' : '');
+                    item.onclick = function() {{ Player.goTo(index); }};
+                    item.appendChild(window.ScormifySidebarThumbnails.create(slide));
+                    var info = document.createElement('div');
+                    info.className = 'export-sidebar-info';
+                    var label = document.createElement('div');
+                    label.className = 'sidebar-item-number';
+                    label.textContent = 'Slide ' + (index + 1);
+                    var title = document.createElement('div');
+                    title.className = 'sidebar-item-title';
+                    title.textContent = slide.title || 'Slide ' + (index + 1);
+                    info.appendChild(label); info.appendChild(title);
+                    item.appendChild(info); sidebar.appendChild(item);
                 }});
                 
-                sidebar.innerHTML = html;
             }}
             
             function renderSlide(index) {{

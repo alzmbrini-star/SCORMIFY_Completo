@@ -1,0 +1,6 @@
+.sidebar-item,.sidebar-slide-item{display:flex;align-items:center;gap:10px}
+.export-slide-thumbnail{position:relative;flex:0 0 84px;width:84px;height:48px;overflow:hidden;border-radius:5px;background:#e2e8f0;border:1px solid #64748b66;pointer-events:none}
+.export-slide-thumbnail img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#e2e8f0}
+.export-thumbnail-fallback{display:flex;align-items:center;justify-content:center;height:100%;padding:4px;text-align:center;font:600 9px/1.2 Arial,sans-serif;color:#1e293b;overflow:hidden;overflow-wrap:anywhere}
+.export-sidebar-info{flex:1;min-width:0;overflow-wrap:anywhere}
+.sidebar-slide-item .sidebar-slide-info{margin-left:0}
