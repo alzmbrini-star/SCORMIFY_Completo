@@ -31,7 +31,7 @@
  @media(prefers-reduced-motion:reduce){.sc-story *{transition:none!important}}
  `;
  function mount(host,data,options){
-  options=options||{};let destroyed=false,font=Math.max(16,Math.min(28,Number(data.fontSize)||18)),dark=false,modal=null,returnFocus=null;
+  options=options||{};let destroyed=false,font=Math.max(16,Math.min(28,Number(data.fontSize)||18)),dark=options.contrast!=='light',modal=null,returnFocus=null;
   const doc=host.ownerDocument,win=doc.defaultView;
   function el(tag,text,cls){const n=doc.createElement(tag);if(text!==undefined)n.textContent=String(text||'');if(cls)n.className=cls;return n;}
   function button(text,fn,cls){const n=el('button',text,cls);n.type='button';n.addEventListener('click',fn);return n;}

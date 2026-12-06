@@ -10,6 +10,16 @@ const scenario={title:'Distribuição de tarefas',context:'Objetivo: Distribuir 
 let host,controller;
 beforeEach(()=>{const error=console.error;jest.spyOn(console,'error').mockImplementation((...args)=>{if(String(args[0]).includes('Could not parse CSS stylesheet'))return;error(...args);});host=document.createElement('div');document.body.append(host);});
 afterEach(()=>{controller?.destroy();host.remove();jest.restoreAllMocks();});
+
+test('dark is default and toggling contrast never answers or completes a decision',()=>{
+ const complete=jest.fn(),original=JSON.stringify(scenario);
+ controller=window.ScormifyScenario.mount(host,scenario,{onComplete:complete});
+ expect(host.classList.contains('sc-dark')).toBe(true);
+ fireEvent.click(screen.getByRole('button',{name:'Contraste'}));expect(host.classList.contains('sc-dark')).toBe(false);
+ fireEvent.click(screen.getByRole('button',{name:'Contraste'}));expect(host.classList.contains('sc-dark')).toBe(true);
+ expect(controller.state.view().history).toHaveLength(0);expect(complete).not.toHaveBeenCalled();
+ expect(JSON.stringify(scenario)).toBe(original);
+});
 test('Context has smaller scoped typography, sections, bold names and indented lists without changing decisions',()=>{
  const original=JSON.stringify(scenario),complete=jest.fn();controller=window.ScormifyScenario.mount(host,scenario,{onComplete:complete});
  fireEvent.click(screen.getByRole('button',{name:'Consultar contexto'}));
@@ -33,7 +43,7 @@ test('Context follows font/contrast controls, current scene and supports dismiss
  controller=window.ScormifyScenario.mount(host,scenario);fireEvent.click(screen.getByRole('button',{name:'A+'}));
  const font=host.style.getPropertyValue('--sc-font');fireEvent.click(screen.getByRole('button',{name:'Contraste'}));
  fireEvent.click(screen.getByRole('button',{name:'Consultar contexto'}));
- expect(host.classList.contains('sc-dark')).toBe(true);expect(host.style.getPropertyValue('--sc-font')).toBe(font);
+ expect(host.classList.contains('sc-dark')).toBe(false);expect(host.style.getPropertyValue('--sc-font')).toBe(font);
  expect(screen.getByRole('dialog').textContent).toContain('Carlos recebe um projeto urgente.');
  fireEvent.keyDown(screen.getByRole('dialog'),{key:'Escape'});expect(screen.queryByRole('dialog')).toBeNull();
  expect(controller.state.view().node.id).toBe('start');

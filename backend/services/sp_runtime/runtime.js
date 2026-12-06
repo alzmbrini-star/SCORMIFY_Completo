@@ -1076,6 +1076,9 @@
     document.querySelectorAll('.sp-quiz[data-autostart="true"]').forEach(function(quiz){
       try { SP.startQuiz(quiz); } catch(e) {}
     });
+    document.querySelectorAll('.sp-scenario[data-autostart="true"]').forEach(function(scenario){
+      try { SP.startScenario(scenario); } catch(e) {}
+    });
     window.addEventListener('scroll', detectActiveSection, {passive:true});
     document.addEventListener('click', function(){ setTimeout(updateNextButton, 50); }, true);
 

@@ -2582,13 +2582,7 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
                             if (!window.__scenarioDataMap) window.__scenarioDataMap = {{}};
                             window.__scenarioDataMap[elem.id] = elem.scenarioData;
                             var sc = '<div class="scenario-player-container" data-element-id="' + elem.id + '" style="width:100%;height:100%;display:flex;flex-direction:column;">';
-                            sc += '<div style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;background:linear-gradient(135deg,#0f172a,#164e63);border-radius:12px;border:2px solid rgba(34,211,238,0.3);">';
-                            sc += '<svg style="width:48px;height:48px;color:#22d3ee;margin-bottom:16px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>';
-                            sc += '<h3 style="font-size:20px;font-weight:bold;color:#fff;margin-bottom:8px;">' + (elem.scenarioData.title || 'Cenário Interativo') + '</h3>';
-                            sc += '<p style="color:#94a3b8;font-size:14px;margin-bottom:16px;">' + (elem.scenarioData.nodes ? elem.scenarioData.nodes.length : 0) + ' cenas</p>';
-                            sc += '<button class="scenario-start-btn" style="padding:12px 32px;background:linear-gradient(135deg,#06b6d4,#0891b2);color:#fff;border:none;border-radius:8px;font-size:16px;font-weight:600;cursor:pointer;" ';
-                            sc += 'onclick="ScenarioController.startScenario(\\'' + elem.id + '\\')">Iniciar Cenário</button>';
-                            sc += '</div></div>';
+                            sc += '</div>';
                             html += sc;
                         }}
                         
@@ -2648,6 +2642,10 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
                 }}
 
                 container.innerHTML = html;
+
+                container.querySelectorAll('.scenario-player-container').forEach(function(host) {{
+                    if (typeof ScenarioController !== 'undefined') ScenarioController.startScenario(host.dataset.elementId);
+                }});
 
                 // Use the same media clock as classic SCORM. Wall timers must
                 // not run ahead while the video waits for a question answer.

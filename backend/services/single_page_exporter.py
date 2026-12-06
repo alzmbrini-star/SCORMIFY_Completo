@@ -1395,12 +1395,8 @@ def _render_scenario_element_inner(el: dict, slide_idx: int, el_idx: int, projec
 
     has_interactive_nodes = len(nodes) > 0
     if has_interactive_nodes:
-        # Interactive scenario: button starts the journey through nodes
-        cta_button = (
-            f'<button type="button" class="sp-btn sp-btn-primary" '
-            f'onclick="window.SP&&SP.startScenario(this.closest(\'.sp-scenario\'))">'
-            f'▶ Iniciar Cenário Interativo</button>'
-        )
+        # Real decisions open immediately; merely opening is not completion.
+        cta_button = ''
     else:
         # Fallback: simple "mark as done" button
         cta_button = (
@@ -1409,10 +1405,7 @@ def _render_scenario_element_inner(el: dict, slide_idx: int, el_idx: int, projec
             f'Marcar como concluído ✓</button>'
         )
 
-    return (
-        f'<div class="sp-scenario sp-interactive" data-interactive="scenario" data-required="true" '
-        f'data-interactive-id="scenario-{slide_idx}-{el_idx}" '
-        f'data-scenario="{scenario_attr}">'
+    intro_html = (
         f'<div class="sp-scenario-intro">'
         f'<div class="sp-scenario-icon">🎯</div>'
         f'<h3 class="sp-scenario-title">{title}</h3>'
@@ -1421,6 +1414,13 @@ def _render_scenario_element_inner(el: dict, slide_idx: int, el_idx: int, projec
         + chars_html +
         f'{cta_button}'
         f'</div>'
+    ) if not has_interactive_nodes else ''
+    return (
+        f'<div class="sp-scenario sp-interactive" data-interactive="scenario" data-required="true" '
+        f'data-interactive-id="scenario-{slide_idx}-{el_idx}" '
+        f'data-autostart="{str(has_interactive_nodes).lower()}" '
+        f'data-scenario="{scenario_attr}">'
+        + intro_html +
         f'<div class="sp-scenario-play" hidden></div>'
         f'</div>'
     )
