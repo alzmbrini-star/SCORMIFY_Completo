@@ -32,6 +32,8 @@ export default function GammaCreateDialog({ onCreated }) {
   const validCount = slideCount.trim() !== '' && Number.isInteger(count) && count >= 1 && count <= 100;
   const [companyId, setCompanyId] = useState('');
   const [jobs, setJobs] = useState([]);
+  const [assessmentBusy, setAssessmentBusy] = useState('');
+  const assessmentAction = useRef(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [documentBusy, setDocumentBusy] = useState(false);
@@ -93,9 +95,19 @@ export default function GammaCreateDialog({ onCreated }) {
     } catch (e) { setError(e.message); }
   };
   const retryAssessment = async job => {
+    if(assessmentAction.current)return;
     if (!window.confirm('Tentar somente a avaliação novamente? Usa créditos de IA do SCORMIFY. Os slides Gamma e as edições serão preservados.')) return;
-    try {const updated=await api(`/jobs/${job.id}/retry-assessment`,{method:'POST'});setJobs(rows=>rows.map(r=>r.id===job.id?updated:r));}
+    assessmentAction.current=true;setAssessmentBusy(job.id);setError('');
+    try {const updated=await api(`/jobs/${job.id}/retry-assessment`,{method:'POST',body:JSON.stringify({approveAiCosts:true})});setJobs(rows=>rows.map(r=>r.id===job.id?updated:r));}
     catch(e){setError(e.message);}
+    finally{assessmentAction.current=false;setAssessmentBusy('');}
+  };
+  const recoverAssessment = async (job,apply=false) => {
+    if(assessmentAction.current)return;
+    assessmentAction.current=true;setAssessmentBusy(job.id);setError('');
+    try {const updated=await api(`/jobs/${job.id}/recover-assessment`,{method:'POST',body:JSON.stringify({apply})});setJobs(rows=>rows.map(r=>r.id===job.id?updated:r));}
+    catch(e){setError(e.message);}
+    finally{assessmentAction.current=false;setAssessmentBusy('');}
   };
   const labels = { submitting: 'Enviando ao Gamma', pending: 'Gerando / importando', assessment: 'Preparando avaliação e imagens', completed: 'Concluído', failed: 'Falhou', unknown: 'Sem confirmação — confira no Gamma', preserved: 'Slides existentes preservados' };
   return <>
@@ -144,7 +156,13 @@ export default function GammaCreateDialog({ onCreated }) {
             {job.assessment?.imagesReady!=null&&<p>{job.assessment.imagesReady} imagens de apoio disponíveis na biblioteca.</p>}
             {job.assessment?.status==='ready'&&<p>A avaliação está no último slide do curso no Editor. Se o curso já estava aberto antes da conclusão, confira o projeto em outra aba para preservar suas edições não salvas.</p>}
             {job.assessment?.warning&&<p role="status">{job.assessment.warning}</p>}{job.assessment?.error&&<p role="alert">{job.assessment.error}</p>}
-            {job.assessment?.status==='failed'&&<Button size="sm" variant="outline" onClick={()=>retryAssessment(job)}>Tentar somente avaliação novamente — usa créditos IA</Button>}
+            {job.assessment?.status==='failed'&&<><Button size="sm" variant="outline" disabled={!!assessmentBusy} onClick={()=>recoverAssessment(job)}>Verificar recuperação sem IA</Button>
+              {job.assessment?.recovery&&<div role="status"><p>{job.assessment.recovery.questionsSaved} questões salvas · {job.assessment.recovery.imagesReady} imagens prontas · {job.assessment.recovery.imagesMissing} imagens pendentes.</p>
+                <p>Recuperação sem geração e sem novas cobranças. Os slides existentes não são substituídos.</p>
+                {job.assessment.recovery.needsTextGeneration&&<p>Nenhuma versão completa das questões foi salva. Será necessária aprovação antes de gerar o texto e as imagens.</p>}
+                {job.assessment.recovery.readyToApply?<Button size="sm" disabled={!!assessmentBusy} onClick={()=>recoverAssessment(job,true)}>Anexar avaliação recuperada sem IA</Button>:<p>Há itens ausentes ou com resultado incerto. Nenhuma chamada será repetida automaticamente.</p>}
+              </div>}
+              <Button size="sm" variant="outline" disabled={!!assessmentBusy||!job.assessment?.recovery||job.assessment.recovery.readyToApply} onClick={()=>retryAssessment(job)}>Tentar somente avaliação novamente — usa créditos IA</Button></>}
           </div>}
           {job.error && <p className="text-sm text-amber-500">{job.error}</p>}{job.warning && <p>{job.warning}</p>}
           {job.credits?.deducted != null && <p className="text-sm">Créditos informados pelo Gamma: {job.credits.deducted} consumidos{job.credits.remaining != null ? ` · saldo ${job.credits.remaining}` : ''}.</p>}

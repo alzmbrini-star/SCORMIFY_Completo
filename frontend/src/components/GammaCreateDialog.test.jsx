@@ -81,6 +81,40 @@ test('missing key disables generation and explains image-base limitation', async
   expect(container.textContent).toContain('não será editável separadamente');
   expect(container.querySelector('[data-testid="gamma-generate"]').disabled).toBe(true);
 });
+
+test('recovery inventories saved work without approving costs or generating, then allows a separate free append',async()=>{
+ const failed={id:'j',title:'Ficha técnica SCPRMIFY',projectId:'p',status:'completed',actualSlides:30,interactiveAssessment:{enabled:true,questionCount:5,images:true},assessment:{status:'failed'}};
+ const recovered={...failed,assessment:{...failed.assessment,recovery:{questionsSaved:5,imagesReady:5,imagesMissing:0,readyToApply:true}}};
+ global.fetch=jest.fn(async(url,options)=>({ok:true,json:async()=>url.endsWith('/status')?{configured:true}:options?.method==='POST'?recovered:[failed]}));
+ await act(async()=>root.render(<GammaCreateDialog/>));
+ await act(async()=>container.querySelector('[data-testid="gamma-create-open"]').click());
+ const find=text=>Array.from(container.querySelectorAll('button')).find(b=>b.textContent.includes(text));
+ expect(find('Tentar somente avaliação novamente').disabled).toBe(true);
+ await act(async()=>find('Verificar recuperação sem IA').click());
+ const posts=global.fetch.mock.calls.filter(([,o])=>o?.method==='POST');
+ expect(posts).toHaveLength(1);expect(posts[0][0]).toMatch(/recover-assessment$/);
+ expect(JSON.parse(posts[0][1].body)).toEqual({apply:false});
+ expect(container.textContent).toContain('5 questões salvas · 5 imagens prontas');
+ expect(find('Tentar somente avaliação novamente').disabled).toBe(true);
+ await act(async()=>find('Anexar avaliação recuperada sem IA').click());
+ expect(JSON.parse(global.fetch.mock.calls.filter(([,o])=>o?.method==='POST')[1][1].body)).toEqual({apply:true});
+ expect(global.fetch.mock.calls.some(([url])=>url.endsWith('/retry-assessment'))).toBe(false);
+});
+
+test('missing recovery items never retry until separate confirmation and send explicit approval only then',async()=>{
+ const row={id:'j',title:'Curso',status:'completed',interactiveAssessment:{enabled:true},assessment:{status:'failed',recovery:{questionsSaved:0,imagesReady:0,imagesMissing:0,needsTextGeneration:true,readyToApply:false}}};
+ global.fetch=jest.fn(async url=>({ok:true,json:async()=>url.endsWith('/status')?{configured:true}:[row]}));
+ await act(async()=>root.render(<GammaCreateDialog/>));
+ await act(async()=>container.querySelector('[data-testid="gamma-create-open"]').click());
+ const retry=Array.from(container.querySelectorAll('button')).find(b=>b.textContent.includes('Tentar somente avaliação novamente'));
+ const confirm=jest.spyOn(window,'confirm').mockReturnValue(false);
+ await act(async()=>retry.click());
+ expect(global.fetch.mock.calls.filter(([,o])=>o?.method==='POST')).toHaveLength(0);
+ confirm.mockReturnValue(true);global.fetch.mockResolvedValue({ok:true,json:async()=>({...row,status:'assessment'})});
+ await act(async()=>retry.click());
+ const posts=global.fetch.mock.calls.filter(([,o])=>o?.method==='POST');
+ expect(posts).toHaveLength(1);expect(JSON.parse(posts[0][1].body)).toEqual({approveAiCosts:true});
+});
 test('two clicks submit only once, with no existing project target', async () => {
   await open(); await fill();
   let finish;

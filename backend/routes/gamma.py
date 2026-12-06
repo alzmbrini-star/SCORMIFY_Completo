@@ -252,9 +252,36 @@ async def poll(ident: str, user=Depends(require_auth)):
     return public(current)
 
 
-@router.post('/gamma/jobs/{ident}/retry-assessment')
-async def retry_assessment(ident: str, user=Depends(require_auth)):
+class AssessmentRecovery(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    apply: bool = Field(default=False, strict=True)
+
+
+class AssessmentRetryApproval(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    approveAiCosts: bool = Field(default=False, strict=True)
+
+
+@router.post('/gamma/jobs/{ident}/recover-assessment')
+async def recover_assessment(ident: str, data: AssessmentRecovery, user=Depends(require_auth)):
     job = await authorized(ident, user)
+    creator(user)
+    if not (job.get('interactiveAssessment') or {}).get('enabled'):
+        raise HTTPException(409, 'Este projeto não solicitou avaliação Gamma.')
+    from services.gamma_assessments import recover_saved
+    try:
+        await recover_saved(db, job, data.apply)
+    except ValueError as error:
+        raise HTTPException(409, str(error))
+    return public(await db.gamma_generations.find_one({'id': ident}))
+
+
+@router.post('/gamma/jobs/{ident}/retry-assessment')
+async def retry_assessment(ident: str, data: AssessmentRetryApproval, user=Depends(require_auth)):
+    job = await authorized(ident, user)
+    creator(user)
+    if not data.approveAiCosts:
+        raise HTTPException(409, 'A recuperação sem IA não gera itens ausentes. Autorize explicitamente os custos antes de nova tentativa.')
     if not (job.get('interactiveAssessment') or {}).get('enabled') or job.get('status') != 'completed' or (job.get('assessment') or {}).get('status') != 'failed':
         raise HTTPException(409, 'A avaliação não está disponível para nova tentativa.')
     changed = await db.gamma_generations.update_one({'id': ident, 'status': 'completed', 'assessment.status': 'failed'},

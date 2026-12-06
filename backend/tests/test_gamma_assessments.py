@@ -45,7 +45,7 @@ async def test_source_is_complete_and_spec_is_cached_before_images():
     database=db();original=copy.deepcopy(database.projects.find_one.return_value)
     generated=AsyncMock(return_value=spec())
     async def populate(course, project, database, directory, progress):
-        assert database.gamma_generations.update_one.await_count==1  # cached spec
+        assert database.gamma_generations.update_one.await_count==2  # phase + cached spec
         assert project['userId']=='author' and project['companyId']=='company'
         assert course['slides'][0]['elements'][0]['agentAssessment']['imagesEnabled'] is True
         await progress(1,1)
@@ -143,7 +143,7 @@ async def test_explicit_retry_reuses_job_and_never_generates_gamma_slides():
     database=SimpleNamespace(gamma_generations=SimpleNamespace(update_one=AsyncMock(return_value=SimpleNamespace(modified_count=1)),find_one=AsyncMock(return_value={**original,'status':'assessment'})))
     module=routes(db=database,PROJECTS_DIR='unused');module.retry_assessment.__globals__['authorized']=AsyncMock(return_value=original)
     with patch.object(service,'start_queued',AsyncMock()) as start,patch('services.gamma_api.request',AsyncMock()) as provider:
-        await module.retry_assessment('job1',{'roles':['editor'],'id':'author'})
+        await module.retry_assessment('job1',module.AssessmentRetryApproval(approveAiCosts=True),{'roles':['editor'],'id':'author'})
     start.assert_awaited_once();provider.assert_not_awaited()
     assert database.gamma_generations.update_one.call_args.args[0]['assessment.status']=='failed'
 
