@@ -20,6 +20,8 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [pendingPreview,setPendingPreview]=useState(null);
+  const inFlight=useRef(false);
   const scrollRef = useRef(null);
 
   useEffect(() => {
@@ -29,6 +31,7 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
   }, [messages]);
 
   const suggestions = [
+    'Substitua "SCPRMIFY" e "SCOPRMIFY" por "SCORMIFY" em todo o curso',
     'Mude o titulo do slide 1 para "Introducao"',
     'Deixe o fundo do slide 3 azul escuro',
     'Aumente a fonte dos textos do slide 2 para 24px',
@@ -40,7 +43,8 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
 
   const send = useCallback(async (text) => {
     const msg = (text || input || '').trim();
-    if (!msg || sending || !projectId) return;
+    if (!msg || inFlight.current || !projectId) return;
+    inFlight.current=true;setPendingPreview(null);
     setInput('');
     setMessages(prev => [...prev, { role: 'user', content: msg, at: Date.now() }]);
     setSending(true);
@@ -58,8 +62,9 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
       }
       const data = await res.json();
       setMessages(prev => [...prev, {
-        role: 'assistant', content: data.reply || '', ops: data.ops || [], at: Date.now(),
+        role: 'assistant', content: data.reply || '', ops: data.ops || [], textPreview:data.textPreview, at: Date.now(),
       }]);
+      if(data.textPreview?.id)setPendingPreview(data.textPreview.id);
       if (data.ops && data.ops.length > 0) {
         toast.success(`${data.ops.length} alteracao(oes) aplicada(s)!`);
         if (onCourseUpdate) onCourseUpdate(data.slides);
@@ -70,7 +75,21 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
       }]);
     }
     setSending(false);
+    inFlight.current=false;
   }, [input, sending, projectId, messages, onCourseUpdate, currentSlideId, selectedElementId]);
+
+  const confirmText = async (previewId,action) => {
+    if(inFlight.current)return;
+    inFlight.current=true;setSending(true);
+    try{
+      const res=await fetch(`${API}/api/projects/${projectId}/editor-chat`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json',...authHeaders()},body:JSON.stringify({message:action==='confirm'?'Confirmar correção textual':'Cancelar correção textual',textEditAction:action,previewId,confirm:action==='confirm'})});
+      const data=await res.json();if(!res.ok)throw Error(data.detail||'Não foi possível confirmar a correção.');
+      setMessages(prev=>[...prev,{role:'assistant',content:data.reply,ops:data.ops||[],at:Date.now()}]);
+      setPendingPreview(null);
+      if(data.refreshRequired)onCourseUpdate?.();
+    }catch(e){setMessages(prev=>[...prev,{role:'assistant',content:`Erro: ${e.message}. Não repetiremos automaticamente.`,error:true,at:Date.now()}]);}
+    finally{inFlight.current=false;setSending(false);}
+  };
 
   return (
     <div className="flex flex-col h-full" data-testid="editor-chat">
@@ -108,7 +127,7 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
                 Sombras em imagens podem ser aplicadas ou removidas neste chat, sem créditos de IA. Fundos e imagens internas de HTML/simuladores não são alterados.
               </p>
               <p className="text-[10px] text-slate-500 mt-2 leading-relaxed">
-                As alteracoes sao sempre <strong>revertíveis</strong> pelo botao Reverter do Analisador de Estetica.
+                Correções de texto exigem prévia e confirmação. Não editam texto dentro das imagens nem o Banco separado. As demais alterações usam o Reverter do Analisador de Estética.
               </p>
             </div>
           ) : (
@@ -127,6 +146,11 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
                       : 'bg-slate-800/60 text-slate-200 border border-slate-700'
                 }`}>
                   <div className="whitespace-pre-wrap">{m.content}</div>
+                  {m.textPreview&&<div className="mt-2 space-y-2" data-testid="text-correction-preview">
+                    {m.textPreview.rows.map((row,j)=><div key={j} className="rounded border border-slate-600 p-2 break-words"><strong>{row.field} · {row.count}</strong><div className="whitespace-pre-wrap text-rose-200">Antes: {row.before}</div><div className="whitespace-pre-wrap text-emerald-200">Depois: {row.after}</div></div>)}
+                    {m.textPreview.warnings.map((warning,j)=><p key={j} className="text-amber-200">{warning}</p>)}
+                    {m.textPreview.id&&<div className="flex gap-2 flex-wrap"><Button disabled={sending||pendingPreview!==m.textPreview.id} onClick={()=>confirmText(m.textPreview.id,'confirm')}>Confirmar correção</Button><Button variant="outline" disabled={sending||pendingPreview!==m.textPreview.id} onClick={()=>confirmText(m.textPreview.id,'cancel')}>Cancelar correção</Button></div>}
+                  </div>}
                   {m.ops && m.ops.length > 0 && (
                     <div className="mt-2 pt-2 border-t border-slate-700/50 flex items-center gap-1.5 text-[10px] text-emerald-300">
                       <CheckCheck className="w-3 h-3" /> {m.ops.length} operacao(oes) aplicada(s)

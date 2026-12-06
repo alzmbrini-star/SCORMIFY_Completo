@@ -1024,6 +1024,15 @@ async def editor_chat(project_id: str, data: dict, user: dict = Depends(require_
     slides = (project.get("course") or {}).get("slides") or []
     if not slides:
         raise HTTPException(400, "Curso sem slides para editar")
+    from services.editor_text_correction import parse_request, handle as handle_text_correction
+    text_request=parse_request(message)
+    if data.get('textEditAction') or text_request is not None:
+        # Access checks above use the read-time presentation. Plan/CAS against
+        # raw storage so lazy player upgrades cannot change layouts or IDs.
+        from routes.projects_common import can_access_project
+        raw_project=await db.projects.find_one({'id':project_id},{'_id':0})
+        if not raw_project or not can_access_project(user,raw_project):raise HTTPException(404,'Project not found')
+        return await handle_text_correction(db,raw_project,user,data,text_request)
     from services.editor_shadow_chat import plan_image_shadow, shadow_result_reply
     shadow_plan=plan_image_shadow(message,slides,data.get('currentSlideId'),data.get('selectedElementId'))
 

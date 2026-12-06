@@ -30,3 +30,32 @@ test('shows clarification without reloading a course when no operation was appli
   expect(updated).not.toHaveBeenCalled();
   expect(container.textContent).toContain('Selecione uma imagem no Editor.');
 });
+
+test('text preview requires separate confirmation, deduplicates clicks and refreshes only after save',async()=>{
+ const updated=jest.fn(),preview={id:'preview-1',rows:[{field:'Slide 31 · questão',count:1,before:'SCPRMIFY',after:'SCORMIFY'}],warnings:['Imagens preservadas'],occurrences:1};
+ fetch.mockResolvedValue({ok:true,json:async()=>({reply:'Prévia pronta',ops:[],textPreview:preview})});
+ await act(async()=>root.render(<EditorChat projectId="p" onCourseUpdate={updated}/>));
+ await act(async()=>[...container.querySelectorAll('button')].find(b=>b.textContent.startsWith('Substitua')).click());
+ expect(fetch).toHaveBeenCalledTimes(1);expect(updated).not.toHaveBeenCalled();
+ expect(container.textContent).toContain('Antes: SCPRMIFY');expect(container.textContent).toContain('Depois: SCORMIFY');
+ let finish;fetch.mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+ const confirm=[...container.querySelectorAll('button')].find(b=>b.textContent==='Confirmar correção');
+ await act(async()=>{confirm.click();confirm.click();});
+ expect(fetch).toHaveBeenCalledTimes(2);
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({textEditAction:'confirm',previewId:'preview-1',confirm:true});
+ await act(async()=>finish({ok:true,json:async()=>({reply:'Correção aplicada',ops:[{type:'correct_text'}],refreshRequired:true})}));
+ expect(updated).toHaveBeenCalledTimes(1);expect(confirm.disabled).toBe(true);
+});
+
+test('cancel never applies and stale confirmations show an error without automatic retry',async()=>{
+ const updated=jest.fn();fetch.mockResolvedValue({ok:true,json:async()=>({reply:'Prévia',ops:[],textPreview:{id:'one',rows:[],warnings:[]}})});
+ await act(async()=>root.render(<EditorChat projectId="p" onCourseUpdate={updated}/>));
+ await act(async()=>[...container.querySelectorAll('button')].find(b=>b.textContent.startsWith('Substitua')).click());
+ fetch.mockResolvedValue({ok:false,json:async()=>({detail:'O curso mudou após a prévia.'})});
+ await act(async()=>[...container.querySelectorAll('button')].find(b=>b.textContent==='Confirmar correção').click());
+ expect(fetch).toHaveBeenCalledTimes(2);expect(updated).not.toHaveBeenCalled();expect(container.textContent).toContain('Não repetiremos automaticamente');
+ fetch.mockResolvedValue({ok:true,json:async()=>({reply:'Cancelada',ops:[]})});
+ await act(async()=>[...container.querySelectorAll('button')].find(b=>b.textContent==='Cancelar correção').click());
+ expect(JSON.parse(fetch.mock.calls[2][1].body)).toMatchObject({textEditAction:'cancel',confirm:false});
+ expect(updated).not.toHaveBeenCalled();
+});
