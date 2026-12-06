@@ -48,3 +48,18 @@ test('server conflict is visible and never reloads over newer edits',async()=>{
   await click('Aplicar em 1 slide(s)');expect(container.querySelector('[role=alert]').textContent).toContain('Nada foi substituído');
   expect(onApplied).not.toHaveBeenCalled();
 });
+
+test('review reuses received images, saves current edits and resets mapping and approval',async()=>{
+  await render();await click('Atualizar do Gamma');await click('Buscar versão atual no Gamma');
+  await click('Selecionar posições de origem — conferir antes de aplicar');
+  await act(async()=>container.querySelector('input[type=checkbox]').click());
+  await click('Revisar imagens já recebidas — sem nova exportação');
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(global.fetch.mock.calls.filter(([url])=>url.endsWith('/gamma-refresh'))).toHaveLength(1);
+  expect(global.fetch.mock.calls.filter(([url])=>url.endsWith('/review'))).toHaveLength(1);
+  expect(global.fetch.mock.calls.some(([url])=>url.endsWith('/apply'))).toBe(false);
+  expect(container.querySelector('select').value).toBe('');
+  expect(container.querySelector('input[type=checkbox]').checked).toBe(false);
+  expect(container.textContent).toContain('Nenhuma nova exportação Gamma');
+  expect(onApplied).not.toHaveBeenCalled();
+});

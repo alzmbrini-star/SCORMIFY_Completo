@@ -69,6 +69,17 @@ export default function GammaRefreshDialog({project, saveCourse, onApplied}) {
     } catch (e) {setError(e.message);}
     finally {inFlight.current=false;setBusy(false);}
   };
+  const review = async () => {
+    if (inFlight.current) return;
+    inFlight.current=true;setBusy(true);setError('');setConfirmed(false);setMapping({});
+    try {
+      await saveCourse();
+      const next = await request(`/projects/${pid}/gamma-refresh/${job.id}/review`, {});
+      setJob(next);
+      setNotice('Imagens já recebidas reaproveitadas. Confira novamente as correspondências e confirme. Nenhuma nova exportação Gamma foi solicitada.');
+    } catch (e) {setError(e.message);}
+    finally {inFlight.current=false;setBusy(false);}
+  };
   const selected = Object.values(mapping).filter(value=>value!=='').length;
   return <>
     <Button variant="outline" onClick={()=>setOpen(true)} data-testid="gamma-refresh-open">Atualizar do Gamma</Button>
@@ -87,6 +98,7 @@ export default function GammaRefreshDialog({project, saveCourse, onApplied}) {
           {active && <p role="status">Preparando a exportação e persistindo imagens… Pode fechar esta janela e reabrir nesta sessão. O curso ainda não foi alterado.</p>}
           {job?.status==='ready' && <>
             <p className="font-medium">{job.images.length} imagens recebidas · {selected} selecionadas para aplicar</p>
+            <Button variant="outline" disabled={busy} onClick={review}>Revisar imagens já recebidas — sem nova exportação</Button>
             <div className="flex flex-wrap gap-2"><Button variant="outline" className="whitespace-normal h-auto min-h-10 py-2" onClick={()=>{setMapping(Object.fromEntries(job.bases.filter(base=>job.images.some(image=>image.index===base.index)).map(base=>[base.slideId,String(base.index)])));setConfirmed(false);}}>Selecionar posições de origem — conferir antes de aplicar</Button><Button variant="outline" onClick={()=>{setMapping({});setConfirmed(false);}}>Limpar seleção</Button></div>
             <div className="grid gap-4 md:grid-cols-2">
               {job.bases.map(base=>{

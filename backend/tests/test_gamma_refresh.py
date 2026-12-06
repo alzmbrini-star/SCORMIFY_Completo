@@ -26,12 +26,13 @@ def project():
 
 
 def module(**overrides):
-    import re, hashlib
+    import re, hashlib, json
     path=Path(__file__).resolve().parents[1]/'routes/gamma_refresh.py'
     nodes=[n for n in ast.parse(path.read_text(encoding='utf-8')).body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef))]
     for node in nodes: node.decorator_list=[]
     scope=dict(Depends=lambda _:None, require_auth=None, HTTPException=HTTPException, BaseModel=BaseModel,ConfigDict=ConfigDict,Field=Field,
-               uuid=uuid,datetime=datetime,timezone=timezone,timedelta=timedelta,Path=Path,asyncio=asyncio,re=re,hashlib=hashlib,
+               uuid=uuid,datetime=datetime,timezone=timezone,timedelta=timedelta,Path=Path,asyncio=asyncio,re=re,hashlib=hashlib,json=json,
+               can_access_project=lambda u,p: u.get('companyId')==p.get('companyId') or 'super_admin' in u.get('roles',[]),
                gamma_api=gamma_api,linked_bases=linked_bases,document_id=document_id,image_patches=image_patches,
                has_any_role=lambda u,*roles: bool(set(u.get('roles',[])) & set([*roles,'super_admin'])))
     scope.update(overrides)
@@ -69,17 +70,18 @@ class RefreshTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError): document_id({'gammaUrl':url})
 
     async def test_permissions_and_tenant_fence_before_provider(self):
-        load=AsyncMock(side_effect=HTTPException(404,'not found'))
-        m=module(load_authorized_project=load)
+        find=AsyncMock(return_value=project())
+        m=module(db=SimpleNamespace(projects=SimpleNamespace(find_one=find)))
         for user,expected in [({'roles':['viewer']},403),({'roles':['editor']},404)]:
             with self.assertRaises(HTTPException) as caught: await m.editable('other',user)
             self.assertEqual(caught.exception.status_code,expected)
+        self.assertEqual(find.await_count,1)
 
     async def test_prepare_is_idempotent_and_calls_export_not_generation(self):
         p=project(); collection=SimpleNamespace(find_one=AsyncMock(return_value=None),insert_one=AsyncMock(),update_one=AsyncMock())
-        m=module(load_authorized_project=AsyncMock(return_value=p),db=SimpleNamespace(gamma_refreshes=collection,
+        m=module(db=SimpleNamespace(projects=SimpleNamespace(find_one=AsyncMock(return_value=p)),gamma_refreshes=collection,
             gamma_generations=SimpleNamespace(find_one=AsyncMock(return_value={'gammaUrl':'https://gamma.app/docs/original'}))))
-        data=m.Prepare(requestId=uuid.uuid4()); user={'roles':['editor'],'id':'u'}
+        data=m.Prepare(requestId=uuid.uuid4()); user={'roles':['editor'],'id':'u','companyId':'c'}
         with patch.object(gamma_api,'configured',return_value=True),patch.object(gamma_api,'request',new_callable=AsyncMock,return_value={'exportId':'exp_abc'}) as request:
             result=await m.prepare('p',data,user)
             self.assertEqual(request.call_args.args,('POST','/gammas/original/export',{'exportAs':'png'}))
@@ -126,6 +128,58 @@ class RefreshTests(unittest.IsolatedAsyncioTestCase):
             update=collection.update_one.call_args.args[1]['$set']
             self.assertEqual(update['status'],'ready');self.assertEqual(len(update['images']),1)
             self.assertNotIn('signed-secret',str(update));self.assertNotIn('exportId',m.safe(job))
+
+    async def test_raw_assessment_snapshot_allows_image_patch_and_preserves_31_slides(self):
+        p=project()
+        p['course']['slides'] += [{'id':f's{i}', 'elements':[]} for i in range(2,31)]
+        assessment={'id':'assessment','elements':[{'id':'assessment-html','type':'html',
+            'htmlContent':'saved player differs from read-time player',
+            'assessmentConfig':{'questions':[{'id':str(i),'prompt':'SCORMIFY','image':'/original.png'} for i in range(5)]}}]}
+        p['course']['slides'].append(assessment)
+        before=copy.deepcopy(p)
+        projects=SimpleNamespace(find_one=AsyncMock(return_value=p),update_one=AsyncMock(return_value=SimpleNamespace(modified_count=1)))
+        job={'_id':'j','id':'j','status':'ready','images':[{'index':0,'src':'new'}]}
+        m=module(db=SimpleNamespace(projects=projects,
+            gamma_refreshes=SimpleNamespace(find_one=AsyncMock(return_value=job),update_one=AsyncMock()),
+            gamma_refresh_backups=SimpleNamespace(update_one=AsyncMock())))
+        job['baseContentRevision']=m.content_revision(p)
+        # Timestamp-only writes must not invalidate otherwise identical content.
+        p['updatedAt']='another save'
+        await m.apply('p','j',m.Apply(mappings=[{'slideId':'s1','sourceIndex':0}]),{'roles':['editor'],'id':'u','companyId':'c'})
+        guard,update=projects.update_one.call_args.args
+        self.assertEqual(guard['course.slides'],p['course']['slides'])
+        self.assertEqual(guard['course.slides'][-1],assessment)
+        self.assertEqual(len(guard['course.slides']),31)
+        self.assertEqual(p['course'],before['course'])
+        self.assertFalse(any(k.startswith('course.slides.30') for k in update['$set']))
+
+    async def test_content_conflict_and_concurrent_write_remain_blocked(self):
+        p=project(); projects=SimpleNamespace(update_one=AsyncMock(return_value=SimpleNamespace(modified_count=0)))
+        m=module(db=SimpleNamespace(projects=projects,gamma_refresh_backups=SimpleNamespace(update_one=AsyncMock())))
+        job={'_id':'j','status':'ready','baseContentRevision':m.content_revision(p),'images':[{'index':0,'src':'new'}]}
+        m.apply.__globals__['owned_job']=AsyncMock(return_value=(p,job))
+        p['course']['slides'][0]['notes']='another author edited'
+        data=m.Apply(mappings=[{'slideId':'s1','sourceIndex':0}])
+        with self.assertRaises(HTTPException): await m.apply('p','j',data,{})
+        projects.update_one.assert_not_awaited()
+        job['baseContentRevision']=m.content_revision(p)
+        with self.assertRaises(HTTPException): await m.apply('p','j',data,{})
+        projects.update_one.assert_awaited_once()
+
+    async def test_review_reuses_ready_images_without_provider_or_course_write(self):
+        p=project(); job={'_id':'j','id':'j','status':'ready','images':[{'index':0,'src':'existing'}]}
+        refreshes=SimpleNamespace(update_one=AsyncMock(return_value=SimpleNamespace(matched_count=1)))
+        projects=SimpleNamespace(update_one=AsyncMock())
+        m=module(db=SimpleNamespace(gamma_refreshes=refreshes,projects=projects))
+        m.review.__globals__['owned_job']=AsyncMock(return_value=(p,job))
+        with patch.object(gamma_api,'request',new_callable=AsyncMock) as provider:
+            result=await m.review('p','j',{})
+        provider.assert_not_awaited();projects.update_one.assert_not_awaited()
+        self.assertEqual(result['images'],job['images'])
+        self.assertEqual(refreshes.update_one.call_args.args[1]['$set']['baseContentRevision'],m.content_revision(p))
+        for status in ('pending','applied','failed'):
+            job['status']=status
+            with self.assertRaises(HTTPException): await m.review('p','j',{})
 
     def test_tutor_explains_refresh_and_preservation_limits(self):
         topic=next(t for t in topics_for({'roles':['editor']}) if t['id']=='gamma-refresh')
