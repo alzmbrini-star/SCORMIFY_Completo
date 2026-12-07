@@ -1,6 +1,17 @@
 jest.mock('html2canvas',()=>jest.fn());
-import {embeddableImageUrl} from './clientVideoExport';
+import {embeddableImageUrl,drawTimelineLayer} from './clientVideoExport';
 const OriginalRequest=global.Request;
+test('video draws the same timeline transform, opacity and timing as preview',()=>{
+ const ctx={save:jest.fn(),restore:jest.fn(),translate:jest.fn(),rotate:jest.fn(),scale:jest.fn(),drawImage:jest.fn()};
+ const element={type:'image',x:100,y:30,width:200,height:100,rotation:10,startTime:1,endTime:4,style:{opacity:.8},timelineMotion:{version:1,entrance:'left',exit:'fade',duration:1}};
+ const layer={element,bitmap:{},frame:{x:0,y:0,scale:1}};
+ drawTimelineLayer(ctx,layer,.5,5);expect(ctx.drawImage).not.toHaveBeenCalled();
+ drawTimelineLayer(ctx,layer,1.5,5);
+ expect(ctx.translate).toHaveBeenCalledWith(185,80);expect(ctx.globalAlpha).toBeCloseTo(.6);
+ expect(ctx.rotate).toHaveBeenCalledWith(10*Math.PI/180);
+ expect(ctx.drawImage).toHaveBeenCalledWith(layer.bitmap,-100,-50,200,100);
+ expect(ctx.restore).toHaveBeenCalledTimes(1);
+});
 beforeEach(()=>{
   global.Request=class {constructor(url,options){this.url=url;Object.assign(this,options)}};
   global.fetch=jest.fn(async()=>({ok:true,blob:async()=>new Blob(['original image'],{type:'image/png'})}));

@@ -13,6 +13,7 @@ import ScenarioImagePicker from '../../../components/scenario/ScenarioImagePicke
 import AssessmentImageDialog from '../../../components/assessment/AssessmentImageDialog';
 import HtmlSourceEditor from '../../../components/editor/HtmlSourceEditor';
 import ImageShadowControls from '../../../components/editor/ImageShadowControls';
+import TimelineEffects from '../../../components/editor/TimelineEffects';
 
 export function ElementProperties({ element, onUpdate, slideWidth = 960, slideHeight = 540, projectId }) {
   const style = element.style || {};
@@ -485,6 +486,7 @@ export function ElementProperties({ element, onUpdate, slideWidth = 960, slideHe
       )}
 
       {/* Animation */}
+      <TimelineEffects element={element} onUpdate={onUpdate}/>
       <div className="panel-section">
         <h4 className="text-sm font-medium mb-3 flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-amber-400" /> Animacao de Entrada

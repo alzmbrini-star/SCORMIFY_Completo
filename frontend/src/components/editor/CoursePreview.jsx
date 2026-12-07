@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import motion from '../../lib/timelineMotion';
+import {ensureTimelineFonts} from '../../lib/timelineFonts';
 import GuidedPathPreview from './GuidedPathPreview';
 import { imageShadowStyle } from '../../utils/imageShadow';
 import { assessmentFrameDocument, assessmentFrameSandbox, assessmentFrameAllow } from '../assessment/assessmentFrame';
@@ -237,6 +239,7 @@ const QuizPreviewPlayer = ({ quizConfig, projectId }) => {
 };
 
 const CoursePreview = ({ course, projectId, onClose }) => {
+  useEffect(()=>{ensureTimelineFonts().catch(()=>{});},[]);
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [showSidebar, setShowSidebar] = useState(false);
   const [volume, setVolume] = useState(0.7);
@@ -516,6 +519,7 @@ const CoursePreview = ({ course, projectId, onClose }) => {
   
   // Get animation styles for element based on current time
   const getElementAnimationStyle = (element) => {
+    if (motion.enabled(element)) return motion.style(element,currentTime,slideDuration,window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     if (videoQuizSnapshot(element)) return {};
     const startTime = element.startTime != null ? element.startTime : 0;
     const endTime = element.endTime != null ? element.endTime : slideDuration;
@@ -775,6 +779,7 @@ const CoursePreview = ({ course, projectId, onClose }) => {
                   zIndex: (element.zIndex || 0) + 1,
                   opacity: animStyle.opacity ?? elementOpacity,
                   transform: animStyle.transform || (element.rotation ? `rotate(${element.rotation}deg)` : undefined),
+                  transition: motion.enabled(element)?'none':undefined,
                 }}
               >
                 {/* Text */}

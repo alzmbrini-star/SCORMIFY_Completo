@@ -999,10 +999,11 @@ var CoursePlayer = (function() {
                 // Check if element has timeline settings
                 var startTime = element.startTime || 0;
                 var endTime = element.endTime !== undefined && element.endTime !== null ? element.endTime : slideDuration;
+                var readyMotion = window.ScormifyTimelineMotion && ScormifyTimelineMotion.enabled(element);
                 
                 // If element should not appear immediately, hide it
                 if (mediaTimeline) mediaTimeline.add(el, element, elementOpacity);
-                if (!mediaTimeline && startTime > 0) {
+                if (!readyMotion && !mediaTimeline && startTime > 0) {
                     el.style.opacity = '0';
                     el.style.visibility = 'hidden';
                     el.style.transition = 'opacity 0.3s ease-in-out';
@@ -1016,7 +1017,7 @@ var CoursePlayer = (function() {
                 }
                 
                 // Schedule element to hide at endTime (if endTime is before slide duration)
-                if (!mediaTimeline && endTime < slideDuration) {
+                if (!readyMotion && !mediaTimeline && endTime < slideDuration) {
                     var hideTimer = setTimeout(function() {
                         el.style.opacity = '0';
                         el.style.visibility = 'hidden';
@@ -1047,7 +1048,8 @@ var CoursePlayer = (function() {
                         startTime: element.animation.delay || 0,
                     }];
                 }
-                if (anims.length > 0) {
+                if (readyMotion && !mediaTimeline) ScormifyTimelineMotion.mount(el,element,slideDuration);
+                if (!readyMotion && anims.length > 0) {
                     scheduleAnimations(el, anims, elementOpacity);
                 }
             }

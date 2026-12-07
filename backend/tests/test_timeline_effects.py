@@ -1,0 +1,52 @@
+import copy
+import json
+import zipfile
+from pathlib import Path
+from services.timeline_effects import install_motion,install_fonts,font_css
+from services.html_exporter import generate_html_template
+
+ROOT=Path(__file__).resolve().parents[2]
+
+def fixture():
+    return {'slides':[{'id':'s','width':960,'height':540,'duration':4,'elements':[
+        {'id':'t','type':'text','content':'Ação e cooperação','width':500,'height':100,'style':{'fontFamily':'Indie Flower','fontSize':36},'startTime':.4,'endTime':3.8,
+         'timelineMotion':{'version':1,'entrance':'left','exit':'fade','emphasis':'pulse','duration':.5}},
+        {'id':'q','type':'quiz','quizConfig':{'questions':[{'id':'original','prompt':'Pergunta intacta?','options':['Sim','Não'],'correctAnswer':0}]}}
+    ]}]}
+
+def test_frontend_and_all_export_players_use_identical_runtime():
+    runtime=(ROOT/'backend/services/export_assets/timeline-motion.js').read_text(encoding='utf-8')
+    assert runtime==(ROOT/'frontend/src/lib/timelineMotion.js').read_text(encoding='utf-8')
+    for path in ['backend/services/export_assets/player.js','backend/services/html_exporter.py','backend/services/export_assets/video-quiz-host.js']:
+        assert 'ScormifyTimelineMotion' in (ROOT/path).read_text(encoding='utf-8')
+    for path in ['frontend/src/utils/clientVideoExport.js','frontend/src/components/editor/CoursePreview.jsx','frontend/src/components/editor/SlideCanvas.jsx']:
+        assert 'timelineMotion' in (ROOT/path).read_text(encoding='utf-8')
+
+def test_html_embeds_only_selected_font_and_keeps_course_data():
+    data=fixture();before=copy.deepcopy(data)
+    html=generate_html_template('Teste',data,960,540,enable_vlibras=False)
+    assert 'id="scormify-timeline-motion"' in html
+    assert '@font-face{font-family:"Indie Flower"' in html
+    assert '@font-face{font-family:"Architects Daughter"' not in html
+    assert 'data:font/ttf;base64,' in html and 'SIL OPEN FONT LICENSE' in html
+    exported=json.JSONDecoder().raw_decode(html.split('var courseData = ',1)[1])[0]
+    assert exported['slides']==before['slides']
+    assert data==before
+
+def test_scorm_embeds_runtime_font_and_keeps_quiz(tmp_path):
+    from models import Project
+    from services.scorm_exporter import export_scorm_package
+    p=Project(id='qa-motion',name='Motion',enableVlibras=False,course=fixture());before=p.model_dump()
+    out=export_scorm_package(p,str(tmp_path/'storage'),str(tmp_path/'export'))
+    with zipfile.ZipFile(out) as z:
+        html=z.read('index.html').decode()
+        data=json.loads(z.read('course.json'))
+    assert 'id="scormify-timeline-motion"' in html and 'data:font/ttf;base64,' in html
+    assert data['slides'][0]['elements'][0]['timelineMotion']==before['course']['slides'][0]['elements'][0]['timelineMotion']
+    assert p.model_dump()==before
+
+def test_installers_idempotent_no_font_for_legacy_courses():
+    h='<html><head></head><body>intact</body></html>'
+    assert install_motion(install_motion(h))==install_motion(h)
+    assert install_fonts(h,{'slides':[]})==h
+    css=font_css();assert css.count('@font-face')==3 and 'http' not in css.split('@font-face',1)[1]

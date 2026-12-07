@@ -1,0 +1,31 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import TimelineEffects from './TimelineEffects';
+jest.mock('../../lib/timelineFonts',()=>({ensureTimelineFonts:()=>Promise.resolve(),SPECIAL_FONTS:['Indie Flower']}));
+globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+let host,root;
+beforeEach(()=>{host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);});
+afterEach(()=>{act(()=>root.unmount());host.remove();});
+const control=name=>host.querySelector('[aria-label="'+name+'"]');
+const click=name=>act(()=>control(name).click());
+const change=(name,value)=>act(()=>{control(name).value=value;control(name).dispatchEvent(new Event('change',{bubbles:true}));});
+test('opt-in controls preserve legacy effects and style when selecting a font',()=>{
+ const element={id:'e',type:'text',content:'Original',animation:{effect:'fadeIn'},style:{fontSize:22,fontColor:'#fff'}};
+ const before=JSON.stringify(element),update=jest.fn();
+ act(()=>root.render(<TimelineEffects element={element} onUpdate={update}/>));
+ click('Usar efeitos da timeline');
+ expect(update.mock.calls[0][0]).toMatchObject({timelineMotion:{version:1}});
+ expect(update.mock.calls[0][0].animation).toBeUndefined();
+ act(()=>root.render(<TimelineEffects element={{...element,...update.mock.calls[0][0]}} onUpdate={update}/>));
+ change('Entrada da timeline','left');
+ expect(update.mock.calls[1][0].timelineMotion.entrance).toBe('left');
+ change('Fonte especial da timeline','Indie Flower');
+ expect(update.mock.calls[2][0].style).toEqual({...element.style,fontFamily:'Indie Flower'});
+ click('Usar efeitos da timeline');
+ expect(update.mock.calls[3][0]).toEqual({timelineMotion:null});
+ expect(JSON.stringify(element)).toBe(before);
+});
+test('interactive question widgets are never offered animation controls',()=>{
+ act(()=>root.render(<TimelineEffects element={{type:'quiz'}} onUpdate={()=>{}}/>));
+ expect(host.querySelector('[data-testid="timeline-effects"]')).toBeNull();
+});

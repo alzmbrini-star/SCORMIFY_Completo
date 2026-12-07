@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { getApiUrl } from '../../utils/apiUrl';
+import TimelineEffects from './TimelineEffects';
 import { Button } from '../ui/button';
 import { Slider } from '../ui/slider';
 import { Input } from '../ui/input';
@@ -43,6 +44,7 @@ const Timeline = ({
   onToggle,
 }) => {
   const [localTime, setLocalTime] = useState(0);
+  const [effectElementId,setEffectElementId] = useState('');
   const [localIsPlaying, setLocalIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isDraggingClip, setIsDraggingClip] = useState(null);
@@ -556,6 +558,13 @@ const Timeline = ({
         )}
       </div>
 
+      {onUpdateElement&&<details className="px-3 py-1 border-b border-border text-xs">
+        <summary className="cursor-pointer">Animar texto, imagem ou forma / fontes especiais</summary>
+        <select aria-label="Elemento para animar na timeline" className="bg-background border rounded p-1 my-1" value={effectElementId} onChange={e=>setEffectElementId(e.target.value)}>
+          <option value="">Selecione um elemento</option>{elements.filter(e=>['text','image','shape'].includes(e.type)).map((e,i)=><option key={e.id} value={e.id}>{getElementLabel(e,i)}</option>)}
+        </select>
+        <TimelineEffects element={elements.find(e=>e.id===effectElementId)} onUpdate={patch=>onUpdateElement(effectElementId,patch)}/>
+      </details>}
       {/* Timeline Tracks */}
       <div className="flex-1 overflow-auto flex">
         {/* Track Labels */}

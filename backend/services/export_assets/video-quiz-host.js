@@ -30,6 +30,10 @@
           entry.node.style.display=visible?'':'none';
           entry.node.style.visibility=visible?'visible':'hidden';
           entry.node.style.opacity=visible?String(entry.opacity):'0';
+          if (window.ScormifyTimelineMotion && ScormifyTimelineMotion.enabled(entry.item)) {
+            var motion=ScormifyTimelineMotion.style(entry.item,time,slide.duration,window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+            entry.node.style.opacity=String(motion.opacity);entry.node.style.transform=motion.transform;
+          }
         });
       }
       return {update:update,add:function(node,item,opacity){entries.push({node:node,item:item,opacity:opacity});update(time);}};

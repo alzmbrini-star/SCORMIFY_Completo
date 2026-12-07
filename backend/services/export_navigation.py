@@ -3,6 +3,8 @@ from pathlib import Path
 
 
 def install_navigation_window(html):
+    from services.timeline_effects import install_motion
+    html = install_motion(html)
     from services.export_sidebar import install_sidebar_thumbnails
     html = install_sidebar_thumbnails(html)
     if 'id="scormify-navigation-window"' in html:

@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
+import motion from '../../lib/timelineMotion';
 import { assessmentFrameDocument, assessmentFrameSandbox, assessmentFrameAllow } from '../assessment/assessmentFrame';
 import { useProject } from '../../contexts/ProjectContext';
 import { Trash2, Move, RotateCw } from 'lucide-react';
@@ -794,7 +795,7 @@ const SlideCanvas = ({
         const animEffect = elemAnim?.effect || elemAnim?.type || '';
         let animStyle = {};
         let animTransition = '';
-        if (animEffect && timelineIsPlaying) {
+        if (animEffect && timelineIsPlaying && !motion.enabled(element)) {
           const elStart = element.startTime || 0;
           const animDur = elemAnim?.duration || 0.5;
           const elapsed = timelineTime - elStart;
@@ -807,6 +808,7 @@ const SlideCanvas = ({
             animStyle = getAnimationFinalStyle(animEffect);
           }
         }
+        if (motion.enabled(element) && (timelineIsPlaying || timelineTime>0)) animStyle=motion.style(element,timelineTime,slide.duration,window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
         
         return (
           <div

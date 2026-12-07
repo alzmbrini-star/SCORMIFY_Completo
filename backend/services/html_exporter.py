@@ -2745,6 +2745,11 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
                         var elementOpacity = (elem.style && elem.style.opacity !== undefined && elem.style.opacity !== null) ? elem.style.opacity : 1;
                         
                         if (element) {{
+                            if (window.ScormifyTimelineMotion && ScormifyTimelineMotion.enabled(elem)) {{
+                                if (mediaTimeline) mediaTimeline.add(element,elem,elementOpacity);
+                                else ScormifyTimelineMotion.mount(element,elem,slideDuration);
+                                return;
+                            }}
                             if (mediaTimeline) {{
                                 mediaTimeline.add(element, elem, elementOpacity);
                                 return;
@@ -3863,6 +3868,8 @@ html,body{{background:{canvas}}}
     html = html.replace("</head>", branded_player_css + "</head>", 1)
     from services.export_navigation import install_navigation_window
     html = install_navigation_window(html)
+    from services.timeline_effects import install_fonts
+    html = install_fonts(html,course_data)
     from services.guided_path import install_guided_host
     html = install_guided_host(html, sanitized_data, guided_plan)
     from services.portrait_view import install_portrait_view

@@ -24,6 +24,12 @@ logger = logging.getLogger("server")
 
 router = APIRouter(tags=["Export"])
 
+@router.get('/editor-fonts.css')
+async def editor_fonts_css():
+    # Public, bundled OFL font assets only; no customer content or credentials.
+    from services.timeline_effects import font_css
+    return Response(font_css(),media_type='text/css',headers={'Cache-Control':'public, max-age=86400'})
+
 
 def _start_export_task(coroutine):
     """Retain document jobs just like preview/video jobs, until completion."""
