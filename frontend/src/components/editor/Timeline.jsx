@@ -45,6 +45,7 @@ const Timeline = ({
 }) => {
   const [localTime, setLocalTime] = useState(0);
   const [effectElementId,setEffectElementId] = useState('');
+  const [effectsOpen,setEffectsOpen] = useState(false);
   const [localIsPlaying, setLocalIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isDraggingClip, setIsDraggingClip] = useState(null);
@@ -454,7 +455,7 @@ const Timeline = ({
 
   return (
     <div 
-      className={`border-t border-border bg-card flex flex-col ${expanded ? 'h-full' : 'h-52'}`} 
+      className={`border-t border-border bg-card flex flex-col ${expanded ? 'h-full' : effectsOpen ? 'h-[420px]' : 'h-52'}`} 
       data-testid="timeline"
     >
       {/* Timeline Controls */}
@@ -558,7 +559,7 @@ const Timeline = ({
         )}
       </div>
 
-      {onUpdateElement&&<details className="px-3 py-1 border-b border-border text-xs">
+      {onUpdateElement&&<details className="px-3 py-1 border-b border-border text-xs max-h-56 overflow-auto flex-shrink-0" onToggle={e=>setEffectsOpen(e.currentTarget.open)}>
         <summary className="cursor-pointer">Animar texto, imagem ou forma / fontes especiais</summary>
         <select aria-label="Elemento para animar na timeline" className="bg-background border rounded p-1 my-1" value={effectElementId} onChange={e=>setEffectElementId(e.target.value)}>
           <option value="">Selecione um elemento</option>{elements.filter(e=>['text','image','shape'].includes(e.type)).map((e,i)=><option key={e.id} value={e.id}>{getElementLabel(e,i)}</option>)}
