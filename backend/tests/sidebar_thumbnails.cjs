@@ -19,7 +19,6 @@ const fixtures=[
  {title:'<script>bad()</script>',elements:[{type:'quiz',quizConfig:{questionIds:['q1']}}]},
  {title:'HTML',elements:[{type:'html',htmlContent:'<script>window.bad=1</script><iframe src="https://not-requested.invalid"></iframe><img src="assets/html.webp">'}]}
 ];
-const before=JSON.stringify(fixtures);
 assert.equal(helper.source(fixtures[0]),'assets/gamma_refresh.webp');
 assert.equal(helper.source(fixtures[1]),'assets/ppt.png');
 assert.equal(helper.source(fixtures[2]),'assets/large.png');
@@ -27,6 +26,28 @@ assert.equal(helper.source(fixtures[3]),'assets/question.webp');
 assert.equal(helper.source(fixtures[5]),'assets/html.webp');
 assert.equal(helper.source({elements:[{type:'image',src:'javascript:alert(1)'}]}),'');
 assert.equal(helper.source({elements:[{type:'image',src:'data:text/html,bad'}]}),'');
+for (const [mime,bytes] of [['png','\x89PNG\r\n\x1a\n'+ 'x'.repeat(40)],['jpeg','\xff\xd8\xff'+ 'x'.repeat(40)],['gif','GIF89a'+ 'x'.repeat(40)],['webp','RIFF1234WEBP'+ 'x'.repeat(40)]]) {
+ const payload=Buffer.from(bytes,'binary').toString('base64');
+ const slide={title:'Binary '+mime,elements:[{type:'image',src:'data:application/octet-stream;base64,'+payload,width:960,height:540}]};
+ assert.equal(helper.source(slide),'data:image/'+mime+';base64,'+payload);
+ fixtures.push(slide);
+}
+for (const value of ['<svg onload="bad()"></svg>','<html>bad()</html>','RIFF1234WAVE'+ 'x'.repeat(40)]) {
+ assert.equal(helper.source({elements:[{type:'image',src:'data:application/octet-stream;base64,'+Buffer.from(value).toString('base64')}]}),'');
+}
+assert.equal(helper.source({elements:[{type:'image',src:'data:application/octet-stream;base64,!!!'}]}),'');
+// Regression against the real recovered export, when supplied by local QA.
+if (process.argv[3]) {
+ const real=fs.readFileSync(process.argv[3],'utf8');
+ const data=JSON.parse(real.split('var courseData = ')[1].split(';\n')[0]);
+ assert.equal(data.slides.length,31);
+ for (const slide of data.slides.slice(0,30)) {
+  assert.match(helper.source(slide),/^data:image\/webp;base64,/);
+  assert.ok(helper.create(slide).querySelector('img'));
+ }
+ w.productionSlides=data.slides;
+}
+const before=JSON.stringify(fixtures);
 let thumb=helper.create(fixtures[0]);
 assert.equal(thumb.querySelector('img').getAttribute('src'),'assets/gamma_refresh.webp');
 assert.equal(thumb.querySelector('img').loading,'lazy');
@@ -51,4 +72,11 @@ assert.equal(w.document.querySelectorAll('#sidebar-slides .export-slide-thumbnai
 w.document.querySelectorAll('#sidebar-slides .sidebar-slide-item')[4].click();assert.equal(w.visited,4);
 assert.ok(w.document.querySelector('#sidebar-slides .sidebar-slide-status').textContent.includes('Atual'));
 assert.equal(JSON.stringify(fixtures),before);
+if (w.productionSlides) {
+ w.course={slides:w.productionSlides};
+ vm.runInContext(htmlFn+';renderSidebar();',ctx);
+ assert.equal(w.document.querySelectorAll('#sidebar-content .export-slide-thumbnail img').length,31);
+ vm.runInContext(scormFn+';renderSidebar();',ctx);
+ assert.equal(w.document.querySelectorAll('#sidebar-slides .export-slide-thumbnail img').length,31);
+}
 console.log('HTML/SCORM thumbnail sources, offline paths, click navigation, fallback, safety and preservation passed.');

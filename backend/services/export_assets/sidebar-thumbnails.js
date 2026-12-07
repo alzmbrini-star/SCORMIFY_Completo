@@ -1,10 +1,25 @@
 (function(root) {
     'use strict';
     var cache = new WeakMap();
+    function rasterData(value) {
+        // Exports may embed an image with a generic MIME type. Validate its
+        // binary signature before correcting only the derived thumbnail URL.
+        var match = /^data:application\/octet-stream;base64,/i.exec(value);
+        if (!match) return '';
+        try {
+            var bytes = atob(value.slice(match[0].length, match[0].length + 64));
+            var mime = '';
+            if (bytes.slice(0,8) === '\x89PNG\r\n\x1a\n') mime = 'png';
+            else if (bytes.slice(0,3) === '\xff\xd8\xff') mime = 'jpeg';
+            else if (/^GIF8[79]a/.test(bytes)) mime = 'gif';
+            else if (bytes.slice(0,4) === 'RIFF' && bytes.slice(8,12) === 'WEBP') mime = 'webp';
+            return mime ? 'data:image/' + mime + ';base64,' + value.slice(match[0].length) : '';
+        } catch (_) { return ''; }
+    }
     function safe(value) {
         if (typeof value !== 'string' || !value.trim()) return '';
         value = value.trim();
-        if (/^data:/i.test(value)) return /^data:image\/(png|jpe?g|webp|gif|avif|svg\+xml)[;,]/i.test(value) ? value : '';
+        if (/^data:/i.test(value)) return /^data:image\/(png|jpe?g|webp|gif|avif|svg\+xml)[;,]/i.test(value) ? value : rasterData(value);
         try {
             var url = new URL(value, document.baseURI);
             return /^(https?:|file:|blob:)$/.test(url.protocol) ? value : '';
