@@ -765,7 +765,7 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
       {/* Approve button - direct to media config */}
       <Button
         onClick={handleApprove}
-        disabled={loading || savingConfig || (config.narrationEnabled && !config.narrationVoiceId && enabledCount > 0)}
+        disabled={loading || savingConfig || (config?.didacticHighlights===true&&(!didacticConfirmed||hasEdits)) || (config.narrationEnabled && !config.narrationVoiceId && enabledCount > 0)}
         className="w-full bg-emerald-600 hover:bg-emerald-700"
         data-testid="approve-storyboard-btn"
       >

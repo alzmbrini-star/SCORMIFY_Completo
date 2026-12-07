@@ -1010,7 +1010,7 @@ async def agent_generate_structure(session_id: str, request: Request, user: dict
 
 @router.post('/agent/sessions/{session_id}/didactic-approval')
 async def approve_didactic_highlights(session_id:str,data:dict,user:dict=Depends(require_agent_access)):
-    from services.didactic_highlights import prepare_storyboard,revision,patch_plan,candidates
+    from services.didactic_highlights import prepare_storyboard,revision,patch_plan,candidates,config_revision
     s=await _owned_diagnostic_session(session_id,user)
     if (s.get('config') or {}).get('didacticHighlights') is not True:raise HTTPException(400,'Ative Destaques didáticos com IA na configuração.')
     if not s.get('storyboard'):raise HTTPException(400,'Gere e revise o Storyboard antes de confirmar.')
@@ -1022,7 +1022,7 @@ async def approve_didactic_highlights(session_id:str,data:dict,user:dict=Depends
         return {'revision':rev,'rows':plan['rows'][:4],'count':len(items),'storyboard':prepared,'message':'Prévia atualizada sem IA adicional, mídias ou alterações em cursos. Confira todas as telas do Storyboard.'}
     if data.get('action')!='confirm' or data.get('confirm') is not True:raise HTTPException(400,'Confirme explicitamente a prévia.')
     if data.get('revision')!=rev or current!=prepared:raise HTTPException(409,'Salve suas edições e prepare novamente a prévia dos destaques.')
-    saved=await db.agent_sessions.update_one({'id':session_id,'storyboard':current,'config':s['config']},{'$set':{'didacticApproval':{'revision':rev,'configRevision':revision(s['config']),'userId':user.get('user_id') or user.get('id')}}})
+    saved=await db.agent_sessions.update_one({'id':session_id,'storyboard':current,'config':s['config']},{'$set':{'didacticApproval':{'revision':rev,'configRevision':config_revision(s['config']),'userId':user.get('user_id') or user.get('id')}}})
     if not saved.matched_count:raise HTTPException(409,'A versão mudou; atualize a prévia.')
     return {'message':'Destaques confirmados. A geração do curso continua sendo uma ação separada; nenhuma mídia foi gerada.'}
 
@@ -2258,8 +2258,8 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
     if not s.get("storyboard"):
         raise HTTPException(400, "Storyboard not generated yet")
     if (s.get('config') or {}).get('didacticHighlights') is True:
-        from services.didactic_highlights import approved,revision
-        if not approved(s['storyboard'],s.get('didacticApproval')) or (s.get('didacticApproval') or {}).get('configRevision')!=revision(s.get('config')):raise HTTPException(409,'Revise e confirme os destaques didáticos no Storyboard antes de gerar o curso.')
+        from services.didactic_highlights import approved,config_revision
+        if not approved(s['storyboard'],s.get('didacticApproval')) or (s.get('didacticApproval') or {}).get('configRevision')!=config_revision(s.get('config')):raise HTTPException(409,'Revise e confirme os destaques didáticos no Storyboard antes de gerar o curso.')
 
     # If already generating, don't start another
     if s.get("step") == "generating_course":
@@ -2311,8 +2311,8 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
             _s = loop.run_until_complete(_db.agent_sessions.find_one({"id": session_id}, {"_id": 0}))
             config = _s.get("config", {})
             if config.get('didacticHighlights') is True:
-                from services.didactic_highlights import approved,revision
-                if not approved(_s.get('storyboard') or {},_s.get('didacticApproval')) or (_s.get('didacticApproval') or {}).get('configRevision')!=revision(config):raise ValueError('A versão aprovada dos destaques mudou; revise novamente antes de gerar.')
+                from services.didactic_highlights import approved,config_revision
+                if not approved(_s.get('storyboard') or {},_s.get('didacticApproval')) or (_s.get('didacticApproval') or {}).get('configRevision')!=config_revision(config):raise ValueError('A versão aprovada dos destaques mudou; revise novamente antes de gerar.')
             media_config = _s.get("mediaConfig", {})
             bg_config = _s.get("bgConfig", {})
             global_text_color = _s.get("globalTextColor", "")

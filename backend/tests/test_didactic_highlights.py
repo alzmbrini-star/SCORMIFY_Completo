@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
 from fastapi import HTTPException
-from services.didactic_highlights import candidates,patch_plan,prepare_storyboard,approved,revision
+from services.didactic_highlights import candidates,patch_plan,prepare_storyboard,approved,revision,config_revision
 from services.editor_didactic_chat import handle,requested
 
 USER={'user_id':'u','roles':['editor']}
@@ -103,6 +103,11 @@ async def test_agent_approval_is_opt_in_owned_and_rejects_stale_before_generatio
         session.update(db.agent_sessions.update_one.call_args.args[1]['$set'])
         await route.approve_didactic_highlights('s',{'action':'confirm','confirm':True,'revision':result['revision']},USER)
         approval=db.agent_sessions.update_one.call_args.args[1]['$set']['didacticApproval']
-        assert approved(session['storyboard'],approval) and approval['configRevision']==revision(session['config'])
+        assert approved(session['storyboard'],approval) and approval['configRevision']==config_revision(session['config'])
         session['storyboard']['slides'][0]['title']='Alterado após a prévia'
         with pytest.raises(HTTPException):await route.approve_didactic_highlights('s',{'action':'confirm','confirm':True,'revision':result['revision']},USER)
+
+def test_media_and_narration_changes_do_not_invalidate_review_but_visual_changes_do():
+    config={'didacticHighlights':True,'title':'Tema'}
+    assert config_revision(config)==config_revision({**config,'narrationEnabled':True,'narrationVoiceId':'voice','astryxAppearance':{}})
+    assert config_revision(config)!=config_revision({**config,'designTemplateId':'astryx'})

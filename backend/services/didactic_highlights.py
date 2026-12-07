@@ -7,6 +7,13 @@ PROTECTED={'quiz','scenario','game','simulator','interactive_assessment','assess
 def revision(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,default=str).encode()).hexdigest()
 
+def config_revision(config):
+    # Media/narration settings have separate approvals and must not invalidate
+    # a reviewed text presentation merely when the author advances the wizard.
+    from services.astryx_appearance import Appearance
+    return revision({'enabled':config.get('didacticHighlights') is True,'title':config.get('title',''),
+        'design':config.get('designTemplateId',''),'appearance':Appearance.model_validate(config.get('astryxAppearance') or {}).model_dump()})
+
 def eligible(slide,element):
     if element.get('visible') is False or slide.get('quizQuestions') or slide.get('quizQuestionIds'):return False
     if slide.get('type') in PROTECTED or slide.get('contentType') in PROTECTED or slide.get('guidedActivity') or slide.get('assessmentActivity'):return False
