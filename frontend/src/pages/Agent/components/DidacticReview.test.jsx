@@ -1,0 +1,22 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import DidacticReview from './DidacticReview';
+jest.mock('../../../contexts/AuthContext',()=>({authHeaders:()=>({})}));
+jest.mock('../../../utils/apiUrl',()=>({getApiUrl:()=>''}));
+let host,root;
+const button=t=>[...host.querySelectorAll('button')].find(b=>b.textContent===t);
+beforeEach(()=>{globalThis.IS_REACT_ACT_ENVIRONMENT=true;host=document.createElement('div');document.body.append(host);root=createRoot(host);global.fetch=jest.fn();});
+afterEach(async()=>{await act(async()=>root.unmount());host.remove();});
+test('new-course preparation does not approve; separate consent confirms exact revision',async()=>{
+ fetch.mockResolvedValue({ok:true,json:async()=>({revision:'r1',count:2,rows:[],message:'Prévia'})});
+ const confirmed=jest.fn();
+ await act(async()=>root.render(<DidacticReview enabled sessionId="s" onConfirmed={confirmed}/>));
+ await act(async()=>button('Preparar / atualizar prévia dos destaques').click());
+ expect(JSON.parse(fetch.mock.calls[0][1].body).action).toBe('prepare');
+ expect(confirmed).not.toHaveBeenCalled();
+ expect(button('Confirmar destaques do Storyboard').disabled).toBe(true);
+ await act(async()=>host.querySelector('input').click());
+ await act(async()=>button('Confirmar destaques do Storyboard').click());
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({action:'confirm',confirm:true,revision:'r1'});
+ expect(confirmed).toHaveBeenCalledTimes(1);
+});

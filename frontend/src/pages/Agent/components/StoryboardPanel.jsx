@@ -30,11 +30,14 @@ import DensityBadge from '../../../components/DensityBadge';
 import DensitySuggestionsDialog from '../../../components/DensitySuggestionsDialog';
 import ComponentSceneReview from '../../../components/ComponentSceneReview';
 import StoryboardLearningContext from './StoryboardLearningContext';
+import DidacticReview from './DidacticReview';
 
 const API = getApiUrl();
 
-export default function StoryboardPanel({ storyboard, loading, onApprove, onSubmitForApproval, config, setConfig, sessionId, companies }) {
+export default function StoryboardPanel({ storyboard, loading, onApprove, onSubmitForApproval, config, setConfig, sessionId, companies,onDidacticPrepared }) {
   const [activeSlide, setActiveSlide] = useState(0);
+  const [didacticConfirmed,setDidacticConfirmed]=useState(false);
+  useEffect(()=>setDidacticConfirmed(false),[storyboard,config]);
   const [narrationSlides, setNarrationSlides] = useState({});
   const [elVoices, setElVoices] = useState([]);
   const [loadingVoices, setLoadingVoices] = useState(false);
@@ -274,6 +277,7 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
       <h2 className="text-lg font-semibold flex items-center gap-2">
         <BookOpen className="w-5 h-5 text-emerald-400" /> Storyboard
       </h2>
+      <DidacticReview sessionId={sessionId} enabled={config?.didacticHighlights===true} disabled={loading||savingEdits||hasEdits} onPrepared={value=>{setDidacticConfirmed(false);onDidacticPrepared?.(value);}} onConfirmed={()=>setDidacticConfirmed(true)}/>
 
       {storyboard?.storytellingPlan&&<div className="rounded-lg border border-emerald-700 bg-emerald-950/30 p-3 text-sm" data-testid="storytelling-review">
         <p className="font-medium">Storyboard com Storytelling — situações ilustrativas</p>
@@ -773,7 +777,7 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
       {onSubmitForApproval && (
         <Button
           onClick={() => setShowApprovalDialog(true)}
-          disabled={loading || savingConfig || savingEdits}
+          disabled={loading || savingConfig || savingEdits || (config?.didacticHighlights===true&&!didacticConfirmed)}
           variant="outline"
           className="w-full border-amber-700 text-amber-300 hover:bg-amber-900/20"
           data-testid="submit-for-approval-btn"

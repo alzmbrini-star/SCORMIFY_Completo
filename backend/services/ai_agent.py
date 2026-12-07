@@ -1462,6 +1462,8 @@ PARA TODOS OS SLIDES:
 
         from services.storyboard_batches import teaching_prompt, decode_batch
         prompt = teaching_prompt(batch, config, batch_source(content_text, batch), story_bible) or prompt
+        if config.get('didacticHighlights') is True:
+            prompt += '\nDIREÇÃO DIDÁTICA: preserve todo o conteúdo e os desafios. Use títulos claros, parágrafos curtos e listas quando fizer sentido; marque somente termos realmente importantes com strong (no máximo três destaques por bloco). Não reescreva fatos para caber. Não use excesso de cores, letras gigantes, animações em loop ou texto piscando. A apresentação será validada e revisada antes de gerar o curso.'
         prompt += storytelling_instructions(config, structure.get('storytellingPlan'), batch)
         retries = 0
         max_retries = 2
@@ -1739,7 +1741,7 @@ licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas exte
         _normalize_visual_content_slide(slide)
         if slide.get('type')=='quiz':
             validate_generated_levels(slide.get('quizQuestions',[]),config.get('adaptiveAssessments') is True)
-    return {
+    result = {
         "slides": all_slides,
         **({'storytellingPlan': structure['storytellingPlan']} if structure.get('storytellingPlan') else {}),
         **({'sourceCoverage': dict(structure['sourceCoverage'], status='generated')} if structure.get('sourceCoverage') else {}),
@@ -1748,6 +1750,8 @@ licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas exte
         "qualityProfile": "illustrated_journey" if illustrated_journey else "premium",
         **({"visualStoryBible": story_bible} if illustrated_journey else {}),
     }
+    from services.didactic_highlights import prepare_storyboard
+    return prepare_storyboard(result,config)
 
 
 # ========== VISUAL COURSE GENERATION ==========
@@ -4453,6 +4457,11 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
 
     from services.agent_quality import prepare_new_course
     project_slides, quiz_questions = prepare_new_course(project_slides, quiz_questions)
+    if config.get('didacticHighlights') is True:
+        from services.didactic_highlights import eligible,changed_element,default_role
+        for slide in project_slides:
+            for index,element in enumerate(slide.get('elements',[])):
+                if eligible(slide,element):slide['elements'][index]=changed_element(element,default_role(element))
     return {
         "slides": project_slides,
         "quizQuestions": quiz_questions,

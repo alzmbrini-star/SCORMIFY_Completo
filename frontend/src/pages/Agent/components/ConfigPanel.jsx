@@ -244,6 +244,9 @@ export default function ConfigPanel({ config, setConfig, analysis, loading, onGe
             </div>
             <div>
               <StorytellingOptions config={config} setConfig={setConfig} sessionId={sessionId} onReuseInFilm={onReuseInFilm}/>
+              <label className="block rounded border border-slate-700 p-3 text-sm"><input type="checkbox" aria-label="Destaques didáticos com IA" checked={config.didacticHighlights===true} onChange={e=>update('didacticHighlights',e.target.checked)}/> Destaques didáticos com IA
+                <span className="block text-xs text-slate-400 mt-1">Propõe hierarquia de fontes, marcações discretas e entradas suaves. Revise a prévia no Storyboard e confirme antes de gerar o curso. Não gera mídias extras nem substitui avaliações. Texto dentro de imagens não é separado.</span>
+              </label>
               <label className="text-xs text-slate-400 mb-1 block mt-4" htmlFor="agent-duration">Duração alvo em minutos</label>
               <Input id="agent-duration" type="number" min={5} max={10080} step={5} value={config.duration} onChange={e=>update('duration',Number(e.target.value))} />
               <p className="text-xs text-slate-400 mt-1">Inclua oficinas e atividades práticas na estimativa. A duração não autoriza omitir assuntos nem corresponde ao tempo automático do player.</p>

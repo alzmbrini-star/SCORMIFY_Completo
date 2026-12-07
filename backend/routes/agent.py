@@ -111,6 +111,7 @@ class AgentConfigUpdate(BaseModel):
     visualStyle: Optional[str] = "moderno e profissional"
     visualCourseMode: Optional[str] = "standard"
     narrativeMode: Literal['standard','storytelling'] = 'standard'
+    didacticHighlights: bool = Field(default=False,strict=True)
     storytellingContext: str = Field(default='', max_length=1500)
     guidedUnitPassingScore: int = Field(default=100, ge=0, le=100)
     guidedPassingScore: int = Field(default=80, ge=0, le=100)
@@ -1006,6 +1007,24 @@ async def agent_generate_structure(session_id: str, request: Request, user: dict
     threading.Thread(target=_sync_generate_structure, daemon=True).start()
 
     return {"status": "processing", "message": "Gerando estrutura em segundo plano..."}
+
+@router.post('/agent/sessions/{session_id}/didactic-approval')
+async def approve_didactic_highlights(session_id:str,data:dict,user:dict=Depends(require_agent_access)):
+    from services.didactic_highlights import prepare_storyboard,revision,patch_plan,candidates
+    s=await _owned_diagnostic_session(session_id,user)
+    if (s.get('config') or {}).get('didacticHighlights') is not True:raise HTTPException(400,'Ative Destaques didáticos com IA na configuração.')
+    if not s.get('storyboard'):raise HTTPException(400,'Gere e revise o Storyboard antes de confirmar.')
+    current=s['storyboard'];prepared=prepare_storyboard(current,s['config']);rev=prepared['didacticPlan']['revision']
+    if data.get('action')=='prepare':
+        saved=await db.agent_sessions.update_one({'id':session_id,'storyboard':current,'config':s['config']},{'$set':{'storyboard':prepared,'didacticApproval':None}})
+        if not saved.matched_count:raise HTTPException(409,'O Storyboard mudou. Atualize a prévia.')
+        items=candidates(prepared['slides']);plan=patch_plan(prepared['slides'],items,[])
+        return {'revision':rev,'rows':plan['rows'][:4],'count':len(items),'storyboard':prepared,'message':'Prévia atualizada sem IA adicional, mídias ou alterações em cursos. Confira todas as telas do Storyboard.'}
+    if data.get('action')!='confirm' or data.get('confirm') is not True:raise HTTPException(400,'Confirme explicitamente a prévia.')
+    if data.get('revision')!=rev or current!=prepared:raise HTTPException(409,'Salve suas edições e prepare novamente a prévia dos destaques.')
+    saved=await db.agent_sessions.update_one({'id':session_id,'storyboard':current,'config':s['config']},{'$set':{'didacticApproval':{'revision':rev,'configRevision':revision(s['config']),'userId':user.get('user_id') or user.get('id')}}})
+    if not saved.matched_count:raise HTTPException(409,'A versão mudou; atualize a prévia.')
+    return {'message':'Destaques confirmados. A geração do curso continua sendo uma ação separada; nenhuma mídia foi gerada.'}
 
 @router.post("/agent/sessions/{session_id}/generate-storyboard")
 async def agent_generate_storyboard(session_id: str, background_tasks: BackgroundTasks, force: bool = False, user: dict = Depends(require_agent_access)):
@@ -2231,13 +2250,16 @@ async def agent_cost_estimate(session_id: str):
 
 
 @router.post("/agent/sessions/{session_id}/generate-course")
-async def agent_generate_course(session_id: str, request: Request):
+async def agent_generate_course(session_id: str, request: Request, user:dict=Depends(require_agent_access)):
     """Step 5: Generate actual Scormfy project from storyboard with media (background thread)."""
-    s = await db.agent_sessions.find_one({"id": session_id}, {"_id": 0})
+    s = await _owned_diagnostic_session(session_id,user)
     if not s:
         raise HTTPException(404, "Session not found")
     if not s.get("storyboard"):
         raise HTTPException(400, "Storyboard not generated yet")
+    if (s.get('config') or {}).get('didacticHighlights') is True:
+        from services.didactic_highlights import approved,revision
+        if not approved(s['storyboard'],s.get('didacticApproval')) or (s.get('didacticApproval') or {}).get('configRevision')!=revision(s.get('config')):raise HTTPException(409,'Revise e confirme os destaques didáticos no Storyboard antes de gerar o curso.')
 
     # If already generating, don't start another
     if s.get("step") == "generating_course":
@@ -2288,6 +2310,9 @@ async def agent_generate_course(session_id: str, request: Request):
 
             _s = loop.run_until_complete(_db.agent_sessions.find_one({"id": session_id}, {"_id": 0}))
             config = _s.get("config", {})
+            if config.get('didacticHighlights') is True:
+                from services.didactic_highlights import approved,revision
+                if not approved(_s.get('storyboard') or {},_s.get('didacticApproval')) or (_s.get('didacticApproval') or {}).get('configRevision')!=revision(config):raise ValueError('A versão aprovada dos destaques mudou; revise novamente antes de gerar.')
             media_config = _s.get("mediaConfig", {})
             bg_config = _s.get("bgConfig", {})
             global_text_color = _s.get("globalTextColor", "")

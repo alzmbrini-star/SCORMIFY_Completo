@@ -7,7 +7,7 @@
     var entrances = [['fade','Aparecer'],['left','Deslizar da esquerda'],['right','Deslizar da direita'],['up','Subir'],['down','Descer'],['zoom','Zoom suave'],['rotate','Girar suavemente']];
     var exits = [['fade','Desaparecer'],['left','Sair pela esquerda'],['right','Sair pela direita'],['zoom','Diminuir']];
     function number(value, fallback) { var n=Number(value);return value != null && Number.isFinite(n) ? n : fallback; }
-    function supports(element) { return ['text','image','shape'].indexOf(element.type) >= 0; }
+    function supports(element) { return ['text','image','shape'].indexOf(element.type) >= 0 || (element.type==='html' && element.didacticRichText===true); }
     function enabled(element) { return supports(element) && element.timelineMotion && element.timelineMotion.version === 1; }
     function frame(element, time, slideDuration, reduced) {
         var start=Math.max(0,number(element.startTime,0));

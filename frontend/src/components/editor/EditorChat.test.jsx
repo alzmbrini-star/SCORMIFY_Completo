@@ -12,6 +12,17 @@ jest.mock('../ui/scroll-area',()=>{const React=require('react');return {ScrollAr
 let container,root;
 beforeEach(()=>{container=document.createElement('div');document.body.append(container);root=createRoot(container);HTMLElement.prototype.scrollTo=jest.fn();global.fetch=jest.fn();});
 afterEach(async()=>{await act(async()=>root.unmount());container.remove();jest.restoreAllMocks();});
+test('didactic proposal is visual and sends a distinct explicit confirmation only once',async()=>{
+ const updated=jest.fn();fetch.mockResolvedValue({ok:true,json:async()=>({reply:'Revise',ops:[],textPreview:{id:'didactic-one',kind:'didactic',rows:[{field:'Slide 1',count:1,before:'Texto',after:'Fonte 24px',sampleText:'Texto',sampleStyle:{fontSize:24,fontColor:'#172554'}}],warnings:['Não altera questões']}})});
+ await act(async()=>root.render(<EditorChat projectId="p" currentSlideId="s" onCourseUpdate={updated}/>));
+ await act(async()=>[...container.querySelectorAll('button')].find(b=>b.textContent.startsWith('Sugira destaques')).click());
+ expect(updated).not.toHaveBeenCalled();expect(container.textContent).toContain('Fonte 24px');
+ fetch.mockResolvedValue({ok:true,json:async()=>({reply:'Salvo',ops:[{type:'didactic_highlights'}],refreshRequired:true})});
+ const confirm=[...container.querySelectorAll('button')].find(b=>b.textContent==='Confirmar destaques');
+ await act(async()=>{confirm.click();confirm.click();});
+ expect(fetch).toHaveBeenCalledTimes(2);expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({didacticAction:'confirm',previewId:'didactic-one',confirm:true});
+ expect(updated).toHaveBeenCalledTimes(1);
+});
 test('sends actual current slide and selection for the image-shadow command and refreshes only on applied ops',async()=>{
   const updated=jest.fn(),slides=[{id:'slide-2',elements:[]}];
   fetch.mockResolvedValue({ok:true,json:async()=>({reply:'Atualizei a sombra de 1 imagem.',ops:[{type:'set_image_shadow'}],slides})});

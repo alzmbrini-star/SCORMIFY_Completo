@@ -246,6 +246,10 @@ async function renderSlideToImage(slide, apiUrl, canvasW, canvasH, transparent =
       htmlDiv.style.cssText = `width:100%;height:100%;overflow:hidden;color:#f1f5f9;font-size:14px;padding:12px;`;
       // Resolve URLs in HTML content
       let content = el.htmlContent || '<p>HTML</p>';
+      if (el.didacticRichText) {
+        htmlDiv.setAttribute('data-didactic-video','1');
+        content=content.replace(/(<style id="scormify-didactic-highlights">)([\s\S]*?)(<\/style>)/gi,(_,open,css,close)=>open+css.replace(/\bbody\s+/g,'[data-didactic-video] ')+close);
+      }
       content = content.replace(/(src=["'])\/api\//g, `$1${apiUrl}/api/`);
       // Sanitize before injecting into the DOM — content originates from
       // user-editable slides and LLM output that could contain
