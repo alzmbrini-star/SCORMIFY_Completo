@@ -11,6 +11,7 @@ export function ExportDialog({
   downloadUrl, downloadFilename, exportLoading,
   videoExportJobId, videoExportProgress, videoExportMessage,
   handleExport, handleExportHTML, handleExportVideo,
+  htmlRecovery,recoverHtmlExport,
   currentProject,
 }) {
   const [singlePage,setSinglePage]=useState(!!currentProject?.singlePageMode);
@@ -26,7 +27,7 @@ export function ExportDialog({
       onOpenChange(o);
       if (!o) resetExportDialog();
     }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Exportar Curso</DialogTitle>
           <DialogDescription>Escolha o formato de exportação do seu curso.</DialogDescription>
@@ -109,6 +110,14 @@ export function ExportDialog({
               </div>
 
               <p className="text-xs text-muted-foreground">Estas opções valem apenas para este arquivo; não alteram o curso salvo. Formato: <strong>{options.singlePage?'Página Única':'Slides'}</strong>.</p>
+              {htmlRecovery&&!exportLoading&&<section className="rounded border p-3 space-y-2" aria-label="Recuperação da exportação HTML">
+                <p className="text-sm break-words">Última tarefa HTML: {htmlRecovery.id}</p>
+                <p className="text-xs">{htmlRecovery.message}</p>
+                <p className="text-xs">Reutiliza as mídias salvas, sem gerar imagens, perguntas ou alterar o curso. Tarefas antigas usam a versão salva atual em Slides, sem VLibras; tarefas novas mantêm as opções originais. Se o curso foi editado, uma nova exportação será necessária.</p>
+                <Button variant="outline" size="sm" onClick={recoverHtmlExport}>
+                  {htmlRecovery.status==='completed'?'Abrir HTML já pronto':htmlRecovery.recoverable?'Recuperar HTML — sem gerar mídias':'Acompanhar tarefa HTML existente'}
+                </Button>
+              </section>}
               {exportLoading&&!videoExportJobId&&<div role="status" className="rounded border p-3 space-y-2" data-testid="document-export-progress">
                 <p className="text-sm break-words">{videoExportMessage||'Preparando exportação…'}</p>
                 <progress className="w-full" max="100" value={Math.max(0,Math.min(100,videoExportProgress||0))} aria-label="Progresso da exportação"/>

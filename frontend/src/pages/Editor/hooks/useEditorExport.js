@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { getApiUrl } from '../../../utils/apiUrl';
@@ -13,6 +13,8 @@ export function useEditorExport({ currentProject, exportScorm, fetchProject }) {
   const [videoExportProgress, setVideoExportProgress] = useState(0);
   const [videoExportMessage, setVideoExportMessage] = useState('');
   const pollTimerRef = useRef(null);
+  const htmlFlight = useRef(false);
+  const [htmlRecovery,setHtmlRecovery]=useState(null);
 
   const API_URL = getApiUrl();
 
@@ -44,7 +46,7 @@ export function useEditorExport({ currentProject, exportScorm, fetchProject }) {
    * immediately and do the heavy work in the background. Polling keeps the
    * gateway/proxy timeout (~100s) from killing the user's request.
    */
-  const pollJobUntilDone = useCallback(async (jobId, { intervalMs = 2000, timeoutMs = 600000, onProgress } = {}) => {
+  const pollJobUntilDone = useCallback(async (jobId, { intervalMs = 2000, timeoutMs = 1200000, onProgress, statusPath } = {}) => {
     const start = Date.now();
     return new Promise((resolve, reject) => {
       const tick = async () => {
@@ -53,14 +55,14 @@ export function useEditorExport({ currentProject, exportScorm, fetchProject }) {
           return;
         }
         try {
-          const r = await axios.get(`${API_URL}/api/job/${jobId}`);
+          const r = await axios.get(`${API_URL}${statusPath||'/api/job/'+jobId}`);
           const data = r.data || {};
           if (typeof onProgress === 'function') onProgress(data);
           if (data.status === 'completed' || data.status === 'done') {
             resolve(data);
             return;
           }
-          if (data.status === 'failed' || data.status === 'error') {
+          if (['failed','error','interrupted'].includes(data.status)) {
             reject(new Error(data.message || 'Falha na exportacao'));
             return;
           }
@@ -74,6 +76,16 @@ export function useEditorExport({ currentProject, exportScorm, fetchProject }) {
       tick();
     });
   }, [API_URL]);
+
+  const loadHtmlRecovery = useCallback(async () => {
+    if(!currentProject?.id)return;
+    try {
+      const r=await axios.get(`${API_URL}/api/course/${currentProject.id}/export-html/jobs/latest`);
+      setHtmlRecovery(r.data||null);
+    } catch (_) { /* Existing export controls remain usable if history is unavailable. */ }
+  },[API_URL,currentProject?.id]);
+  useEffect(()=>{setHtmlRecovery(null);},[currentProject?.id]);
+  useEffect(()=>{if(showExportDialog)loadHtmlRecovery();},[showExportDialog,loadHtmlRecovery]);
 
   const handleExport = async (options = {}) => {
     let jobId='';
@@ -114,6 +126,8 @@ export function useEditorExport({ currentProject, exportScorm, fetchProject }) {
   };
 
   const handleExportHTML = async (options = {}) => {
+    if(htmlFlight.current)return;
+    htmlFlight.current=true;
     let jobId='';
     try {
       setExportLoading(true);
@@ -135,6 +149,7 @@ export function useEditorExport({ currentProject, exportScorm, fetchProject }) {
       if (!startResp.jobId) throw new Error('Resposta inesperada do servidor');
       jobId=startResp.jobId;
       const finalJob = await pollJobUntilDone(startResp.jobId, {
+        statusPath:`/api/course/${currentProject.id}/export-html/jobs/${jobId}`,
         onProgress: (j) => {
           if (j.progress != null) setVideoExportProgress(j.progress);
           if (j.message) setVideoExportMessage(`${j.message} · Tarefa ${jobId}`);
@@ -150,8 +165,34 @@ export function useEditorExport({ currentProject, exportScorm, fetchProject }) {
       setVideoExportMessage(`Falha na exportação: ${err.response?.data?.detail||err.message||'Erro desconhecido'}${jobId?' · Tarefa '+jobId:''}. O curso não foi alterado.`);
       toast.error('Falha na exportacao: ' + (err.response?.data?.detail || err.message));
     } finally {
+      htmlFlight.current=false;
       setExportLoading(false);
+      loadHtmlRecovery();
     }
+  };
+
+  const recoverHtmlExport = async () => {
+    if(htmlFlight.current||!htmlRecovery?.id)return;
+    htmlFlight.current=true;
+    const jobId=htmlRecovery.id;
+    setExportLoading(true);setDownloadUrl(null);setVideoExportJobId(null);
+    setVideoExportMessage(`Consultando HTML · Tarefa ${jobId}`);
+    try {
+      const path=`/api/course/${currentProject.id}/export-html/jobs/${jobId}`;
+      const r=htmlRecovery.recoverable
+        ? await axios.post(`${API_URL}${path}/recover`,{confirm:true,useCurrentSavedVersion:true})
+        : await axios.get(`${API_URL}${path}`);
+      let job=r.data;
+      if(job.status!=='completed') job=await pollJobUntilDone(jobId,{
+        statusPath:path,onProgress:j=>{setVideoExportProgress(j.progress||0);setVideoExportMessage(`${j.message||'Preparando HTML'} · Tarefa ${jobId}`);}
+      });
+      if(!job.result?.downloadUrl)throw new Error('Arquivo HTML ainda indisponível.');
+      setDownloadUrl(`${API_URL}${job.result.downloadUrl}`);
+      notifyExportReady('HTML',job.result.mode==='single_page'?'Página Única':'Slides',job.result);
+    } catch(err) {
+      setVideoExportMessage(`Falha na recuperação: ${err.response?.data?.detail||err.message} · Tarefa ${jobId}. O curso não foi alterado.`);
+      toast.error('Não foi possível recuperar o HTML. Confira a mensagem da tarefa.');
+    } finally {htmlFlight.current=false;setExportLoading(false);loadHtmlRecovery();}
   };
 
   const handleExportVideo = async () => {
@@ -212,6 +253,7 @@ export function useEditorExport({ currentProject, exportScorm, fetchProject }) {
     exportLoading, downloadUrl, downloadFilename,
     videoExportJobId, videoExportProgress, videoExportMessage,
     handleExport, handleExportHTML, handleExportVideo,
+    htmlRecovery,recoverHtmlExport,
     resetExportDialog,
   };
 }

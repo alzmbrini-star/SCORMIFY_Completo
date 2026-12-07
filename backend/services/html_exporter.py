@@ -121,7 +121,7 @@ async def process_html_content_images(
     from asyncio import to_thread
     html_content = await to_thread(prepare_astryx_images, html_content, assets_dir)
     from services.assessment_assets import inline_assessment_assets
-    html_content = inline_assessment_assets(html_content, assets_dir)
+    html_content = await to_thread(inline_assessment_assets, html_content, assets_dir)
     
     # Sanitize: remove Tailwind CSS variables and editor artifacts
     # Astryx ships a complete stylesheet. These legacy whole-document regexes
@@ -436,7 +436,10 @@ async def _generate_standalone_html(
     
     # Process all assets and convert to base64
     processed_slides = slide_spool if slide_spool is not None else []
-    for slide in slides:
+    for slide_index, slide in enumerate(slides):
+        from services.html_export_recovery import report
+        await report(35+int(40*slide_index/max(1,len(slides))),
+                     f'Preparando slide {slide_index+1} de {len(slides)}')
         processed_slide = slide.copy()
 
         # Embed whiteboard slide-level videoUrl (legacy/leftover from
@@ -561,6 +564,8 @@ async def _generate_standalone_html(
             
             # Process HTML elements (Rich Text Editor content with embedded images)
             if element.get('type') == 'html' and element.get('htmlContent'):
+                await report(35+int(40*slide_index/max(1,len(slides))),
+                             f'Incorporando imagens e interações do slide {slide_index+1} de {len(slides)}')
                 from services.simulator_slide import upgrade_simulator_slide
                 # Process any images inside the HTML content (including AI-generated images)
                 processed_html = await process_html_content_images(
@@ -711,7 +716,9 @@ async def _generate_standalone_html(
         course_data['_astryxResponsive'] = True
     if is_astryx_agent_course({'slides': slides}):
         course_data['_astryxAgent'] = True
-    html = generate_html_template(
+    from asyncio import to_thread
+    await report(78, 'Gravando HTML autocontido com as mídias existentes...')
+    html = await to_thread(generate_html_template,
         title,
         course_data,
         default_width,

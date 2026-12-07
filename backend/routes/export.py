@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException, Request, BackgroundTasks, Depends
 from fastapi.responses import FileResponse, Response
 from typing import Optional
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import uuid
 import os
 import re
@@ -16,7 +16,7 @@ from routes.deps import (
     PROJECTS_DIR, STORAGE_DIR, EXPORTS_DIR, exports_bucket, jobs,
     create_job, update_job, get_job
 )
-from routes.auth import require_auth
+from routes.auth import require_auth, has_any_role
 from routes.projects_common import load_authorized_project
 from models import Project
 
@@ -749,6 +749,10 @@ async def export_html(
     project_doc, use_single_page = await _export_snapshot(request, project_doc)
 
     external_url = _get_external_url(request)
+    from services.html_export_recovery import source_revision, attempt_fields
+    raw = await db.projects.find_one({'id':project_id},{'_id':0,'course':1,'updatedAt':1})
+    if not raw or raw.get('updatedAt') != project_doc.get('updatedAt'):
+        raise HTTPException(409, 'O curso mudou ao iniciar a exportação. Abra novamente para exportar a versão salva.')
 
     job_id = str(uuid.uuid4())
     job_data = {
@@ -761,25 +765,116 @@ async def export_html(
         'projectId': project_id,
         'companyId': project_doc.get('companyId'),
         'userId': user.get('user_id'),
+        'createdAt': now_utc().isoformat(),
+        'sourceRevision': source_revision(raw),
+        'exportOptions': {'singlePage':use_single_page,'enableVlibras':project_doc.get('enableVlibras',True)},
+        **attempt_fields(),
     }
     jobs[job_id] = job_data
     await create_job(job_id, job_data)
 
-    _start_export_task(
-        _run_html_export_job(
-            job_id=job_id,
-            project_id=project_id,
-            project_doc=project_doc,
-            use_single_page=use_single_page,
-            external_url=external_url,
-        )
-    )
+    _launch_html_export(job_id, project_id, project_doc, use_single_page, external_url, job_data['htmlAttempt'])
 
     return {
         "jobId": job_id,
         "statusUrl": f"/api/job/{job_id}",
         "mode": "single_page" if use_single_page else "traditional",
     }
+
+
+async def _html_notify(job_id, attempt, updates):
+    from services.html_export_recovery import now, LEASE_SECONDS
+    updates={**updates,'heartbeatAt':now(),
+             'leaseUntil':(datetime.now(timezone.utc)+timedelta(seconds=LEASE_SECONDS)).isoformat()}
+    result=await db.jobs.update_one({'id':job_id,'htmlAttempt':attempt},{'$set':updates})
+    if not result.matched_count: raise RuntimeError('A tarefa HTML foi substituída por uma recuperação mais recente.')
+    if job_id in jobs:jobs[job_id].update(updates)
+
+
+def _launch_html_export(job_id, project_id, project_doc, single_page, external_url, attempt):
+    from services.html_export_recovery import ACTIVE
+    async def runner():
+        async def heartbeat():
+            while True:
+                await asyncio.sleep(10)
+                await _html_notify(job_id,attempt,{})
+        pulse=asyncio.create_task(heartbeat())
+        try:
+            await asyncio.wait_for(_run_html_export_job(job_id,project_id,project_doc,single_page,external_url,attempt=attempt),timeout=900)
+        except asyncio.TimeoutError:
+            await _html_notify(job_id,attempt,{'status':'failed','message':'A exportação excedeu 15 minutos. As mídias e o curso estão preservados; use Recuperar HTML.'})
+        except asyncio.CancelledError:
+            await _html_notify(job_id,attempt,{'status':'interrupted','message':'O servidor interrompeu a exportação. Use Recuperar HTML para reutilizar as mídias salvas.'})
+            raise
+        finally:
+            pulse.cancel()
+            try: await pulse
+            except (asyncio.CancelledError,RuntimeError):pass
+            ACTIVE.pop(job_id,None)
+    task=_start_export_task(runner());ACTIVE[job_id]=task
+
+
+async def _html_project_access(project_id,user):
+    from routes.projects_common import can_access_project
+    project=await db.projects.find_one({'id':project_id},{'_id':0,'id':1,'companyId':1})
+    if not project or not can_access_project(user,project):raise HTTPException(404,'Projeto não encontrado.')
+    return project
+
+
+async def _owned_html_job(project_id, job_id, user, full=True):
+    project=await load_authorized_project(project_id,user) if full else await _html_project_access(project_id,user)
+    job=await db.jobs.find_one({'id':job_id,'projectId':project_id,'type':'html_export'},{'_id':0})
+    if not job or (job.get('userId') != (user.get('user_id') or user.get('id')) and not has_any_role(user,'super_admin','company_admin')):
+        raise HTTPException(404,'Exportação HTML não encontrada.')
+    return project,job
+
+
+@router.get('/course/{project_id}/export-html/jobs/latest')
+async def latest_html_export(project_id: str, user=Depends(require_auth)):
+    await _html_project_access(project_id,user)
+    query={'projectId':project_id,'type':'html_export'}
+    if not has_any_role(user,'super_admin','company_admin'):query['userId']=user.get('user_id') or user.get('id')
+    job=await db.jobs.find_one(query,{'_id':0},sort=[('_id',-1)])
+    from services.html_export_recovery import public_status
+    return public_status(job) if job else None
+
+
+@router.get('/course/{project_id}/export-html/jobs/{job_id}')
+async def html_export_status(project_id: str, job_id: str, user=Depends(require_auth)):
+    _,job=await _owned_html_job(project_id,job_id,user,full=False)
+    from services.html_export_recovery import public_status
+    return public_status(job)
+
+
+@router.post('/course/{project_id}/export-html/jobs/{job_id}/recover')
+async def recover_html_export(project_id: str, job_id: str, request: Request, user=Depends(require_auth)):
+    project,job=await _owned_html_job(project_id,job_id,user)
+    body=await request.json()
+    if not isinstance(body,dict) or body.get('confirm') is not True:
+        raise HTTPException(422,'Confirme a recuperação do HTML; nenhuma mídia será gerada.')
+    from services.html_export_recovery import public_status, source_revision, attempt_fields
+    state=public_status(job)
+    if job.get('status')=='completed':return state
+    if not state['recoverable']:return state
+    raw=await db.projects.find_one({'id':project_id},{'_id':0,'course':1,'updatedAt':1})
+    if not raw or raw.get('updatedAt') != project.get('updatedAt'):
+        raise HTTPException(409,'O curso mudou durante a recuperação. Consulte novamente; nada foi alterado.')
+    if job.get('sourceRevision') and source_revision(raw)!=job['sourceRevision']:
+        raise HTTPException(409,'O curso foi editado após esta tarefa. Inicie uma nova exportação da versão salva; nada foi alterado.')
+    if not job.get('sourceRevision') and body.get('useCurrentSavedVersion') is not True:
+        raise HTTPException(422,'Esta tarefa antiga exige confirmar o uso da versão salva atual.')
+    options=job.get('exportOptions') or {'singlePage':False,'enableVlibras':False}
+    project={**project,'enableVlibras':options['enableVlibras'],'singlePageMode':options['singlePage']}
+    fields={**attempt_fields(),'status':'processing','progress':0,'message':'Recuperando HTML com as mídias salvas...',
+            'sourceRevision':source_revision(raw),'exportOptions':options,'result':None}
+    guard={'id':job_id,'status':job['status'],'htmlAttempt':job.get('htmlAttempt',{'$exists':False}),
+           'leaseUntil':job.get('leaseUntil',{'$exists':False})}
+    result=await db.jobs.update_one(guard,{'$set':fields})
+    if not result.matched_count:
+        return public_status(await db.jobs.find_one({'id':job_id},{'_id':0}))
+    jobs[job_id]={**job,**fields}
+    _launch_html_export(job_id,project_id,project,options['singlePage'],_get_external_url(request),fields['htmlAttempt'])
+    return public_status(jobs[job_id])
 
 
 async def _run_html_export_job(
@@ -789,8 +884,14 @@ async def _run_html_export_job(
     use_single_page: bool,
     external_url: str,
     preview_mode: bool = False,
+    attempt: str = None,
 ):
     """Heavy HTML standalone export work — runs as an asyncio task."""
+    from services.html_export_recovery import REPORT
+    async def notify(updates):
+        if attempt:await _html_notify(job_id,attempt,updates)
+        else:await update_job(job_id,updates)
+    report_token=REPORT.set(notify)
     try:
         logger.info('HTML export job %s started: single_page=%s, vlibras=%s',job_id,use_single_page,project_doc.get('enableVlibras',True))
         if preview_mode:
@@ -824,7 +925,7 @@ async def _run_html_export_job(
             questions = question_docs
             logger.info(f"Loaded {len(questions)} questions for HTML export")
 
-        await update_job(job_id, {"progress": 15, "message": "Carregando configuracoes..."})
+        await notify({"progress": 15, "message": "Carregando configuracoes..."})
 
         # Load tutor settings (same logic as before, but extracted)
         tutor_settings = None
@@ -899,13 +1000,16 @@ async def _run_html_export_job(
         except Exception as e:
             logger.warning(f"Tutor settings load for HTML export failed (non-fatal): {e}")
 
-        await update_job(job_id, {"progress": 35, "message": "Gerando HTML..."})
+        if not use_single_page:
+            from services.html_export_recovery import hydrate_assets
+            project_doc=await hydrate_assets(project_doc,db,assets_dir)
+        await notify({"progress": 35, "message": "Preparando slides e mídias..."})
 
         project_name = project_doc.get('name', 'course')
         safe_name = re.sub(r'[^\w\s-]', '', project_name).replace(' ', '_')
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         suffix = "_singlepage" if use_single_page else ""
-        filename = f"{safe_name}{suffix}_{timestamp}_{job_id[:8]}.html"
+        filename = f"{safe_name}{suffix}_{timestamp}_{job_id[:8]}{('_'+attempt[:8]) if attempt else ''}.html"
         html_path = EXPORTS_DIR / filename
 
         # Standalone HTML must also remain self-contained after a Render
@@ -996,9 +1100,9 @@ async def _run_html_export_job(
                 output_path=str(html_path),
             )
 
-        await update_job(job_id, {"progress": 80, "message": "Salvando arquivo..."})
+        await notify({"progress": 80, "message": "Salvando arquivo..."})
 
-        await update_job(job_id, {"progress": 90, "message": "Persistindo..."})
+        await notify({"progress": 90, "message": "Persistindo..."})
 
         try:
             await save_export_to_gridfs(str(html_path), filename)
@@ -1013,14 +1117,10 @@ async def _run_html_export_job(
             'mode': 'single_page' if use_single_page else 'traditional',
             'warnings': export_warnings,
         }
-        jobs[job_id]['status'] = 'completed'
-        jobs[job_id]['progress'] = 100
         completion_message = (
             'HTML pronto com avisos' if export_warnings else 'HTML pronto'
         )
-        jobs[job_id]['message'] = completion_message
-        jobs[job_id]['result'] = result
-        await update_job(job_id, {
+        await notify({
             'status': 'completed',
             'progress': 100,
             'message': completion_message,
@@ -1042,15 +1142,12 @@ async def _run_html_export_job(
         error_details = traceback.format_exc()
         logger.error(f"HTML export job {job_id} failed: {e}")
         logger.error(f"HTML export traceback: {error_details}")
-        try:
-            jobs[job_id]['status'] = 'failed'
-            jobs[job_id]['message'] = str(e)[:500]
-        except Exception:
-            pass
-        await update_job(job_id, {
+        await notify({
             'status': 'failed',
             'message': str(e)[:500],
         })
+    finally:
+        REPORT.reset(report_token)
 
 
 def _write_html_file(path: str, content: str):

@@ -217,6 +217,7 @@ export default function Editor() {
     showExportDialog, setShowExportDialog, exportLoading, downloadUrl, downloadFilename,
     videoExportJobId, videoExportProgress, videoExportMessage,
     handleExport, handleExportHTML, handleExportVideo, resetExportDialog,
+    htmlRecovery,recoverHtmlExport,
   } = exportHook;
 
   const heygenHook = useHeygenIntegration({ currentProject, currentSlide, projectId, addElement });
@@ -1560,6 +1561,8 @@ export default function Editor() {
               videoExportMessage={videoExportMessage}
               handleExport={handleExport}
               handleExportHTML={handleExportHTML}
+              htmlRecovery={htmlRecovery}
+              recoverHtmlExport={recoverHtmlExport}
               handleExportVideo={handleExportVideo}
               currentProject={currentProject}
               fetchProject={fetchProject}
