@@ -1,6 +1,5 @@
 """Opt-in timeline runtime and existing licensed handwriting fonts; no providers."""
 import base64
-import json
 from functools import lru_cache
 from pathlib import Path
 
@@ -24,7 +23,7 @@ def install_motion(html):
 
 def install_fonts(html,course):
     if 'id="scormify-special-fonts"' in html:return html
-    encoded=json.dumps(course,ensure_ascii=False,default=str)
-    used=tuple(f for f in FONTS if f in encoded)
+    selected={(element.get('style') or {}).get('fontFamily') for slide in course.get('slides',[]) for element in slide.get('elements',[])}
+    used=tuple(f for f in FONTS if f in selected)
     if not used:return html
     return html.replace('</head>','<style id="scormify-special-fonts">'+font_css(used)+'</style></head>',1)

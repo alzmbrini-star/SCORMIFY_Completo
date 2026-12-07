@@ -1596,6 +1596,9 @@ def generate_single_page_html(*args,preview_mode=False,output_path=None,document
         document = _generate_single_page_html(*args,**kwargs)
         from services.adaptive_assessment import install_adaptive_engine
         document = install_adaptive_engine(document)
+        from services.timeline_effects import install_fonts
+        project_doc = args[0] if args else kwargs.get('project_doc',{})
+        document = install_fonts(document,project_doc.get('course',{}))
         if document_transform:
             document = document_transform(document)
         if stream:

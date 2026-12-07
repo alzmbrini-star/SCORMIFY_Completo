@@ -50,3 +50,12 @@ def test_installers_idempotent_no_font_for_legacy_courses():
     assert install_motion(install_motion(h))==install_motion(h)
     assert install_fonts(h,{'slides':[]})==h
     css=font_css();assert css.count('@font-face')==3 and 'http' not in css.split('@font-face',1)[1]
+
+def test_single_page_fonts_remain_offline_without_hiding_reading_content(tmp_path):
+    from services.single_page_exporter import generate_single_page_html
+    data=fixture();before=copy.deepcopy(data)
+    document=generate_single_page_html({'id':'qa','name':'QA','course':data},str(tmp_path))
+    assert '@font-face{font-family:"Indie Flower"' in document
+    assert 'ScormifyTimelineMotion.mount' not in document
+    assert 'Ação e cooperação' in document
+    assert data==before
