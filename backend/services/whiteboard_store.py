@@ -10,6 +10,7 @@ import logging
 import mimetypes
 import re
 from pathlib import Path
+from collections.abc import Mapping
 from typing import Iterable
 from uuid import uuid4
 
@@ -225,7 +226,14 @@ async def restore_whiteboard_file(
         bucket = _bucket(db)
         versions = await _find_gridfs_versions(bucket, name, limit=1)
         if versions:
-            stream = await bucket.open_download_stream(versions[0]._id)
+            # Some MongoDB adapters return file metadata as dictionaries,
+            # while Motor/GridOut exposes attributes. Preserve the original
+            # identifier type (e.g. ObjectId); never stringify or regenerate it.
+            version = versions[0]
+            file_id = version.get('_id') if isinstance(version, Mapping) else getattr(version, '_id', None)
+            if file_id is None:
+                raise ValueError('Whiteboard GridFS metadata has no file identifier')
+            stream = await bucket.open_download_stream(file_id)
             destination.parent.mkdir(parents=True, exist_ok=True)
             temp_path = destination.with_name(
                 f".{destination.name}.{uuid4().hex}.part"
