@@ -8,7 +8,7 @@ jest.mock('./GuidedPathPreview',()=>()=>null);
 jest.mock('../quiz/QuizPlayer',()=>()=>null);
 jest.mock('../scenario/ScenarioPlayer',()=>()=>null);
 jest.mock('../assessment/AssessmentBuilder',()=>({buildAssessmentHtml:jest.fn()}));
-jest.mock('../../lib/timelineFonts',()=>({...jest.requireActual('../../lib/timelineFonts'),ensureTimelineFonts:()=>Promise.resolve()}));
+jest.mock('../../lib/timelineFonts',()=>({...jest.requireActual('../../lib/timelineFonts'),ensureTimelineFonts:()=>Promise.resolve(),readyTimelineFonts:()=>Promise.resolve()}));
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 test('drawing shapes keep fill, stroke and center while animating in the actual preview',async()=>{
  jest.useFakeTimers();global.ResizeObserver=class{observe(){}disconnect(){}};
@@ -25,11 +25,11 @@ test('drawing shapes keep fill, stroke and center while animating in the actual 
   expect(JSON.stringify(course)).toBe(before);
  }finally{act(()=>root.unmount());host.remove();jest.useRealTimers();delete global.ResizeObserver;}
 });
-test.each([false,true])('actual course preview animates formatted HTML with saved Chalk helper=%s without changing its contents',async(chalk)=>{
+test.each(['plain','old-chalk','new-chalk'])('actual course preview animates formatted HTML %s without changing its contents',async(kind)=>{
  jest.useFakeTimers();
  global.ResizeObserver=class{observe(){}disconnect(){}};
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
-  const htmlContent=(chalk?'<link data-scormify-editor-fonts rel="stylesheet" href="/api/editor-fonts.css?v=chalk-v1">':'')+'<p style="font-size:24px;color:#123456;'+(chalk?'font-family:Fredericka the Great':'')+'"><strong>Texto grande</strong> <a href="https://example.com">link</a></p>';
+  const htmlContent=(kind==='old-chalk'?'<link data-scormify-editor-fonts rel="stylesheet" href="/api/editor-fonts.css?v=chalk-v1">':'')+'<p style="font-size:24px;color:#123456;'+(kind!=='plain'?'font-family:Fredericka the Great':'')+'"><strong>Texto grande</strong> <a href="https://example.com">link</a></p>';
  const course={slides:[{id:'s',width:960,height:540,duration:10,elements:[{id:'rte',type:'html',x:10,y:10,width:700,height:200,htmlContent,timelineMotion:{version:1,entrance:'left',duration:1}}]}]};
  const before=JSON.stringify(course);
  try{
@@ -38,6 +38,7 @@ test.each([false,true])('actual course preview animates formatted HTML with save
   expect(frame).not.toBeNull();const wrapper=frame.parentElement;
   expect(wrapper.style.opacity).toBe('0');
   const documentBefore=frame.getAttribute('srcdoc');expect(documentBefore).toContain(htmlContent.slice(htmlContent.indexOf('<p')));
+  if(kind!=='plain')expect(documentBefore).toContain('data-scormify-editor-fonts');
   act(()=>host.querySelector('[aria-label="Reproduzir"]').click());
   act(()=>jest.advanceTimersByTime(500));
   expect(Number(wrapper.style.opacity)).toBeCloseTo(.75);

@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import motion from '../../lib/timelineMotion';
+import {withEditorFontLink,readyTimelineFonts} from '../../lib/timelineFonts';
 import GuidedPathPreview from './GuidedPathPreview';
 import { imageShadowStyle } from '../../utils/imageShadow';
 import { assessmentFrameDocument, assessmentFrameSandbox, assessmentFrameAllow } from '../assessment/assessmentFrame';
@@ -57,7 +59,7 @@ const processHtmlContent = (htmlContent, projectId) => {
   processed = processed.replace(/--tw-[^;:]+:[^;]*;?\s*/g, '');
   processed = processed.replace(/outline-style:\s*dashed\s*;?\s*/g, '');
   processed = processed.replace(/style="\s*;?\s*"/g, '');
-  return processed;
+  return withEditorFontLink(processed);
 };
 
 
@@ -76,6 +78,7 @@ const SplitPreview = ({ course, projectId, currentSlideIndex, onSlideChange, onE
 
   const slides = course?.slides || [];
   const currentSlide = slides[currentSlideIndex];
+  useEffect(()=>{if(currentSlide)readyTimelineFonts([currentSlide]).catch(()=>{});},[currentSlide]);
   const slideDuration = currentSlide?.duration || 10;
   const hasVideoQuiz = currentSlide?.elements?.some(el => Boolean(videoQuizSnapshot(el)));
   const timelineDuration = hasVideoQuiz ? Math.max(slideDuration, mediaDuration) : slideDuration;
@@ -276,6 +279,7 @@ const SplitPreview = ({ course, projectId, currentSlideIndex, onSlideChange, onE
                   width: `${displayElement.width || 100}px`, height: `${displayElement.height || 100}px`,
                   zIndex: (element.zIndex || 0) + 1, opacity: elOpacity,
                   transform: element.rotation ? `rotate(${element.rotation}deg)` : undefined,
+                  ...(motion.enabled(element)?motion.style(element,currentTime,slideDuration,window.matchMedia?.('(prefers-reduced-motion: reduce)').matches):{}),
                 }}>
                   {element.type === 'text' && (
                     <div className="w-full h-full p-2 whitespace-pre-wrap overflow-hidden" style={{
@@ -385,7 +389,7 @@ const SplitPreview = ({ course, projectId, currentSlideIndex, onSlideChange, onE
                 const s = a.startTime || 0; const e = a.endTime ?? slideDuration;
                 return currentTime >= s && currentTime < e;
               }).map((ann) => (
-                <g key={ann.id}>
+                <g key={ann.id} data-testid={'split-preview-annotation-'+ann.id} style={motion.enabled(ann)?motion.style(ann,currentTime,slideDuration,window.matchMedia?.('(prefers-reduced-motion: reduce)').matches):undefined}>
                   {ann.type === 'freehand' && ann.points?.length > 0 && (
                     <path d={`M ${ann.points[0].x} ${ann.points[0].y} ${ann.points.slice(1).map(p => `L ${p.x} ${p.y}`).join(' ')}`}
                       stroke={ann.color || '#EF4444'} strokeWidth={ann.strokeWidth || 3} fill="none" strokeLinecap="round" strokeLinejoin="round" />
@@ -406,12 +410,12 @@ const SplitPreview = ({ course, projectId, currentSlideIndex, onSlideChange, onE
                     const cy = (ann.points[0].y + ann.points[1].y) / 2;
                     const rx = Math.abs(ann.points[1].x - ann.points[0].x) / 2;
                     const ry = Math.abs(ann.points[1].y - ann.points[0].y) / 2;
-                    return <ellipse cx={cx} cy={cy} rx={rx} ry={ry} stroke={ann.color || '#EF4444'} strokeWidth={ann.strokeWidth || 3} fill="none" />;
+                    return <ellipse cx={cx} cy={cy} rx={rx} ry={ry} stroke={ann.color || '#EF4444'} strokeWidth={ann.strokeWidth || 3} fill={motion.annotationFill(ann)} />;
                   })()}
                   {ann.type === 'rectangle' && ann.points?.length >= 2 && (
                     <rect x={Math.min(ann.points[0].x, ann.points[1].x)} y={Math.min(ann.points[0].y, ann.points[1].y)}
                       width={Math.abs(ann.points[1].x - ann.points[0].x)} height={Math.abs(ann.points[1].y - ann.points[0].y)}
-                      stroke={ann.color || '#EF4444'} strokeWidth={ann.strokeWidth || 3} fill="none" />
+                      stroke={ann.color || '#EF4444'} strokeWidth={ann.strokeWidth || 3} fill={motion.annotationFill(ann)} />
                   )}
                 </g>
               ))}

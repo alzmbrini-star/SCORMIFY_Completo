@@ -79,3 +79,21 @@ assert.equal(wrap(wrap(rich)),wrap(rich));
 ''',encoding='utf-8')
     checked=subprocess.run(['node'],input=path.read_text(encoding='utf-8'),capture_output=True,text=True,encoding='utf-8')
     assert checked.returncode==0,checked.stderr
+
+
+def test_actual_html_renderer_preserves_nested_entities_inside_iframe_srcdoc():
+    from html.parser import HTMLParser
+    class Frame(HTMLParser):
+        srcdoc=None
+        def handle_starttag(self,tag,attrs):
+            if tag=='iframe':self.srcdoc=dict(attrs).get('srcdoc')
+    markup='<html><head></head><body><p style="font-family:&quot;Fredericka the Great&quot;,serif;color:#ffffff;font-size:48px"><strong>Ação &amp; cooperação 🤝</strong><a href="https://example.com/?a=1&amp;b=2">link</a></p></body></html>'
+    html=generate_html_template('Entities',sample(),960,540,enable_vlibras=False)
+    expression=next(line for line in html.splitlines() if "html += '<iframe '" in line and 'wrappedHtml.replace' in line)
+    # Execute the real emitted renderer statement, then let the HTML parser
+    # decode its attribute exactly once, as a browser does for srcdoc.
+    script='const vm=require("vm");const s='+json.dumps({'elem':{},'isFullscreen':False,'html':'','wrappedHtml':markup})+';vm.runInNewContext('+json.dumps(expression)+',s);process.stdout.write(s.html);'
+    rendered=subprocess.run(['node'],input=script,capture_output=True,text=True,encoding='utf-8',timeout=20)
+    assert rendered.returncode==0,rendered.stderr
+    parser=Frame();parser.feed(rendered.stdout)
+    assert parser.srcdoc==markup

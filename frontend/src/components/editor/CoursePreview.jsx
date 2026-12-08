@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import motion from '../../lib/timelineMotion';
+import {withEditorFontLink,readyTimelineFonts} from '../../lib/timelineFonts';
 import {ensureTimelineFonts} from '../../lib/timelineFonts';
 import GuidedPathPreview from './GuidedPathPreview';
 import { imageShadowStyle } from '../../utils/imageShadow';
@@ -132,7 +133,7 @@ const processHtmlContent = (htmlContent, projectId) => {
   processed = processed.replace(/style="\s*;?\s*"/g, '');
   processed = processed.replace(/style='\s*;?\s*'/g, '');
   
-  return processed;
+  return withEditorFontLink(processed);
 };
 
 // Quiz Preview Player - loads questions and renders quiz
@@ -260,6 +261,7 @@ const CoursePreview = ({ course, projectId, onClose }) => {
   
   const slides = course?.slides || [];
   const currentSlide = slides[currentSlideIndex];
+  useEffect(()=>{if(currentSlide)readyTimelineFonts([currentSlide]).catch(()=>{});},[currentSlide]);
   const slideDuration = currentSlide?.duration || 10;
 
   // The avatar's own player owns time while its questions are in progress.
