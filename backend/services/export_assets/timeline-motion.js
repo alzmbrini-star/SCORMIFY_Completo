@@ -8,6 +8,7 @@
     var exits = [['fade','Desaparecer'],['left','Sair pela esquerda'],['right','Sair pela direita'],['zoom','Diminuir'],['up','Subir suavemente'],['down','Descer suavemente']];
     var emphases = [['pulse','Pulso suave'],['float','Flutuar suave'],['sway','Balanço suave']];
     function number(value, fallback) { var n=Number(value);return value != null && Number.isFinite(n) ? n : fallback; }
+    function intensity(config) { return Math.max(.25,Math.min(3,number(config && config.intensity,1))); }
     var formattedCache=typeof WeakMap==='function'?new WeakMap():null;
     function formattedText(element) {
         if (!element || element.type!=='html') return false;
@@ -88,6 +89,12 @@
             if(m.emphasis==='float')f.y=-8*wave||0;
             if(m.emphasis==='sway')f.rotation+=3*Math.sin(2*Math.PI*progress)*wave;
         }
+        // Default 1 is byte-for-byte compatible in calculated frames. Scale
+        // only authored gestures, never the base rotation or clip/opacity.
+        var strength=intensity(m),baseRotation=number(element.rotation,0);
+        if(strength===1)return f;
+        f.x*=strength;f.y*=strength;f.scale=1+(f.scale-1)*strength;
+        f.rotation=baseRotation+(f.rotation-baseRotation)*strength;
         return f;
     }
     function style(element,time,duration,reduced) {
@@ -121,5 +128,5 @@
         }
         tick(performance.now());
     }
-    return {entrances:entrances,exits:exits,emphases:emphases,timing:timing,supports:supports,formattedText:formattedText,annotationShape:annotationShape,annotationFill:annotationFill,enabled:enabled,frame:frame,style:style,mount:mount};
+    return {entrances:entrances,exits:exits,emphases:emphases,intensity:intensity,timing:timing,supports:supports,formattedText:formattedText,annotationShape:annotationShape,annotationFill:annotationFill,enabled:enabled,frame:frame,style:style,mount:mount};
 });

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import motion from '../../lib/timelineMotion';
+import usePreviewPlayback from '../../lib/usePreviewPlayback';
 import {withEditorFontLink,readyTimelineFonts} from '../../lib/timelineFonts';
 import {ensureTimelineFonts} from '../../lib/timelineFonts';
 import GuidedPathPreview from './GuidedPathPreview';
@@ -255,7 +256,6 @@ const CoursePreview = ({ course, projectId, onClose }) => {
   const containerRef = useRef(null);
   const globalAudioRef = useRef(null);
   const slideAudiosRef = useRef([]);
-  const timelineRef = useRef(null);
   const slideContainerRef = useRef(null);
   const slideWrapperRef = useRef(null);
   
@@ -359,11 +359,6 @@ const CoursePreview = ({ course, projectId, onClose }) => {
       });
       slideAudiosRef.current = [];
       
-      // Clear timeline interval
-      if (timelineRef.current) {
-        clearInterval(timelineRef.current);
-        timelineRef.current = null;
-      }
     }
   }, [currentSlideIndex]);
 
@@ -398,40 +393,29 @@ const CoursePreview = ({ course, projectId, onClose }) => {
     };
   }, [currentSlide?.audio, projectId, volume, isMuted]);
   
-  // Timeline playback
+  usePreviewPlayback({playing:isPlaying, externalClock:hasVideoQuiz || hasSlideKiln,
+    slideKey:currentSlideIndex, duration:slideDuration, time:currentTime, onTime:setCurrentTime,
+    onComplete:() => {
+      setCurrentTime(0);
+      if (currentSlideIndex < slides.length - 1) setCurrentSlideIndex(currentSlideIndex + 1);
+      else setIsPlaying(false);
+    }});
+
+  // Audio follows the same elapsed clock without restarting it on each frame.
   useEffect(() => {
     if (isPlaying && !hasVideoQuiz && !hasSlideKiln) {
-      timelineRef.current = setInterval(() => {
-        setCurrentTime(prev => {
-          const newTime = prev + 0.1;
-          if (newTime >= slideDuration) {
-            // Auto-advance to next slide
-            if (currentSlideIndex < slides.length - 1) {
-              setCurrentSlideIndex(currentSlideIndex + 1);
-            } else {
-              setIsPlaying(false);
-            }
-            return 0;
-          }
-          return newTime;
-        });
-      }, 100);
-      
       // Start slide audios based on their startTime
       slideAudiosRef.current.forEach(audio => {
         if (audio && !audio.playing) {
           const audioStartTime = parseFloat(audio.dataset.startTime || 0);
-          if (currentTime >= audioStartTime && audio.paused) {
+          if (currentTime >= audioStartTime && audio.paused && !audio.ended && !audio.dataset.previewPlayPending) {
             audio.currentTime = currentTime - audioStartTime;
-            audio.play().catch(() => {});
+            audio.dataset.previewPlayPending = '1';
+            audio.play().catch(() => {}).finally(() => { delete audio.dataset.previewPlayPending; });
           }
         }
       });
     } else {
-      if (timelineRef.current) {
-        clearInterval(timelineRef.current);
-        timelineRef.current = null;
-      }
       // Pause all slide audios when not playing
       slideAudiosRef.current.forEach(audio => {
         if (audio) {
@@ -440,11 +424,6 @@ const CoursePreview = ({ course, projectId, onClose }) => {
       });
     }
     
-    return () => {
-      if (timelineRef.current) {
-        clearInterval(timelineRef.current);
-      }
-    };
   }, [isPlaying, slideDuration, currentSlideIndex, slides.length, currentTime, hasVideoQuiz, hasSlideKiln]);
   
   // Start/stop global audio with playback

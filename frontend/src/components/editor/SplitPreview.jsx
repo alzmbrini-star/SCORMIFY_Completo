@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import motion from '../../lib/timelineMotion';
+import usePreviewPlayback from '../../lib/usePreviewPlayback';
 import {withEditorFontLink,readyTimelineFonts} from '../../lib/timelineFonts';
 import GuidedPathPreview from './GuidedPathPreview';
 import { imageShadowStyle } from '../../utils/imageShadow';
@@ -72,7 +73,6 @@ const SplitPreview = ({ course, projectId, currentSlideIndex, onSlideChange, onE
   const [showMiniSidebar, setShowMiniSidebar] = useState(false);
 
   const slideWrapperRef = useRef(null);
-  const timelineRef = useRef(null);
   const globalAudioRef = useRef(null);
   const slideAudiosRef = useRef([]);
 
@@ -81,6 +81,7 @@ const SplitPreview = ({ course, projectId, currentSlideIndex, onSlideChange, onE
   useEffect(()=>{if(currentSlide)readyTimelineFonts([currentSlide]).catch(()=>{});},[currentSlide]);
   const slideDuration = currentSlide?.duration || 10;
   const hasVideoQuiz = currentSlide?.elements?.some(el => Boolean(videoQuizSnapshot(el)));
+  const hasSlideKiln = currentSlide?.elements?.some(el => el.source === 'slidekiln');
   const timelineDuration = hasVideoQuiz ? Math.max(slideDuration, mediaDuration) : slideDuration;
   useEffect(() => {
     setMediaDuration(0);
@@ -143,28 +144,15 @@ const SplitPreview = ({ course, projectId, currentSlideIndex, onSlideChange, onE
     setIsPlaying(false);
     slideAudiosRef.current.forEach(a => { if (a) { a.pause(); a.currentTime = 0; } });
     slideAudiosRef.current = [];
-    if (timelineRef.current) { clearInterval(timelineRef.current); timelineRef.current = null; }
   }, [currentSlideIndex]);
 
-  // Timeline playback
-  useEffect(() => {
-    if (isPlaying && !hasVideoQuiz) {
-      timelineRef.current = setInterval(() => {
-        setCurrentTime(prev => {
-          const next = prev + 0.1;
-          if (next >= slideDuration) {
-            if (currentSlideIndex < slides.length - 1) onSlideChange(currentSlideIndex + 1);
-            else setIsPlaying(false);
-            return 0;
-          }
-          return next;
-        });
-      }, 100);
-    } else {
-      if (timelineRef.current) { clearInterval(timelineRef.current); timelineRef.current = null; }
-    }
-    return () => { if (timelineRef.current) clearInterval(timelineRef.current); };
-  }, [isPlaying, slideDuration, currentSlideIndex, slides.length, onSlideChange, hasVideoQuiz]);
+  usePreviewPlayback({playing:isPlaying, externalClock:hasVideoQuiz || hasSlideKiln,
+    slideKey:currentSlideIndex, duration:slideDuration, time:currentTime, onTime:setCurrentTime,
+    onComplete:() => {
+      setCurrentTime(0);
+      if (currentSlideIndex < slides.length - 1) onSlideChange(currentSlideIndex + 1);
+      else setIsPlaying(false);
+    }});
 
   // Element visibility check based on timeline
   const isElementVisible = (el) => {

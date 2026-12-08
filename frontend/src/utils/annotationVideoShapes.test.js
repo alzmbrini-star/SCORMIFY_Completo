@@ -24,3 +24,10 @@ test('reduced motion keeps the fill and timing without movement; legacy shapes h
  const old={...rect,timelineMotion:null};drawAnnotationShapes(ctx,{annotations:[old]},1.1,{x:0,y:0,scale:1},6);
  expect(ctx.scale).toHaveBeenLastCalledWith(1,1);
 });
+
+test('selected intensity is applied to vector shapes in video without replacing fill or geometry',()=>{
+ const shape={...rect,timelineMotion:{...rect.timelineMotion,intensity:2}},slide={annotations:[shape]},before=JSON.stringify(slide),ctx=context();
+ drawAnnotationShapes(ctx,slide,1.5,{x:0,y:0,scale:1},6);
+ expect(ctx.scale).toHaveBeenLastCalledWith(.875,.875);expect(ctx.fillStyle).toBe('#123456');
+ expect(JSON.stringify(slide)).toBe(before);
+});

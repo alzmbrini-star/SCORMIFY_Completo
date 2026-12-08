@@ -9,6 +9,19 @@ afterEach(()=>{act(()=>root.unmount());host.remove();});
 const control=name=>host.querySelector('[aria-label="'+name+'"]');
 const click=name=>act(()=>control(name).click());
 const change=(name,value)=>act(()=>{control(name).value=value;control(name).dispatchEvent(new Event('change',{bubbles:true}));});
+
+test('intensity starts at legacy 100%, drafts locally and commits only the chosen motion field once',()=>{
+ const e={id:'t',type:'html',htmlContent:'<p>Olá 🤝</p>',timelineMotion:{version:1,entrance:'left',emphasis:'pulse',duration:.7}},before=JSON.stringify(e),update=jest.fn();
+ act(()=>root.render(<TimelineEffects element={e} onUpdate={update}/>));
+ const range=control('Intensidade dos efeitos');expect(range.value).toBe('100');expect(update).not.toHaveBeenCalled();
+ act(()=>{range.value='200';range.dispatchEvent(new Event('input',{bubbles:true}));});expect(update).not.toHaveBeenCalled();
+ act(()=>range.dispatchEvent(new Event('pointerup',{bubbles:true})));act(()=>range.dispatchEvent(new Event('blur',{bubbles:true})));
+ expect(update).toHaveBeenCalledTimes(1);expect(update).toHaveBeenCalledWith({timelineMotion:{...e.timelineMotion,intensity:2}});expect(JSON.stringify(e)).toBe(before);
+ act(()=>{range.value='250';range.dispatchEvent(new Event('input',{bubbles:true}));});
+ act(()=>range.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
+ act(()=>range.dispatchEvent(new Event('pointerup',{bubbles:true})));
+ expect(update).toHaveBeenCalledTimes(1);expect(range.value).toBe('200');
+});
 test('duration slider commits only the requested duration and preserves every other effect and field',()=>{
  const e={id:'shape',type:'rectangle',points:[{x:10,y:10},{x:40,y:40}],fillColor:'#123456',timelineMotion:{version:1,entrance:'zoom',emphasis:'pulse',exit:'fade',duration:.6}},before=JSON.stringify(e),update=jest.fn();
  act(()=>root.render(<TimelineEffects element={e} onUpdate={update}/>));const range=control('Ajustar duração do efeito da timeline');

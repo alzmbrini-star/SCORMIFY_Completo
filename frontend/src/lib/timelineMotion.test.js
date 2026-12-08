@@ -1,4 +1,23 @@
 import motion from './timelineMotion';
+
+test('intensity defaults preserve legacy frames exactly and change only gesture amplitudes',()=>{
+ const e={type:'text',rotation:17,style:{opacity:.7},startTime:0,endTime:6,timelineMotion:{version:1,entrance:'diagonal',emphasis:'pulse',exit:'down',duration:1}},before=JSON.stringify(e);
+ for(const time of [0,.25,1,1.5,3,5.5,6]){
+  const original=motion.frame(e,time,6,false);
+  expect(motion.frame({...e,timelineMotion:{...e.timelineMotion,intensity:1}},time,6,false)).toEqual(original);
+  for(const strength of [.25,2,3]){
+   const changed=motion.frame({...e,timelineMotion:{...e.timelineMotion,intensity:strength}},time,6,false);
+   expect(changed.opacity).toBe(original.opacity);
+   expect(changed.x).toBeCloseTo(original.x*strength);expect(changed.y).toBeCloseTo(original.y*strength);
+   expect(changed.scale).toBeCloseTo(1+(original.scale-1)*strength);
+   expect(changed.rotation).toBeCloseTo(17+(original.rotation-17)*strength);
+  }
+ }
+ expect(JSON.stringify(e)).toBe(before);
+ expect(motion.frame({...e,timelineMotion:{...e.timelineMotion,intensity:3}},.5,6,true)).toEqual(motion.frame(e,.5,6,true));
+ expect(motion.intensity({intensity:'bad'})).toBe(1);expect(motion.intensity({intensity:Infinity})).toBe(1);
+ expect(motion.intensity({intensity:999})).toBe(3);expect(motion.intensity({intensity:-1})).toBe(.25);
+});
 test('drawing shapes share effects around their center without changing points or stroke',()=>{
  for(const type of ['circle','rectangle']){
   const e={id:'draw',type,points:[{x:300,y:200},{x:100,y:80}],color:'#abcdef',strokeWidth:4,fillColor:'#123456',timelineMotion:{version:1,entrance:'zoom',emphasis:'pulse',duration:.5}};

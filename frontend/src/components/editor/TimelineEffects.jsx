@@ -1,6 +1,7 @@
 import React, {useEffect,useState} from 'react';
 import motion from '../../lib/timelineMotion';
 import DurationControl from './DurationControl';
+import EffectIntensity from './EffectIntensity';
 import {ensureTimelineFonts, SPECIAL_FONTS} from '../../lib/timelineFonts';
 
 export default function TimelineEffects({element,onUpdate,slideDuration=10}) {
@@ -30,6 +31,7 @@ export default function TimelineEffects({element,onUpdate,slideDuration=10}) {
           <option value="none">Nenhum</option>{options.map(([id,name])=><option key={id} value={id}>{name}</option>)}
         </select></label>)}
       <DurationControl key={element.id} value={config.duration??.6} onChange={n=>update('duration',n)} min={.1} max={3} step={.1} className="w-full" label="Duração solicitada (s)" inputLabel="Duração do efeito da timeline" sliderLabel="Ajustar duração do efeito da timeline"/>
+      <EffectIntensity key={'intensity-'+element.id} config={config} onChange={n=>update('intensity',n)}/>
     </div>}
     {motion.enabled(element)&&<div data-testid="timeline-motion-budget" className="text-muted-foreground">
       <p>Tempo efetivo: entrada {seconds(budget.entranceDuration)} s · destaque {seconds(budget.emphasisDuration)} s · saída {seconds(budget.exitDuration)} s. Clipe: {seconds(budget.length)} s.</p>

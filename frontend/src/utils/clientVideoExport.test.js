@@ -23,6 +23,20 @@ test('video uses the same reserved emphasis budget for all highlights',()=>{
   expect(ctx.translate).toHaveBeenCalledWith(200+f.x,80+f.y);expect(ctx.globalAlpha).toBe(f.opacity);
  }
 });
+
+test('video honors selected intensity without changing legacy motion, timing or saved geometry',()=>{
+ for(const intensity of [undefined,.25,2,3]){
+  const element={type:'html',htmlContent:'<p>Original</p>',x:100,y:30,width:200,height:100,rotation:10,startTime:0,endTime:5,timelineMotion:{version:1,entrance:'left',emphasis:'pulse',duration:1,...(intensity===undefined?{}:{intensity})}};
+  const before=JSON.stringify(element);
+  for(const time of [.5,1.5]){
+   const ctx={save:jest.fn(),restore:jest.fn(),translate:jest.fn(),rotate:jest.fn(),scale:jest.fn(),drawImage:jest.fn()},f=motion.frame(element,time,5,false);
+   drawTimelineLayer(ctx,{element,bitmap:{},frame:{x:0,y:0,scale:1}},time,5);
+   expect(ctx.translate).toHaveBeenCalledWith(200+f.x,80+f.y);expect(ctx.scale).toHaveBeenCalledWith(f.scale,f.scale);
+   expect(ctx.globalAlpha).toBe(f.opacity);
+  }
+  expect(JSON.stringify(element)).toBe(before);
+ }
+});
 beforeEach(()=>{
   global.Request=class {constructor(url,options){this.url=url;Object.assign(this,options)}};
   global.fetch=jest.fn(async()=>({ok:true,blob:async()=>new Blob(['original image'],{type:'image/png'})}));
