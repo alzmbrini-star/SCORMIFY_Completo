@@ -6,6 +6,7 @@ var QuizController = (function() {
     function explanationText(value) { return String(value || '').replace(/\b[Aa] resposta correta é\s+[A-Ha-h]\s+porque\s+/g, 'Justificativa: '); }
     var quizzes = {};
     var questions = {};
+    var ready = false;
     
     // Shuffle array helper
     function shuffleArray(array) {
@@ -28,6 +29,23 @@ var QuizController = (function() {
                     questions[q.id] = q;
                 });
             }
+            ready = true;
+            var controller = this;
+            document.querySelectorAll('.quiz-player-container').forEach(function(host) { controller.openQuiz(host.dataset.elementId); });
+        },
+
+        // Reattach the same attempt after slide navigation without score events.
+        openQuiz: function(elementId) {
+            if (!ready) return;
+            var container = document.querySelector('.quiz-player-container[data-element-id="' + elementId + '"]');
+            if (!container) return;
+            var quiz = quizzes[elementId];
+            if (!quiz) return this.startQuiz(elementId);
+            container.dataset.adaptiveActive = quiz.config.adaptiveMode === true ? 'true' : 'false';
+            if (quiz.resultHTML) {
+                if (window.ScormifyQuizTypography) window.ScormifyQuizTypography.bind(container, quiz.config);
+                container.innerHTML = quiz.resultHTML;
+            } else this.renderQuestion(elementId);
         },
         
         // Start a quiz
@@ -367,6 +385,7 @@ var QuizController = (function() {
                 
                 '</div></div>';
             
+            quiz.resultHTML = html;
             container.innerHTML = html;
             
             // Notify gamification engine
@@ -387,6 +406,7 @@ var QuizController = (function() {
             quiz.answers = [];
             quiz.selectedAnswer = null;
             quiz.showingFeedback = false;
+            delete quiz.resultHTML;
             
             // Re-shuffle if configured
             var config = quiz.config;

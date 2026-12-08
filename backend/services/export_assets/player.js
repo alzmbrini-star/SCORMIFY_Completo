@@ -1055,6 +1055,10 @@ var CoursePlayer = (function() {
             }
         });
         
+        // Mount questions after attachment, without a redundant launch cover.
+        container.querySelectorAll('.quiz-player-container').forEach(function(host) {
+            if (typeof QuizController !== 'undefined') QuizController.openQuiz(host.dataset.elementId);
+        });
         // Mount scenarios as content after attachment, without a launch cover.
         container.querySelectorAll('.scenario-player-container').forEach(function(host) {
             if (typeof ScenarioController !== 'undefined') ScenarioController.startScenario(host.dataset.elementId);
@@ -1741,17 +1745,7 @@ var CoursePlayer = (function() {
                 quizContainer.dataset.quizConfig = JSON.stringify(quizConfig);
                 quizContainer.style.cssText = 'width:100%;height:100%;display:flex;flex-direction:column;';
                 
-                // Placeholder until quiz is initialized
-                var _quizPlaceholderTitleColor = _quizTransparent ? '#e0f2fe' : '#fff';
-                var _quizPlaceholderMetaColor = _quizTransparent ? '#cbd5e1' : '#94a3b8';
-                var _quizPlaceholderTextShadow = _quizTransparent ? 'text-shadow:0 1px 2px rgba(0,0,0,0.6);' : '';
-                quizContainer.innerHTML = '<div style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;">' +
-                    '<div style="font-size:48px;margin-bottom:16px;">📝</div>' +
-                    '<h3 style="font-size:20px;font-weight:bold;color:' + _quizPlaceholderTitleColor + ';margin-bottom:8px;' + _quizPlaceholderTextShadow + '">' + quizTitle + '</h3>' +
-                    '<p style="color:' + _quizPlaceholderMetaColor + ';font-size:14px;margin-bottom:16px;' + _quizPlaceholderTextShadow + '">' + questionIds.length + ' questões</p>' +
-                    '<button class="quiz-start-btn" style="padding:12px 32px;background:linear-gradient(135deg,#06b6d4,#8b5cf6);color:#fff;border:none;border-radius:8px;font-size:16px;font-weight:600;cursor:pointer;" ' +
-                    'onclick="QuizController.startQuiz(\'' + element.id + '\')">Iniciar Quiz</button>' +
-                    '</div>';
+                // The controller mounts the first question after attachment.
                 
                 el.appendChild(quizContainer);
                 break;
@@ -2513,7 +2507,7 @@ document.addEventListener('DOMContentLoaded', function() {
         .then(function(data) { 
             CoursePlayer.load(data);
             // Initialize quiz controller with questions
-            if (typeof QuizController !== 'undefined' && data.questions) {
+            if (typeof QuizController !== 'undefined') {
                 QuizController.init(data);
             }
             // Initialize AI Tutor if configured

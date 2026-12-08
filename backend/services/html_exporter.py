@@ -2581,21 +2581,8 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
                         }}
                         else if (elem.type === 'quiz' && elem.quizConfig) {{
                             // Quiz element - render container for QuizController
-                            var quizTransparent = elem.quizConfig.transparentBackground === true;
-                            var quizStartBgStyle = quizTransparent
-                                ? 'background:transparent;'
-                                : 'background:linear-gradient(135deg,#1e293b,#0f172a);border-radius:12px;border:2px solid rgba(34,211,238,0.3);';
-                            var quizStartTitleColor = quizTransparent ? '#e0f2fe' : '#fff';
-                            var quizStartMetaColor = quizTransparent ? '#cbd5e1' : '#94a3b8';
-                            var quizStartTextShadow = quizTransparent ? 'text-shadow:0 1px 2px rgba(0,0,0,0.6);' : '';
                             var quizContainer = '<div class="quiz-player-container" data-element-id="' + elem.id + '" data-quiz-config=\\'' + JSON.stringify(elem.quizConfig).replace(/'/g, "\\\\'") + '\\' style="width:100%;height:100%;display:flex;flex-direction:column;">';
-                            quizContainer += '<div style="width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;' + quizStartBgStyle + '">';
-                            quizContainer += '<div style="font-size:48px;margin-bottom:16px;">📝</div>';
-                            quizContainer += '<h3 style="font-size:20px;font-weight:bold;color:' + quizStartTitleColor + ';margin-bottom:8px;' + quizStartTextShadow + '">' + (elem.quizConfig.title || 'Quiz') + '</h3>';
-                            quizContainer += '<p style="color:' + quizStartMetaColor + ';font-size:14px;margin-bottom:16px;' + quizStartTextShadow + '">' + (elem.quizConfig.questionIds ? elem.quizConfig.questionIds.length : 0) + ' questões</p>';
-                            quizContainer += '<button class="quiz-start-btn" style="padding:12px 32px;background:linear-gradient(135deg,#06b6d4,#8b5cf6);color:#fff;border:none;border-radius:8px;font-size:16px;font-weight:600;cursor:pointer;" ';
-                            quizContainer += 'onclick="QuizController.startQuiz(\\'' + elem.id + '\\')">Iniciar Quiz</button>';
-                            quizContainer += '</div></div>';
+                            quizContainer += '</div>';
                             html += quizContainer;
                         }}
                         else if (elem.type === 'scenario' && elem.scenarioData) {{
@@ -2664,6 +2651,9 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
 
                 container.innerHTML = html;
 
+                container.querySelectorAll('.quiz-player-container').forEach(function(host) {{
+                    if (typeof QuizController !== 'undefined') QuizController.openQuiz(host.dataset.elementId);
+                }});
                 container.querySelectorAll('.scenario-player-container').forEach(function(host) {{
                     if (typeof ScenarioController !== 'undefined') ScenarioController.startScenario(host.dataset.elementId);
                 }});
@@ -3361,6 +3351,7 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
         var QuizController = (function() {{
             var quizzes = {{}};
             var questions = {{}};
+            var ready = false;
             
             function shuffleArray(array) {{
                 var shuffled = array.slice();
@@ -3381,6 +3372,22 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
                             questions[q.id] = q;
                         }});
                     }}
+                    ready = true;
+                    var controller = this;
+                    document.querySelectorAll('.quiz-player-container').forEach(function(host) {{ controller.openQuiz(host.dataset.elementId); }});
+                }},
+
+                openQuiz: function(elementId) {{
+                    if (!ready) return;
+                    var container = document.querySelector('.quiz-player-container[data-element-id="' + elementId + '"]');
+                    if (!container) return;
+                    var quiz = quizzes[elementId];
+                    if (!quiz) return this.startQuiz(elementId);
+                    container.dataset.adaptiveActive = quiz.config.adaptiveMode === true ? 'true' : 'false';
+                    if (quiz.resultHTML) {{
+                        window.ScormifyQuizTypography.bind(container, quiz.config);
+                        container.innerHTML = quiz.resultHTML;
+                    }} else this.renderQuestion(elementId);
                 }},
                 
                 startQuiz: function(elementId) {{
@@ -3640,6 +3647,7 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
                         '<button style="width:100%;padding:10px 20px;background:linear-gradient(135deg,#06b6d4,#8b5cf6);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;" onclick="QuizController.restartQuiz(\\'' + elementId + '\\')">🔄 Tentar Novamente</button>' +
                         '</div></div>';
                     
+                    quiz.resultHTML = html;
                     container.innerHTML = html;
                 }},
                 
@@ -3651,6 +3659,7 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
                     quiz.answers = [];
                     quiz.selectedAnswer = null;
                     quiz.showingFeedback = false;
+                    delete quiz.resultHTML;
                     
                     if (quiz.config.shuffleQuestions !== false) {{
                         quiz.questions = shuffleArray(quiz.questions);
@@ -3672,6 +3681,7 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
                 QuizController.init(courseData);
                 console.log('QuizController initialized with ' + courseData.questions.length + ' questions');
             }} else {{
+                QuizController.init(typeof courseData !== 'undefined' ? courseData : {{}});
                 console.log('QuizController: no quiz questions in this course');
             }}
         }});

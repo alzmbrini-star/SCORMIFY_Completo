@@ -1,5 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { getApiUrl } from '../utils/apiUrl';
+import { applyRichTextPixelSize } from '../utils/richTextFontSize';
 import { 
   Bold, Italic, Underline as UnderlineIcon, Strikethrough,
   AlignLeft, AlignCenter, AlignRight, AlignJustify,
@@ -51,13 +52,13 @@ const FONTS = [
 
 // Font sizes
 const FONT_SIZES = [
-  { name: '10px', value: '1' },
-  { name: '12px', value: '2' },
-  { name: '14px', value: '3' },
-  { name: '16px', value: '4' },
-  { name: '18px', value: '5' },
-  { name: '24px', value: '6' },
-  { name: '36px', value: '7' },
+  { name: '10px', value: '10' },
+  { name: '12px', value: '12' },
+  { name: '14px', value: '14' },
+  { name: '16px', value: '16' },
+  { name: '18px', value: '18' },
+  { name: '24px', value: '24' },
+  { name: '36px', value: '36' },
 ];
 
 // Preset colors
@@ -118,7 +119,9 @@ export const RichTextEditor = ({
   const [showFontSizeSelect, setShowFontSizeSelect] = useState(false);
   const [currentFont, setCurrentFont] = useState('Arial, sans-serif');
   const [currentColor, setCurrentColor] = useState('#FFFFFF');
-  const [currentFontSize, setCurrentFontSize] = useState('3');
+  const [currentFontSize, setCurrentFontSize] = useState('14');
+  const [fontSizeNotice, setFontSizeNotice] = useState('');
+  const fontSizeRangeRef = useRef(null);
   const [customColor, setCustomColor] = useState('#FFFFFF');
   const [imageControlsPosition, setImageControlsPosition] = useState({ top: 0, left: 0, width: 0 });
   const editorRef = useRef(null);
@@ -153,6 +156,8 @@ export const RichTextEditor = ({
         if (color) decls.push(`color:${color}`);
         if (face) decls.push(`font-family:${face}`);
         if (size && sizeMap[String(size).trim()]) decls.push(`font-size:${sizeMap[String(size).trim()]}`);
+        // Explicit CSS overrides the legacy size attribute and must survive save.
+        if (node.getAttribute('style')) decls.push(node.getAttribute('style'));
         if (decls.length) span.setAttribute('style', decls.join(';'));
         // Move children into span
         while (node.firstChild) span.appendChild(node.firstChild);
@@ -493,26 +498,11 @@ export const RichTextEditor = ({
     }
   }, []);
 
-  // Map computed font-size pixel values to the closest preset shown in
-  // the dropdown so the toolbar accurately reflects the cursor / selection.
-  // (Without this, the dropdown was permanently stuck at the initial '3'
-  // = 14px regardless of what the cursor was actually pointing at.)
+  // Show the actual size, including old values not present in the preset menu.
   const pxToPresetValue = useCallback((px) => {
     const target = parseFloat(px);
     if (!Number.isFinite(target) || target <= 0) return null;
-    const map = [
-      { value: '1', px: 10 }, { value: '2', px: 12 }, { value: '3', px: 14 },
-      { value: '4', px: 16 }, { value: '5', px: 18 }, { value: '6', px: 24 },
-      { value: '7', px: 36 },
-    ];
-    // Pick the entry with minimum absolute distance to the actual px.
-    let best = map[0];
-    let bestDiff = Math.abs(target - best.px);
-    for (let i = 1; i < map.length; i++) {
-      const d = Math.abs(target - map[i].px);
-      if (d < bestDiff) { best = map[i]; bestDiff = d; }
-    }
-    return best.value;
+    return String(Math.round(target * 100) / 100);
   }, []);
 
   // Sync the toolbar's font-size dropdown with the current caret position.
@@ -813,8 +803,15 @@ export const RichTextEditor = ({
     if (editorRef.current) {
       editorRef.current.focus();
     }
-    enableModernStyling();
-    document.execCommand('fontSize', false, size);
+    const saved = fontSizeRangeRef.current;
+    if (saved && editorRef.current?.contains(saved.startContainer) && editorRef.current?.contains(saved.endContainer)) restoreSelection(saved);
+    if (!applyRichTextPixelSize(editorRef.current, size)) {
+      setFontSizeNotice('Selecione o trecho do texto que deseja redimensionar e escolha o tamanho novamente.');
+      setShowFontSizeSelect(false);
+      return;
+    }
+    fontSizeRangeRef.current = saveSelection();
+    setFontSizeNotice('');
     setCurrentFontSize(size);
     setShowFontSizeSelect(false);
 
@@ -824,11 +821,9 @@ export const RichTextEditor = ({
       lastContentRef.current = newContent;
       onChange?.(newContent);
     }
-    // Some browsers (Chrome 121+) don't fire selectionchange right after
-    // execCommand('fontSize'). Re-sync explicitly so the dropdown stays
-    // in lockstep with the actual rendered size.
+    // Sync after the native insertion without rounding to a legacy preset.
     setTimeout(syncFontSizeFromSelection, 0);
-  }, [onChange, enableModernStyling, syncFontSizeFromSelection]);
+  }, [onChange, saveSelection, restoreSelection, syncFontSizeFromSelection]);
 
   const formatBlock = useCallback((tag) => {
     execCommand('formatBlock', tag);
@@ -1156,11 +1151,13 @@ export const RichTextEditor = ({
               type="button"
               className="p-1.5 rounded hover:bg-slate-700 text-slate-300 flex items-center gap-1 text-xs font-medium min-w-[40px] justify-center"
               title="Tamanho da fonte"
+              onMouseDown={() => { fontSizeRangeRef.current = saveSelection(); }}
+              onKeyDown={() => { fontSizeRangeRef.current = saveSelection(); }}
             >
-              {FONT_SIZES.find(s => s.value === currentFontSize)?.name || '14px'}
+              {currentFontSize}px
             </button>
           </PopoverTrigger>
-          <PopoverContent className="w-28 bg-slate-800 border-slate-700 p-2">
+          <PopoverContent className="w-28 bg-slate-800 border-slate-700 p-2" onOpenAutoFocus={e=>e.preventDefault()} onCloseAutoFocus={e=>e.preventDefault()}>
             <div className="space-y-1">
               <Label className="text-xs text-slate-400">Tamanho</Label>
               <div className="space-y-1">
@@ -1169,6 +1166,7 @@ export const RichTextEditor = ({
                     key={size.value}
                     type="button"
                     onClick={() => applyFontSize(size.value)}
+                    onMouseDown={e=>e.preventDefault()}
                     className={`w-full text-left px-2 py-1 rounded text-sm hover:bg-slate-700 ${
                       currentFontSize === size.value ? 'bg-slate-700 text-cyan-400' : 'text-slate-200'
                     }`}
@@ -1439,11 +1437,14 @@ export const RichTextEditor = ({
         </Popover>
       </div>
 
+      {fontSizeNotice&&<p role="status" className="px-4 py-2 text-xs text-amber-300">{fontSizeNotice}</p>}
+      <p className="px-4 py-1 text-[11px] text-slate-400">Selecione o trecho para alterar o tamanho. Os pixels são do slide; o zoom do canvas pode reduzir sua aparência na tela.</p>
       {/* Editor Content */}
       <div className="relative">
         <div
           ref={editorRef}
           contentEditable="true"
+          aria-label="Conteúdo do texto formatado"
           onInput={handleInput}
           onPaste={handlePaste}
           onClick={handleEditorClick}
@@ -1465,7 +1466,7 @@ export const RichTextEditor = ({
             }
           }}
           className="rich-text-editor p-4 min-h-[300px] outline-none text-slate-100 relative"
-          style={{ lineHeight: '1.6', position: 'relative', backgroundColor: 'transparent' }}
+          style={{ fontSize: '14px', lineHeight: '1.6', position: 'relative', backgroundColor: 'transparent' }}
           data-placeholder={placeholder}
           suppressContentEditableWarning={true}
         />

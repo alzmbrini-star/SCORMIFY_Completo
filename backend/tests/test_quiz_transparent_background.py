@@ -56,8 +56,9 @@ def test_sp_quiz_transparent_class_omitted_when_flag_missing_or_false():
 
 def test_html_exporter_template_contains_conditional_quiz_branches():
     html = generate_html_template('T', _make_course(True), 960, 540, enable_vlibras=False)
-    # start screen branch
-    assert 'quizTransparent = elem.quizConfig.transparentBackground === true' in html
+    # No start cover; transparency is applied by the question/result renderer.
+    assert 'Iniciar Quiz' not in html
+    assert 'QuizController.openQuiz(host.dataset.elementId)' in html
     # play screen branch
     assert 'quizTransparent = quiz.config && quiz.config.transparentBackground === true' in html
     # results screen branch (uses quizResultsOuterBg var)

@@ -12,7 +12,8 @@ def test_html_embeds_shared_typography_and_binds_it_on_question_and_result():
     original=copy.deepcopy(course)
     html=generate_html_template('Quiz',course,1920,1080,enable_vlibras=False)
     assert 'window.ScormifyQuizTypography = ' in html
-    assert html.count('window.ScormifyQuizTypography.bind(container, quiz.config)')==2
+    # Questions, results and reattached results all honor the configured font.
+    assert html.count('window.ScormifyQuizTypography.bind(container, quiz.config)')==3
     assert 'class="quiz-native-option-text"' in html and 'class="quiz-native-options"' in html
     assert course==original
 
@@ -21,7 +22,7 @@ def test_scorm_packages_same_typography_before_quiz_controller():
     exporter=(ASSETS.parent/'scorm_exporter.py').read_text(encoding='utf-8')
     assert '_read_asset("quiz-typography.js")' in exporter
     js=(ASSETS/'quiz-controller.js').read_text(encoding='utf-8')
-    assert js.count('ScormifyQuizTypography.bind(container, quiz.config)')==2
+    assert js.count('ScormifyQuizTypography.bind(container, quiz.config)')==3
     assert 'var altFontSize = baseFontSize;' in js
     assert 'var questionFontSize = baseFontSize * 1.125;' in js
 
