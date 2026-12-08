@@ -17,12 +17,18 @@ test('opening legacy text preserves explicit CSS over the old font size attribut
  expect(span.style.fontSize).toBe('36px');expect(span.style.color).toBe('blue');expect(span.querySelector('strong').textContent).toBe('Texto');
  expect(editor.style.fontSize).toBe('14px');expect(change.mock.calls[0][0]).toContain('font-size:36px');
 });
-test('toolbar shows existing 48px exactly and does not pretend it is the closest preset',async()=>{
- await act(async()=>root.render(<RichTextEditor content={'<p><span style="font-size:48px">Texto</span></p>'} onChange={()=>{}}/>));
+test('toolbar shows existing 50px exactly and does not pretend it is the closest preset',async()=>{
+ await act(async()=>root.render(<RichTextEditor content={'<p><span style="font-size:50px">Texto</span></p>'} onChange={()=>{}}/>));
  const text=host.querySelector('[contenteditable] span').firstChild,range=document.createRange();range.selectNodeContents(text);
  window.getSelection().removeAllRanges();window.getSelection().addRange(range);
  act(()=>document.dispatchEvent(new Event('selectionchange')));
- expect(host.querySelector('[title="Tamanho da fonte"]').textContent).toBe('48px');
+ expect(host.querySelector('[title="Tamanho da fonte"]').textContent).toBe('50px');
  const item=[...host.querySelectorAll('button')].find(b=>b.textContent==='36px');
  expect(item).toBeDefined();
+});
+test('font menu retains old presets and offers larger sizes through 72px without automatic changes',async()=>{
+ const change=jest.fn();await act(async()=>root.render(<RichTextEditor content="<p>Intacto</p>" onChange={change}/>));
+ const labels=[...host.querySelectorAll('button')].map(b=>b.textContent);
+ for(const size of [10,12,14,16,18,24,36,40,48,60,72])expect(labels).toContain(size+'px');
+ expect(labels).not.toContain('96px');expect(change).not.toHaveBeenCalled();
 });

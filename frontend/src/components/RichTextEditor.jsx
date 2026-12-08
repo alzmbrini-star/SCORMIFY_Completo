@@ -59,6 +59,10 @@ const FONT_SIZES = [
   { name: '18px', value: '18' },
   { name: '24px', value: '24' },
   { name: '36px', value: '36' },
+  { name: '40px', value: '40' },
+  { name: '48px', value: '48' },
+  { name: '60px', value: '60' },
+  { name: '72px', value: '72' },
 ];
 
 // Preset colors
@@ -1157,7 +1161,7 @@ export const RichTextEditor = ({
               {currentFontSize}px
             </button>
           </PopoverTrigger>
-          <PopoverContent className="w-28 bg-slate-800 border-slate-700 p-2" onOpenAutoFocus={e=>e.preventDefault()} onCloseAutoFocus={e=>e.preventDefault()}>
+          <PopoverContent className="w-28 max-h-80 overflow-y-auto bg-slate-800 border-slate-700 p-2" onOpenAutoFocus={e=>e.preventDefault()} onCloseAutoFocus={e=>e.preventDefault()}>
             <div className="space-y-1">
               <Label className="text-xs text-slate-400">Tamanho</Label>
               <div className="space-y-1">

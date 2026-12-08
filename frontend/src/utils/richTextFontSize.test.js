@@ -7,7 +7,7 @@ beforeEach(()=>{
 });
 afterEach(()=>{selection.removeAllRanges();root.remove();document.execCommand=command;});
 function choose(start,a,end,b){const r=document.createRange();r.setStart(start,a);r.setEnd(end,b);selection.removeAllRanges();selection.addRange(r);}
-test.each([10,12,14,16,18,24,36])('%ipx is serialized as exact CSS without changing text or unselected formatting',size=>{
+test.each([10,12,14,16,18,24,36,40,48,60,72])('%ipx is serialized as exact CSS without changing text or unselected formatting',size=>{
  root.innerHTML='<p style="color:red"><strong>Texto grande</strong> continua</p>';
  const text=root.querySelector('strong').firstChild;choose(text,0,text,text.length);
  expect(applyRichTextPixelSize(root,String(size))).toBe(true);
