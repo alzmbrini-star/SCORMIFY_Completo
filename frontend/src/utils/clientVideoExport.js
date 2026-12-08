@@ -9,6 +9,7 @@ import DOMPurify from 'dompurify';
 import { recordCanvasVideo, validateVideoBlob } from './canvasVideoRecorder';
 import { fitVideoRect, fitExportImage } from './videoGeometry';
 import motion from '../lib/timelineMotion';
+import {drawAnnotationShapes} from './annotationVideoShapes';
 import {readyTimelineFonts} from '../lib/timelineFonts';
 
 function absoluteMediaUrl(apiUrl, src) {
@@ -568,6 +569,7 @@ export async function generateVideoClientSide({ apiUrl, projectId, defaultDurati
       slideVideos[idx].forEach(({video, x, y, width, height}) => {
         if (video.readyState >= 2) drawVideoFit(ctx, video, x, y, width, height);
       });
+      drawAnnotationShapes(ctx,slides[idx],localTime,fitVideoRect(slides[idx].width||1920,slides[idx].height||1080,canvasW,canvasH),durations[idx],!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
       onProgress(30 + Math.round(elapsed / totalDuration * 65), `Gravando slide ${idx + 1}/${images.length}... Mantenha esta aba ativa.`);
     },
     onRetry: (type,error) => {

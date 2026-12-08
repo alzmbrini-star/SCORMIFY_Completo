@@ -698,13 +698,14 @@
     if (!gate) return;
     timelinePlayed[idx] = true;
     var timed = Array.from(sec.querySelectorAll('.sp-element-timed'));
-    if (!timed.length) {
+    if (!timed.length && !sec.querySelector('[data-sp-shapes]')) {
       // Section was marked as having timeline but no timed elements survived render.
       // Just mark the gate as completed.
       SP.markClicked(gate);
       return;
     }
     var totalDuration = parseFloat(gate.dataset.sectionDuration || '0') || 0;
+    if(window.ScormifySinglePageShapes)ScormifySinglePageShapes.start(sec);
     var startedAt = Date.now();
     timed.forEach(function(el){
       var st = parseFloat(el.dataset.startTime || '0') || 0;

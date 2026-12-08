@@ -1385,6 +1385,7 @@ async def get_slides_data(
             'backgroundImageFit': slide.get('backgroundImageFit') or 'contain',
             'elements': elements,
             'videoElements': video_elements,
+            'annotations': slide.get('annotations') or [],
             'audioElements': audio_items,
         })
 

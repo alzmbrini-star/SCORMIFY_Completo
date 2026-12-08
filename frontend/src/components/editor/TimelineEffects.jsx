@@ -15,7 +15,7 @@ export default function TimelineEffects({element,onUpdate,slideDuration=10}) {
     {motion.annotationShape(element)&&<div className="space-y-2 border-b pb-2" data-testid="annotation-shape-controls">
       <label className="flex gap-2 items-center"><input type="checkbox" aria-label="Preencher forma" checked={motion.annotationFill(element)!=='none'} onChange={e=>onUpdate({fillColor:e.target.checked?'#7c3aed':'none'})}/>Preencher forma</label>
       <label className="block">Cor de preenchimento<input type="color" aria-label="Cor de preenchimento da forma" className="block h-8 w-full max-w-48" disabled={motion.annotationFill(element)==='none'} value={motion.annotationFill(element)==='none'?'#7c3aed':motion.annotationFill(element)} onInput={e=>onUpdate({fillColor:e.currentTarget.value})}/></label>
-      <label className="flex gap-2 items-center"><input type="checkbox" aria-label="Incluir forma nas exportações em slides" checked={element.includeInExport===true} onChange={e=>onUpdate({includeInExport:e.target.checked})}/>Incluir nas exportações HTML/SCORM em slides</label>
+      <label className="flex gap-2 items-center"><input type="checkbox" aria-label="Incluir forma nas exportações em slides" checked={element.includeInExport===true} onChange={e=>onUpdate({includeInExport:e.target.checked})}/>Incluir nas exportações HTML/SCORM e vídeo</label>
       <p>O preenchimento não altera o contorno. Quadrados são retângulos com lados iguais. Os pontos e o tamanho do objeto são mantidos.</p>
     </div>}
     {element.type==='html'&&<p>Texto formatado: a animação move o bloco inteiro e preserva a formatação e os links. Não anima palavras separadamente.</p>}

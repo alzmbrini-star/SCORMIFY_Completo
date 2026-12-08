@@ -27,6 +27,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from services.image_shadow import image_shadow_css
+from services.annotation_shapes import single_page_shapes, SHAPE_STYLES
 from contextvars import ContextVar
 _PREVIEW_MEDIA=ContextVar('singlepage_preview_media',default=False)
 
@@ -1596,9 +1597,12 @@ def generate_single_page_html(*args,preview_mode=False,output_path=None,document
         document = _generate_single_page_html(*args,**kwargs)
         from services.adaptive_assessment import install_adaptive_engine
         document = install_adaptive_engine(document)
-        from services.timeline_effects import install_fonts
+        from services.timeline_effects import install_fonts, install_motion
         project_doc = args[0] if args else kwargs.get('project_doc',{})
         document = install_fonts(document,project_doc.get('course',{}))
+        if 'class="sp-drawing-shapes"' in document:
+            document = install_motion(document)
+            document = document.replace('</head>','<style id="sp-drawing-shape-styles">'+SHAPE_STYLES+'</style></head>',1)
         if document_transform:
             document = document_transform(document)
         if stream:
@@ -1682,9 +1686,12 @@ def _generate_single_page_html(
     for s_idx, slide in enumerate(slides):
         slide_title = slide.get("title") or f"Seção {s_idx + 1}"
         elements = slide.get("elements", []) or []
+        drawing_shapes_html = single_page_shapes(slide)
         rendered_elements: List[str] = []
         # Detect timeline: any element with startTime > 0 or endTime > 0
         section_max_end_time = 0.0
+        if drawing_shapes_html:
+            section_max_end_time = max(.1,float(slide.get('duration') or 10))
         for el_for_timing in elements:
             try:
                 st = float(el_for_timing.get("startTime") or 0)
@@ -1725,13 +1732,16 @@ def _generate_single_page_html(
         # boxes, buttons, links all appear exactly where they were placed
         # ON TOP of the scene image. Without this, elements fall into the
         # body strip at the bottom and lose their original positioning.
-        use_absolute_positioning = bool(slide.get("backgroundImage"))
+        use_absolute_positioning = bool(slide.get("backgroundImage") or drawing_shapes_html)
         absolute_elements: List[str] = []
         try:
             slide_canvas_w = float(slide.get("width") or 0)
             slide_canvas_h = float(slide.get("height") or 0)
         except (TypeError, ValueError):
             slide_canvas_w = slide_canvas_h = 0
+        if drawing_shapes_html:
+            slide_canvas_w = slide_canvas_w or 1920
+            slide_canvas_h = slide_canvas_h or 1080
 
         for e_idx, el in enumerate(elements):
             # Skip elements that will be composed into the avatar-stage block
@@ -1933,6 +1943,8 @@ def _generate_single_page_html(
             slide_w_for_card = slide_h_for_card = 0
         card_styles = []
         section_class = "sp-section"
+        if drawing_shapes_html:
+            section_class += " sp-has-drawing-shapes"
         if visual_journey:
             section_class += " sp-journey-section"
             # Full-slide HTML games/simulators must never enter a narrative
@@ -2059,20 +2071,22 @@ def _generate_single_page_html(
                 f'    <div class="sp-zoom-stage" style="{stage_style}">\n'
                 f'      {overlay_html}\n'
                 f'      {absolute_elements_html}\n'
+                f'      {drawing_shapes_html}\n'
                 f'    </div>\n'
             )
         else:
             stage_block = (
                 f'    {overlay_html}\n'
                 f'    {absolute_elements_html}\n'
+                f'    {drawing_shapes_html}\n'
             )
 
-        if bg_image_url:
+        if bg_image_url or drawing_shapes_html:
             canvas_w=int(slide_w_for_card) if slide_w_for_card>0 else 1920
             canvas_h=int(slide_h_for_card) if slide_h_for_card>0 else 1080
             visual_fit='contain' if slide.get('gammaSource') or slide.get('_pdfFaithful') or project_doc.get('source')=='ppt' else (slide.get('backgroundImageFit') or 'cover')
             stage_block=(f'<div class="sp-visual-canvas" data-course-visual="true" data-image-label="{_esc(slide_title)}" '
-                f'style="aspect-ratio:{canvas_w}/{canvas_h};background-image:url({_esc(bg_image_url)});background-size:{visual_fit}">'
+                f'style="aspect-ratio:{canvas_w}/{canvas_h};'+(f'background-image:url({_esc(bg_image_url)});' if bg_image_url else '')+f'background-size:{visual_fit}">'
                 f'{stage_block}{bg_avatar_html}</div>')
             bg_avatar_html=''
 
@@ -2856,4 +2870,4 @@ def _BUILD_PAGE(
 # Python LOC stays manageable. Both files are loaded once at import time.
 _RUNTIME_DIR = Path(__file__).parent / 'sp_runtime'
 _CSS = (_RUNTIME_DIR / 'styles.css').read_text(encoding='utf-8')
-_JS = (Path(__file__).parent / 'export_assets' / 'scenario-presentation.js').read_text(encoding='utf-8') + '\n' + (_RUNTIME_DIR / 'runtime.js').read_text(encoding='utf-8')
+_JS = (_RUNTIME_DIR / 'annotation-shapes.js').read_text(encoding='utf-8') + '\n' + (Path(__file__).parent / 'export_assets' / 'scenario-presentation.js').read_text(encoding='utf-8') + '\n' + (_RUNTIME_DIR / 'runtime.js').read_text(encoding='utf-8')
