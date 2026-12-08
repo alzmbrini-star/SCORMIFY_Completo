@@ -19,6 +19,9 @@ import { toast } from 'sonner';
 import { getApiUrl } from '../../../utils/apiUrl';
 import { authHeaders } from '../../../contexts/AuthContext';
 import WhiteboardPlanArt, { WhiteboardIconPreview } from '../../../components/editor/WhiteboardPlanArt';
+import {ensureTimelineFonts} from '../../../lib/timelineFonts';
+
+const CHALK_OPTIONS=[{id:'cabin_sketch',label:'Chalk — Cabin Sketch (giz)',css:'"Cabin Sketch", cursive'},{id:'fredericka_the_great',label:'Chalk — Fredericka the Great (giz)',css:'"Fredericka the Great", serif'}];
 
 const SIZE_PRESETS = [
   { value: 64, label: 'Pequeno (64)' },
@@ -35,7 +38,7 @@ const PALETTE = [
   '#0EA5E9', '#2563EB', '#7C3AED', '#DB2777', '#0D9488',
 ];
 
-function WhiteboardPlanPreview({ plan }) {
+export function WhiteboardPlanPreview({ plan, fontFamily }) {
   const operations = plan?.ops || [];
   return (
     <div className="rounded-md overflow-hidden border border-slate-700 bg-white">
@@ -70,7 +73,7 @@ function WhiteboardPlanPreview({ plan }) {
                 fill={color}
                 fontSize={op.font_size || 80}
                 dominantBaseline="hanging"
-                fontFamily="'Caveat', 'Segoe Print', cursive"
+                fontFamily={CHALK_OPTIONS.find(f=>f.id===fontFamily)?.css||"'Caveat', 'Segoe Print', cursive"}
               >
                 {op.text}
               </text>
@@ -133,6 +136,12 @@ export default function WhiteboardDialog({
   const [speed, setSpeed] = useState(() => _lsRead('speed', 6));
   const [fontSize, setFontSize] = useState(() => _lsRead('fontSize', 96));
   const [fontFamily, setFontFamily] = useState(() => _lsRead('fontFamily', 'caveat'));
+  const [chalkFontError,setChalkFontError]=useState(false);
+  useEffect(()=>{
+    let active=true;setChalkFontError(false);
+    if(open&&CHALK_OPTIONS.some(f=>f.id===fontFamily))ensureTimelineFonts().catch(()=>{if(active)setChalkFontError(true);});
+    return()=>{active=false;};
+  },[open,fontFamily]);
   const [transparent, setTransparent] = useState(() => _lsRead('transparent', false));
   const [eraseAtEnd, setEraseAtEnd] = useState(() => _lsRead('eraseAtEnd', false));
   // Eraser motion pattern. "horizontal" sweeps every stripe left→right.
@@ -682,7 +691,7 @@ export default function WhiteboardDialog({
                     <strong className="text-amber-300">Plano:</strong>
                     <span className="text-slate-200 ml-1">{aiPlan.summary}</span>
                   </div>
-                  <WhiteboardPlanPreview plan={aiPlan} />
+                  <WhiteboardPlanPreview plan={aiPlan} fontFamily={fontFamily} />
                   <WhiteboardPlanArt plan={aiPlan} onChange={setAiPlan} disabled={busy||planBusy}/>
                   {aiPlan.quality && (
                     <div className="text-[10px] text-slate-300 flex flex-wrap items-center gap-2">
@@ -894,7 +903,7 @@ export default function WhiteboardDialog({
                 }}
                 data-testid="whiteboard-text-editor"
                 className="min-h-[120px] max-h-[300px] overflow-y-auto px-3 py-2 text-sm font-mono outline-none focus:bg-slate-900/30"
-                style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}
+                style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word',fontFamily:CHALK_OPTIONS.find(f=>f.id===fontFamily)?.css }}
                 aria-label="Texto a escrever"
               />
             </div>
@@ -921,7 +930,7 @@ export default function WhiteboardDialog({
                 </SelectTrigger>
                 <SelectContent>
                   {fonts.length === 0 && (
-                    <SelectItem value="caveat">Caveat (manuscrita)</SelectItem>
+                    <><SelectItem value="caveat">Caveat (manuscrita)</SelectItem>{CHALK_OPTIONS.map(f=><SelectItem key={f.id} value={f.id}>{f.label}</SelectItem>)}</>
                   )}
                   {fonts.map((f) => (
                     <SelectItem key={f.id} value={f.id} data-testid={`font-opt-${f.id}`}>
@@ -930,6 +939,8 @@ export default function WhiteboardDialog({
                   ))}
                 </SelectContent>
               </Select>
+              {chalkFontError&&<p role="alert" className="text-xs text-amber-400">Não foi possível carregar a fonte Chalk na prévia. Confira a conexão. A renderização usa a fonte do servidor.</p>}
+              {CHALK_OPTIONS.some(f=>f.id===fontFamily)&&<p className="text-xs text-muted-foreground">Aparência de giz, revelada por traços. A mão/caneta selecionada é mantida.</p>}
             </div>
 
             <div>

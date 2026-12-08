@@ -2,6 +2,11 @@ import {getApiUrl} from '../utils/apiUrl';
 const fontCssUrl=()=>getApiUrl()+'/api/editor-fonts.css?v=chalk-v1';
 export const CHALK_FONTS=['Cabin Sketch','Fredericka the Great'];
 export const SPECIAL_FONTS=['Architects Daughter','Indie Flower','Shadows Into Light',...CHALK_FONTS];
+// Runtime-only stylesheet injected by SCORMIFY, never authored course content.
+export function stripEditorFontLink(markup){
+ if(typeof markup!=='string')return markup;
+ return markup.replace(/<link data-scormify-editor-fonts rel="stylesheet" href="[^"<>]*\/api\/editor-fonts\.css\?v=chalk-v1"\s*>/gi,'');
+}
 export function bundledFontsInHtml(markup){
  if(typeof markup!=='string')return [];
  if(markup.startsWith('__B64__:')){try{markup=atob(markup.slice(8));}catch(_){return [];}}

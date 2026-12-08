@@ -4,7 +4,7 @@
  */
 
 import { getApiUrl } from './apiUrl';
-import {withEditorFontLink} from '../lib/timelineFonts';
+import {withEditorFontLink,stripEditorFontLink} from '../lib/timelineFonts';
 import { upgradeAstryxViewport, isAgentAstryxLesson } from './astryxViewport';
 import { resolveHtmlAssetUrls } from './htmlAssetUrls';
 import { assessmentLayout } from '../components/assessment/assessmentLayout';
@@ -50,7 +50,8 @@ export const sanitizeHtmlForDisplay = (htmlContent) => {
  * Alias for backward compatibility
  * Some components use sanitizeHtmlContent instead of sanitizeHtmlForDisplay
  */
-export const sanitizeHtmlContent = sanitizeHtmlForDisplay;
+// Display helpers must not turn authored rich text into a saved HTML page.
+export const sanitizeHtmlContent = htmlContent => stripEditorFontLink(sanitizeHtmlForDisplay(htmlContent));
 
 /**
  * Strip absolute domain from asset URLs, converting them to relative paths.

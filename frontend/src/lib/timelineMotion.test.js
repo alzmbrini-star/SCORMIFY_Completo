@@ -13,6 +13,17 @@ test('drawing shapes share effects around their center without changing points o
  for(const fillColor of [undefined,'none','red','#123456\" onclick=\"x'])expect(motion.annotationFill({fillColor})).toBe('none');
 });
 const rich='<p style="font-size:20px;color:#123456"><strong>Texto grande</strong> <a href="https://example.com">link</a></p>';
+test('Chalk text with an older saved font helper remains animatable without rewriting HTML',()=>{
+ const helper='<link data-scormify-editor-fonts rel="stylesheet" href="https://scormify-app.onrender.com/api/editor-fonts.css?v=chalk-v1">';
+ const markup=helper+'<p style="font-family:&quot;Fredericka the Great&quot;,serif">Ação 🤝</p>';
+ for(const htmlContent of [markup,'__B64__:'+btoa(unescape(encodeURIComponent(markup)))]){
+  const e={type:'html',htmlContent,timelineMotion:{version:1,entrance:'left',duration:1}},before=JSON.stringify(e);
+  expect(motion.supports(e)).toBe(true);expect(motion.frame(e,.5,5,false).x).toBe(-15);expect(JSON.stringify(e)).toBe(before);
+ }
+ for(const suffix of ['<button>Quiz</button>','<script>run()</script>','<div data-case-study="1">Case</div>','<iframe src="x"></iframe>'])expect(motion.supports({type:'html',htmlContent:markup+suffix})).toBe(false);
+ expect(motion.supports({type:'html',htmlContent:helper.replace('rel="stylesheet"','onclick="run()" rel="stylesheet"')+rich})).toBe(false);
+ expect(motion.supports({type:'html',htmlContent:markup,assessmentConfig:{}})).toBe(false);
+});
 test('formatted HTML fragments and legacy encoded exports opt in without rewriting markup',()=>{
  for(const htmlContent of [rich,'__B64__:'+btoa(rich)]){
   const e={type:'html',htmlContent,timelineMotion:{version:1,entrance:'left',duration:1}};

@@ -25,11 +25,11 @@ test('drawing shapes keep fill, stroke and center while animating in the actual 
   expect(JSON.stringify(course)).toBe(before);
  }finally{act(()=>root.unmount());host.remove();jest.useRealTimers();delete global.ResizeObserver;}
 });
-test('actual course preview animates formatted HTML without changing its contents',async()=>{
+test.each([false,true])('actual course preview animates formatted HTML with saved Chalk helper=%s without changing its contents',async(chalk)=>{
  jest.useFakeTimers();
  global.ResizeObserver=class{observe(){}disconnect(){}};
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
- const htmlContent='<p style="font-size:24px;color:#123456"><strong>Texto grande</strong> <a href="https://example.com">link</a></p>';
+  const htmlContent=(chalk?'<link data-scormify-editor-fonts rel="stylesheet" href="/api/editor-fonts.css?v=chalk-v1">':'')+'<p style="font-size:24px;color:#123456;'+(chalk?'font-family:Fredericka the Great':'')+'"><strong>Texto grande</strong> <a href="https://example.com">link</a></p>';
  const course={slides:[{id:'s',width:960,height:540,duration:10,elements:[{id:'rte',type:'html',x:10,y:10,width:700,height:200,htmlContent,timelineMotion:{version:1,entrance:'left',duration:1}}]}]};
  const before=JSON.stringify(course);
  try{
@@ -37,7 +37,7 @@ test('actual course preview animates formatted HTML without changing its content
   const frame=host.querySelector('iframe[title="HTML Content"]');
   expect(frame).not.toBeNull();const wrapper=frame.parentElement;
   expect(wrapper.style.opacity).toBe('0');
-  const documentBefore=frame.getAttribute('srcdoc');expect(documentBefore).toContain(htmlContent);
+  const documentBefore=frame.getAttribute('srcdoc');expect(documentBefore).toContain(htmlContent.slice(htmlContent.indexOf('<p')));
   act(()=>host.querySelector('[aria-label="Reproduzir"]').click());
   act(()=>jest.advanceTimersByTime(500));
   expect(Number(wrapper.style.opacity)).toBeCloseTo(.75);

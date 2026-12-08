@@ -185,6 +185,16 @@ FONT_CATALOG: dict[str, dict] = {
         "label": "Kalam (caligráfica)",
         "style": "handwriting",
     },
+    "cabin_sketch": {
+        "file": "CabinSketch.ttf",
+        "label": "Chalk — Cabin Sketch (giz)",
+        "style": "chalk",
+    },
+    "fredericka_the_great": {
+        "file": "FrederickaTheGreat.ttf",
+        "label": "Chalk — Fredericka the Great (giz)",
+        "style": "chalk",
+    },
 }
 
 

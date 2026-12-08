@@ -17,6 +17,9 @@
         if(cached && cached.raw===raw && cached.didactic===(element.didacticRichText===true))return cached.result;
         var original=raw;
         if(raw.indexOf('__B64__:')===0){try{raw=atob(raw.slice(8));}catch(_){return false;}}
+        // Older Chalk saves included our display-only font link. Ignore only
+        // that exact helper when classifying text; do not relax widget guards.
+        raw=raw.replace(/<link data-scormify-editor-fonts rel="stylesheet" href="[^"<>]*\/api\/editor-fonts\.css\?v=chalk-v1"\s*>/gi,'');
         var result=false;
         // Approved didactic documents retain their existing responsive helpers,
         // but an activity marker still vetoes animation of a protected widget.

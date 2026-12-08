@@ -12,7 +12,7 @@ from services.html_exporter import generate_html_template
 
 def sample():
     return {'slides':[{'id':'s','width':960,'height':540,'duration':5,'elements':[
-        {'id':'h','type':'html','htmlContent':'<p style="font-family:&quot;Cabin Sketch&quot;,cursive;font-size:48px"><strong>Ação 🤝</strong> <a href="https://example.com">link</a></p>'},
+        {'id':'h','type':'html','timelineMotion':{'version':1,'entrance':'left','duration':1},'htmlContent':'<link data-scormify-editor-fonts rel="stylesheet" href="/api/editor-fonts.css?v=chalk-v1"><p style="font-family:&quot;Cabin Sketch&quot;,cursive;font-size:48px"><strong>Ação 🤝</strong> <a href="https://example.com">link</a></p>'},
         {'id':'q','type':'quiz','quizConfig':{'questions':[{'id':'q1','prompt':'Intacta?','options':['Sim','Não'],'correctAnswer':0}]}}
     ]}]}
 
@@ -52,6 +52,7 @@ def test_html_scorm_and_single_page_keep_content_and_embed_chalk(tmp_path):
         assert '@font-face{font-family:"Fredericka the Great"' not in doc
         assert 'data:font/ttf;base64,' in doc
     assert saved['slides'][0]['elements'][0]['htmlContent']==before['slides'][0]['elements'][0]['htmlContent']
+    assert saved['slides'][0]['elements'][0]['timelineMotion']==before['slides'][0]['elements'][0]['timelineMotion']
     assert saved['slides'][0]['elements'][1]['quizConfig']==before['slides'][0]['elements'][1]['quizConfig']
     assert data==before
     # Parse every generated inline script; head insertion must not corrupt JS.

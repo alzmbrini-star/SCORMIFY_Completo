@@ -47,6 +47,18 @@ describe('Timeline clip dragging', () => {
   let root;
   let originalRequestAnimationFrame;
   let originalCancelAnimationFrame;
+  test.each([false,true])('Chalk HTML 1 remains selectable in expanded=%s and only the chosen effect is patched',expanded=>{
+    const htmlContent='<link data-scormify-editor-fonts rel="stylesheet" href="/api/editor-fonts.css?v=chalk-v1"><p style="font-family:Fredericka the Great;font-size:48px"><strong>Esta fonte é legal 🤝</strong></p>';
+    const slide={id:'s',duration:5,elements:[{id:'h',type:'html',htmlContent,startTime:0,endTime:5}],annotations:[{id:'c',type:'circle',points:[{x:1,y:1},{x:30,y:30}]}]},before=JSON.stringify(slide),update=jest.fn();
+    act(()=>root.render(<Timeline slide={slide} expanded={expanded} currentTime={0} onTimeChange={()=>{}} onPlayPause={()=>{}} onUpdateElement={update} onUpdateAnnotation={()=>{}}/>));
+    const select=container.querySelector('[aria-label="Elemento para animar na timeline"]');
+    expect(select.querySelector('option[value="element:h"]').textContent).toBe('HTML 1');
+    expect(select.querySelector('option[value="annotation:c"]')).not.toBeNull();
+    act(()=>{select.value='element:h';select.dispatchEvent(new Event('change',{bubbles:true}));});
+    act(()=>container.querySelector('[aria-label="Usar efeitos da timeline"]').click());
+    expect(update).toHaveBeenCalledWith('h',{timelineMotion:{version:1,entrance:'none',emphasis:'none',exit:'none',duration:.6}});
+    expect(JSON.stringify(slide)).toBe(before);
+  });
   test.each([false,true])('duration slider works in expanded=%s without changing slide contents',expanded=>{
     const slide={id:'s',duration:6,elements:[],annotations:[]},before=JSON.stringify(slide),update=jest.fn();
     act(()=>root.render(<Timeline slide={slide} expanded={expanded} onUpdateSlide={update}/>));
