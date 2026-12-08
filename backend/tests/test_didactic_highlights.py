@@ -7,6 +7,28 @@ from services.didactic_highlights import candidates,patch_plan,prepare_storyboar
 from services.editor_didactic_chat import handle,requested
 
 USER={'user_id':'u','roles':['editor']}
+
+def test_astryx_lessons_allow_metadata_and_exact_image_helper_but_not_apps():
+    from services.astryx_agent import build_elements
+    from services.didactic_highlights import IMAGE_RESIZE_HELPER,eligible,changed_element
+    lesson={'title':'Empatia','type':'content','content':'<p>Escutar antes de julgar.</p>'}
+    element=build_elements(lesson,{},image_url='/image.png')[0]
+    raw=element['htmlContent'].replace('</body>','<script>'+IMAGE_RESIZE_HELPER+'</script></body>')
+    element['htmlContent']=raw
+    assert 'astryx-appearance-data' in raw and eligible(lesson,element)
+    changed=changed_element(element)
+    import re
+    scripts=lambda s:re.findall(r'<script\b[\s\S]*?</script>',s)
+    assert scripts(changed['htmlContent'])==scripts(raw)
+    assert element['htmlContent']==raw
+    for extra in ('<script>startAssessment()</script>','<button>Responder</button>',
+                  '<script src="/app.js"></script>',
+                  '<script id="astryx-appearance-data" type="application/json">invalid</script>',
+                  '<script>'+IMAGE_RESIZE_HELPER+'startAssessment();</script>'):
+        assert not eligible(lesson,{**element,'htmlContent':raw+extra})
+    assert not eligible({**lesson,'assessmentActivity':{'questions':[1]}},element)
+    assert not eligible(lesson,{**element,'astryxDesign':False})
+
 def fixture():
     slides=[{'id':f's{i}','title':f'Tela {i}','elements':[{'id':f'image{i}','type':'image','src':'/original.png','x':0,'y':0,'width':960,'height':540}]} for i in range(31)]
     slides[0]['elements'].extend([

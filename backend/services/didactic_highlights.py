@@ -3,6 +3,30 @@ import copy,hashlib,html,json,re,math
 
 BLOCK=re.compile(r'<style id="scormify-didactic-highlights">[\s\S]*?</style>',re.I)
 PROTECTED={'quiz','scenario','game','simulator','interactive_assessment','assessment','avatar_scene'}
+IMAGE_RESIZE_HELPER="(function(){function mount(){document.querySelectorAll('img').forEach(function(img){img.addEventListener('load',function(){window.dispatchEvent(new Event('resize'));});});}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();})();"
+
+def lesson_markup(raw):
+    """Ignore only Astryx presentation plumbing when checking eligibility.
+
+    This is a scan copy: the proposal must retain every original script byte.
+    Unknown executable scripts still make the lesson ineligible.
+    """
+    from html.parser import HTMLParser
+    class Attributes(HTMLParser):
+        def handle_starttag(self,tag,attrs):self.attrs=dict(attrs)
+    def known(match):
+        parser=Attributes();parser.attrs={};parser.feed(match[1])
+        attrs=parser.attrs;body=match[2].strip()
+        if attrs=={'id':'astryx-appearance-data','type':'application/json'}:
+            try:
+                value=json.loads(body)
+                if isinstance(value,dict):return ''
+            except (ValueError,TypeError):pass
+        if not attrs and body==IMAGE_RESIZE_HELPER:return ''
+        # Existing responsive runtime. No other script ID is exempted.
+        if attrs=={'id':'astryx-viewport-v2'}:return ''
+        return match[0]
+    return re.sub(r'(<script\b[^>]*>)([\s\S]*?)</script\s*>',known,raw,flags=re.I)
 
 def revision(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,default=str).encode()).hexdigest()
@@ -22,7 +46,7 @@ def eligible(slide,element):
     if element.get('type')!='html':return False
     raw=str(element.get('htmlContent') or '')
     # Allow only the known responsive lesson helper; never change apps/players.
-    checked=re.sub(r'<script id="astryx-viewport-v2">[\s\S]*?</script>','',raw,flags=re.I) if element.get('astryxDesign') else raw
+    checked=lesson_markup(raw) if element.get('astryxDesign') else raw
     return bool(re.search(r'<(?:h[1-6]|p|li)\b',checked,re.I)) and not re.search(r'<(?:script|iframe|button|input|form|canvas|video|audio)\b|assessment-data|scenario-data|data-sim-engine',checked,re.I)
 
 def text_of(element):
