@@ -23,3 +23,22 @@ test('all presets produce finite deterministic frames and short clips clamp effe
     for (const time of [0,2,2.025,2.05,2.075,2.1,9]) expect(Object.values(motion.frame(e,time,8,false)).every(Number.isFinite)).toBe(true);
   }
 });
+
+test('exported reading HTML holds after entrance but honors explicit exits and end times',()=>{
+  const old=global.requestAnimationFrame;
+  let scheduled;
+  global.requestAnimationFrame=jest.fn(fn=>{scheduled=fn;});
+  const now=performance.now();jest.spyOn(performance,'now').mockReturnValue(now);
+  try {
+    for(const config of [{},{endTime:5},{timelineMotion:{version:1,entrance:'fade',exit:'left',duration:.45}}]){
+      const node=document.createElement('div');document.body.append(node);
+      const e={type:'html',didacticRichText:true,timelineMotion:{version:1,entrance:'fade',exit:'none',duration:.45},...config};
+      const before=JSON.stringify(e);motion.mount(node,e,5);
+      expect(node.style.opacity).toBe('0');
+      scheduled(now+225);expect(Number(node.style.opacity)).toBeCloseTo(.75);
+      scheduled(now+6000);
+      expect(node.style.visibility).toBe(Object.keys(config).length?'hidden':'visible');
+      expect(JSON.stringify(e)).toBe(before);node.remove();
+    }
+  } finally {global.requestAnimationFrame=old;jest.restoreAllMocks();}
+});

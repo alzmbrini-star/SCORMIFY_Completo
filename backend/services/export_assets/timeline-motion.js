@@ -41,12 +41,17 @@
     function mount(node,element,duration) {
         if (!enabled(element)) return;
         var start=null, reduced=typeof matchMedia==='function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        // Reading blocks with entrance only must remain readable while the
+        // learner stays on the slide. Authored exits and end times still win.
+        var holdReading=element.type==='html' && element.didacticRichText===true && element.endTime==null && (!element.timelineMotion.exit || element.timelineMotion.exit==='none');
         function tick(now) {
             if (!node.isConnected) return;
             var overlay=document.getElementById('start-overlay');
             if (overlay && getComputedStyle(overlay).display!=='none') { start=null;requestAnimationFrame(tick);return; }
             if (start===null) start=now;
-            var time=(now-start)/1000, s=style(element,time,duration,reduced);
+            var time=(now-start)/1000;
+            var displayTime=holdReading?Math.min(time,Math.max(0,number(duration,10)-.001)):time;
+            var s=style(element,displayTime,duration,reduced);
             node.style.opacity=String(s.opacity);node.style.transform=s.transform;
             node.style.visibility=s.opacity===0?'hidden':'visible';
             if (time<=number(element.endTime,duration)) requestAnimationFrame(tick);
