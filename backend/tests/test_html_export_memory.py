@@ -141,6 +141,32 @@ def test_spool_and_atomic_output_cleanup_on_failure(tmp_path):
     assert not list(tmp_path.glob('*.part'))
 
 
+def test_gamified_streamed_player_scripts_remain_valid_with_tutor_html(tmp_path):
+    from html.parser import HTMLParser
+    import shutil,subprocess
+    node=shutil.which('node')
+    if not node:pytest.skip('Node required for exported JavaScript syntax validation')
+    project={'id':'script-regression','enableVlibras':False,'gamification':{'enabled':True},
+      'course':{'slides':[{'id':'s','elements':[{'id':'h','type':'html',
+        'htmlContent':'<html><body><p>Conteúdo preservado</p></body></html>'}]}]}}
+    before=copy.deepcopy(project);path=tmp_path/'gamified.html'
+    asyncio.run(generate_standalone_html(project,str(tmp_path),tutor_config={'courseContext':'<p>Contexto</p></script><script>texto</script>'},output_path=str(path)))
+    class Scripts(HTMLParser):
+        def __init__(self):super().__init__();self.parts=[];self.current=None
+        def handle_starttag(self,tag,attrs):
+            if tag=='script' and dict(attrs).get('type')!='application/json':self.current=''
+        def handle_data(self,data):
+            if self.current is not None:self.current+=data
+        def handle_endtag(self,tag):
+            if tag=='script' and self.current is not None:self.parts.append(self.current);self.current=None
+    parser=Scripts();parser.feed(path.read_text(encoding='utf-8'))
+    for index,source in enumerate(parser.parts):
+        result=subprocess.run([node,'--check'],input=source,capture_output=True,text=True,encoding='utf-8')
+        assert result.returncode==0,f'Export script {index}: {result.stderr[:700]}'
+    assert sum('Gamification.init(' in source for source in parser.parts)==1
+    assert project==before
+
+
 def test_gridfs_upload_receives_file_not_a_full_bytes_copy(tmp_path):
     # Execute the exact route helper without booting app/database integrations.
     source=Path(__file__).resolve().parents[1]/'routes/export.py'

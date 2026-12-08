@@ -309,7 +309,7 @@ def _generate_tutor_block(tutor_config: dict = None) -> str:
     
     from services.player_theme import build_tutor_theme_css
     tutor_theme_css = build_tutor_theme_css(tutor_config.get('theme'))
-    tutor_config_json = json.dumps({**tutor_config, 'cssInlined': True}, ensure_ascii=False)
+    tutor_config_json = json.dumps({**tutor_config, 'cssInlined': True}, ensure_ascii=False).replace('<', '\\u003c')
     
     return f'''
     <style>{tutor_css}\n{tutor_theme_css}</style>
@@ -3889,7 +3889,10 @@ html,body{{background:{canvas}}}
         engine = (Path(__file__).parent / 'export_assets' / 'gamification.js').read_text(encoding='utf-8')
         config_json = json.dumps(gamification_config, ensure_ascii=False).replace('<', '\\u003c')
         block = '<script>' + engine + '\n' + 'document.addEventListener("DOMContentLoaded",function(){Gamification.init(' + config_json + ');});</script>'
-        html = html.replace('</body>', block + '</body>')
+        # Inner-document markup also appears in the player's JS string literals.
+        # Insert once at the actual outer closing body, not inside those strings.
+        before,closing,after = html.rpartition('</body>')
+        html = before + block + closing + after if closing else html + block
     if output_path:
         return write_html_file(output_path, html, sanitized_data)
     return html
