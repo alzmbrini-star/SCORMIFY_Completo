@@ -86,6 +86,24 @@ async def test_editor_preview_requires_explicit_confirmation_is_cas_and_idempote
     db.projects.update_one.assert_not_awaited();assert ask.await_count==1
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('message,entrance',[
+    ('Prepare destaques didáticos com animações suaves de entrada em todo o curso','fade'),
+    ('Prepare destaques didáticos com entradas suaves em todo o curso','fade'),
+    ('Prepare destaques didáticos em todo o curso sem animações suaves','none'),
+    ('Prepare destaques didáticos em todo o curso','none')])
+async def test_explicit_soft_entry_request_is_honored_only_in_proposal(message,entrance):
+    p=fixture();before=copy.deepcopy(p);db=database()
+    ask=AsyncMock(return_value='{"items":[{"key":"0:1","role":"title","entrance":"none"},{"key":"0:2","role":"body","entrance":"none"}]}')
+    out=await handle(db,p,USER,{'message':message},ask)
+    assert p==before and out['ops']==[] and ask.await_count==1
+    write=db.projects.update_one.call_args.args[1]['$set']
+    assert set(write)=={'editorDidacticPreview'}
+    preview=write['editorDidacticPreview']
+    assert all(row['motion']['entrance']==entrance for row in preview['rows'])
+    assert all(row['motion']['duration']==.45 for row in preview['rows'])
+    assert all('.elements.1.' in patch['path'] or '.elements.2.' in patch['path'] for patch in preview['patches'])
+
+@pytest.mark.asyncio
 async def test_no_eligible_pixel_text_no_ai_and_stale_or_foreign_confirmations_rejected():
     p=fixture();db=database();ask=AsyncMock(return_value='{"items":[]}')
     out=await handle(db,p,USER,{'message':'Prepare destaques didáticos no slide atual','currentSlideId':'s1'},ask)

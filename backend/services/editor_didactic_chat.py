@@ -54,6 +54,13 @@ async def handle(database,project,user,data,ask):
         raw=re.sub(r'^```(?:json)?\s*|\s*```$','',raw.strip());roles=json.loads(raw).get('items')
         if not isinstance(roles,list):raise ValueError()
     except (ValueError,TypeError,AttributeError):raise HTTPException(502,'A IA não retornou uma proposta válida. Nada foi aplicado; não repetiremos a chamada automaticamente.')
+    # An explicit gentle-entry request must not be silently downgraded to none
+    # by the role model. This adjusts only the proposal, never the course.
+    soft_entry=bool(re.search(r'(?i)anima[çc][õo]es? suaves?|entradas? suaves?|entrada fade',message))
+    no_entry=bool(re.search(r'(?i)sem (?:anima[çc][ãa]o|anima[çc][õo]es|entradas?)|n[ãa]o (?:anime|animar|incluir anima)',message))
+    if soft_entry and not no_entry:
+        mapped={str(r.get('key')):r for r in roles if isinstance(r,dict)}
+        roles=[{**mapped.get(item['key'],{}),'key':item['key'],'entrance':'fade'} for item in items]
     plan=patch_plan(project['course']['slides'],items,roles)
     if len(json.dumps(plan,ensure_ascii=False).encode())>2_000_000:raise HTTPException(413,'Prévia muito grande. Peça por slide; nenhum conteúdo foi alterado.')
     preview={**plan,'id':str(uuid.uuid4()),'kind':'didactic','userId':owner,'state':'pending','revision':revision(project.get('course')),'expiresAt':(now+timedelta(minutes=30)).isoformat()}
