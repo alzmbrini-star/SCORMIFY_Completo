@@ -13,6 +13,19 @@ globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 let pendingFrame;
 beforeEach(()=>{jest.useFakeTimers();pendingFrame=null;jest.spyOn(performance,'now').mockReturnValue(0);jest.spyOn(window,'requestAnimationFrame').mockImplementation(cb=>{pendingFrame=cb;return 1;});jest.spyOn(window,'cancelAnimationFrame').mockImplementation(()=>{pendingFrame=null;});});
 afterEach(()=>{jest.restoreAllMocks();jest.useRealTimers();});
+
+test.each(['file','embed'])('full preview animates %s video without replacing its player or URL',async(kind)=>{
+ global.ResizeObserver=class{observe(){}disconnect(){}};
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const e={id:'v',type:'video',...(kind==='file'?{src:'assets/original.mp4'}:{embedUrl:'https://iframe.mediadelivery.net/embed/1/2?token=original'}),startTime:0,endTime:6,timelineMotion:{version:1,entrance:'zoom',duration:1,intensity:2}},course={slides:[{id:'s',duration:6,elements:[e]}]},before=JSON.stringify(course);
+ try{
+  await act(async()=>root.render(<CoursePreview course={course} projectId="qa" onClose={()=>{}}/>));
+  const media=host.querySelector(kind==='file'?'video':'iframe[title="Video"]'),src=media.getAttribute('src'),wrapper=media.parentElement.parentElement;
+  act(()=>host.querySelector('[aria-label="Reproduzir"]').click());act(()=>pendingFrame(500));
+  expect(wrapper.style.transform).toContain('scale(0.875)');expect(wrapper.style.opacity).toBe('0.75');
+  expect(host.querySelector(kind==='file'?'video':'iframe[title="Video"]')).toBe(media);expect(media.getAttribute('src')).toBe(src);expect(JSON.stringify(course)).toBe(before);
+ }finally{act(()=>root.unmount());host.remove();delete global.ResizeObserver;}
+});
 test('drawing shapes keep fill, stroke and center while animating in the actual preview',async()=>{
  global.ResizeObserver=class{observe(){}disconnect(){}};
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);

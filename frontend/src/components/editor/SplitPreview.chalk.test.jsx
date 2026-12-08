@@ -31,3 +31,13 @@ test('legacy unfilled drawings remain transparent and protected activities do no
  await act(async()=>root.render(<SplitPreview currentSlideIndex={0} onSlideChange={()=>{}} course={{slides:[{id:'s',duration:10,elements:[element],annotations:[{id:'r',type:'rectangle',points:[{x:1,y:2},{x:30,y:40}]}]}]}}/>));
  expect(host.querySelector('rect').getAttribute('fill')).toBe('none');expect(host.querySelector('iframe').parentElement.style.transform).toBe('');
 });
+
+test.each(['file','embed'])('lateral preview animates the live video wrapper without remounting %s',async(kind)=>{
+ const e={id:'v',type:'video',...(kind==='file'?{src:'assets/test.mp4'}:{embedUrl:'https://iframe.mediadelivery.net/embed/1/2?token=original'}),startTime:0,endTime:6,timelineMotion:{version:1,entrance:'left',duration:1,intensity:2}},course={slides:[{id:'s',duration:6,elements:[e]}]},before=JSON.stringify(course);
+ await act(async()=>root.render(<SplitPreview course={course} currentSlideIndex={0} onSlideChange={()=>{}} projectId="qa"/>));
+ const media=host.querySelector(kind==='file'?'video':'iframe[title="Video"]'),src=media.getAttribute('src');
+ const wrapper=media.parentElement.parentElement;expect(wrapper.style.opacity).toBe('0');
+ act(()=>host.querySelector('[aria-label="Reproduzir"]').click());act(()=>frame(500));
+ expect(wrapper.style.transform).toContain('-30px');expect(wrapper.style.opacity).toBe('0.75');
+ expect(host.querySelector(kind==='file'?'video':'iframe[title="Video"]')).toBe(media);expect(media.getAttribute('src')).toBe(src);expect(JSON.stringify(course)).toBe(before);
+});

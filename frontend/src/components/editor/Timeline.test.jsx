@@ -47,6 +47,16 @@ describe('Timeline clip dragging', () => {
   let root;
   let originalRequestAnimationFrame;
   let originalCancelAnimationFrame;
+  test.each([false,true])('video is selectable in expanded=%s while quiz-video is excluded and sources are preserved',expanded=>{
+    const slide={id:'s',duration:6,elements:[{id:'v',type:'video',embedUrl:'https://iframe.mediadelivery.net/embed/1/2?token=original',startTime:2,endTime:6},{id:'q',type:'video',videoQuizConfig:{checkpoints:[]}}]},before=JSON.stringify(slide),update=jest.fn();
+    act(()=>root.render(<Timeline slide={slide} expanded={expanded} onUpdateElement={update}/>));
+    const select=container.querySelector('[aria-label="Elemento para animar na timeline"]');
+    expect(select.querySelector('option[value="element:v"]').textContent).toBe('Vídeo 1');
+    expect(select.querySelector('option[value="element:q"]')).toBeNull();
+    act(()=>{select.value='element:v';select.dispatchEvent(new Event('change',{bubbles:true}));});
+    act(()=>container.querySelector('[aria-label="Usar efeitos da timeline"]').click());
+    expect(update).toHaveBeenCalledWith('v',{timelineMotion:{version:1,entrance:'none',emphasis:'none',exit:'none',duration:.6}});expect(JSON.stringify(slide)).toBe(before);
+  });
   test.each([false,true])('Chalk HTML 1 remains selectable in expanded=%s and only the chosen effect is patched',expanded=>{
     const htmlContent='<link data-scormify-editor-fonts rel="stylesheet" href="/api/editor-fonts.css?v=chalk-v1"><p style="font-family:Fredericka the Great;font-size:48px"><strong>Esta fonte é legal 🤝</strong></p>';
     const slide={id:'s',duration:5,elements:[{id:'h',type:'html',htmlContent,startTime:0,endTime:5}],annotations:[{id:'c',type:'circle',points:[{x:1,y:1},{x:30,y:30}]}]},before=JSON.stringify(slide),update=jest.fn();

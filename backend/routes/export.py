@@ -1336,6 +1336,7 @@ async def get_slides_data(
                     'y': el.get('y', 0),
                     'width': el.get('width', 200),
                     'height': el.get('height', 200),
+                    **({'element': dict(el)} if (el.get('timelineMotion') or {}).get('version') == 1 else {}),
                 })
 
         # Older whiteboard/Kling generations can attach the finished media to

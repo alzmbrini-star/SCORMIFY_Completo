@@ -22,6 +22,7 @@ export default function TimelineEffects({element,onUpdate,slideDuration=10}) {
       <p>Para mover, pause a reprodução, escolha a ferramenta Selecionar (seta) e arraste a forma no slide. Com a forma em foco, use as setas para ajustes de 1 px ou Shift + seta para 10 px. A posição base aparece durante a edição; os efeitos salvos são mantidos.</p>
     </div>}
     {element.type==='html'&&<p>Texto formatado: a animação move o bloco inteiro e preserva a formatação e os links. Não anima palavras separadamente.</p>}
+    {element.type==='video'&&<p>Vídeo: os efeitos animam a caixa inteira, sem recriar a mídia nem alterar seu áudio, URL ou controles. Início e fim do clipe delimitam sua presença na tela; não recortam o arquivo original. Vídeos com quiz continuam protegidos. Na gravação de vídeo, players externos precisam de um arquivo de vídeo reproduzível; o iframe não é gravado diretamente.</p>}
     {fontError&&<p role="alert">Não foi possível carregar as fontes especiais. Confira a conexão e reabra o Editor antes de escolher uma fonte especial.</p>}
     <label className="flex gap-2 items-center"><input type="checkbox" aria-label="Usar efeitos da timeline" checked={motion.enabled(element)||false}
       onChange={e=>onUpdate({timelineMotion:e.target.checked?{...config,version:1}:null})}/>Usar efeitos da timeline</label>

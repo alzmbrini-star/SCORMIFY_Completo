@@ -41,7 +41,12 @@
     }
     function annotationShape(element) { return !!element && ['circle','rectangle'].indexOf(element.type)>=0 && Array.isArray(element.points) && element.points.length>=2; }
     function annotationFill(element) { return /^#[0-9a-f]{6}$/i.test(element && element.fillColor || '')?element.fillColor:'none'; }
-    function supports(element) { return !!element && (['text','image','shape'].indexOf(element.type) >= 0 || formattedText(element) || annotationShape(element)); }
+    function videoElement(element) {
+        return !!element && element.type==='video' && element.source!=='slidekiln' &&
+            !['assessmentConfig','agentAssessment','quizConfig','scenarioData','gameConfig','videoQuizConfig','guidedActivity','simulatorConfig'].some(function(key){return !!element[key];}) &&
+            !/video-quiz-data|data-(?:case-study|sim-engine|human-simulator|game)/i.test(element.htmlContent||'');
+    }
+    function supports(element) { return !!element && (['text','image','shape'].indexOf(element.type) >= 0 || videoElement(element) || formattedText(element) || annotationShape(element)); }
     function enabled(element) { return supports(element) && element.timelineMotion && element.timelineMotion.version === 1; }
     // Pure playback budgeting: never rewrite an authored duration or clip.
     function timing(element, slideDuration) {
@@ -128,5 +133,5 @@
         }
         tick(performance.now());
     }
-    return {entrances:entrances,exits:exits,emphases:emphases,intensity:intensity,timing:timing,supports:supports,formattedText:formattedText,annotationShape:annotationShape,annotationFill:annotationFill,enabled:enabled,frame:frame,style:style,mount:mount};
+    return {entrances:entrances,exits:exits,emphases:emphases,intensity:intensity,timing:timing,supports:supports,videoElement:videoElement,formattedText:formattedText,annotationShape:annotationShape,annotationFill:annotationFill,enabled:enabled,frame:frame,style:style,mount:mount};
 });

@@ -1,5 +1,16 @@
 import motion from './timelineMotion';
 
+test('ordinary video files and embedded players opt in without touching media; interactive videos remain protected',()=>{
+ for(const media of [{src:'assets/original.mp4'},{embedUrl:'https://iframe.mediadelivery.net/embed/1/2?token=preserved'}]){
+  const e={id:'v',type:'video',...media,muted:false,controls:true,startTime:1,endTime:5,timelineMotion:{version:1,entrance:'left',emphasis:'pulse',exit:'right',duration:1,intensity:2}},before=JSON.stringify(e);
+  expect(motion.supports(e)).toBe(true);expect(motion.frame(e,1.5,6,false)).toMatchObject({x:-30,opacity:.75});
+  expect(motion.frame(e,0,6,false).opacity).toBe(0);expect(motion.frame(e,5,6,false).opacity).toBe(0);
+  expect(JSON.stringify(e)).toBe(before);
+  for(const patch of [{videoQuizConfig:{}},{source:'slidekiln'},{assessmentConfig:{}},{htmlContent:'<script id="video-quiz-data">{}</script>'}])expect(motion.supports({...e,...patch})).toBe(false);
+ }
+ expect(motion.enabled({type:'video',src:'old.mp4',animation:{effect:'fadeIn'}})).toBeFalsy();
+});
+
 test('intensity defaults preserve legacy frames exactly and change only gesture amplitudes',()=>{
  const e={type:'text',rotation:17,style:{opacity:.7},startTime:0,endTime:6,timelineMotion:{version:1,entrance:'diagonal',emphasis:'pulse',exit:'down',duration:1}},before=JSON.stringify(e);
  for(const time of [0,.25,1,1.5,3,5.5,6]){

@@ -1,7 +1,18 @@
 jest.mock('html2canvas',()=>jest.fn());
-import {embeddableImageUrl,drawTimelineLayer} from './clientVideoExport';
+import {embeddableImageUrl,drawTimelineLayer,drawTimelineVideo,syncTimelineVideo} from './clientVideoExport';
 import motion from '../lib/timelineMotion';
 const OriginalRequest=global.Request;
+
+test('live video recording preserves clip timing, intensity, original media and one audio start per clip',()=>{
+ const element={type:'video',src:'original.mp4',x:100,y:30,width:200,height:100,startTime:1,endTime:4,timelineMotion:{version:1,entrance:'left',exit:'fade',duration:1,intensity:2}},before=JSON.stringify(element);
+ const video={readyState:2,videoWidth:200,videoHeight:100,currentTime:0,play:jest.fn(()=>Promise.resolve()),pause:jest.fn()},entry={video,element,frame:{scale:1},x:100,y:30,width:200,height:100},gain=jest.fn();
+ const ctx={save:jest.fn(),restore:jest.fn(),translate:jest.fn(),rotate:jest.fn(),scale:jest.fn(),drawImage:jest.fn()};
+ syncTimelineVideo(entry,.5,5,gain);expect(video.play).not.toHaveBeenCalled();drawTimelineVideo(ctx,entry,.5,5);expect(ctx.drawImage).not.toHaveBeenCalled();
+ syncTimelineVideo(entry,1,5,gain);syncTimelineVideo(entry,1.5,5,gain);expect(video.play).toHaveBeenCalledTimes(1);expect(gain).toHaveBeenLastCalledWith(1);
+ drawTimelineVideo(ctx,entry,1.5,5);expect(ctx.translate).toHaveBeenCalledWith(170,80);expect(ctx.globalAlpha).toBe(.75);
+ syncTimelineVideo(entry,4,5,gain);expect(video.pause).toHaveBeenCalledTimes(1);expect(gain).toHaveBeenLastCalledWith(0);
+ expect(JSON.stringify(element)).toBe(before);
+});
 test('video draws the same timeline transform, opacity and timing as preview',()=>{
  const ctx={save:jest.fn(),restore:jest.fn(),translate:jest.fn(),rotate:jest.fn(),scale:jest.fn(),drawImage:jest.fn()};
  const element={type:'image',x:100,y:30,width:200,height:100,rotation:10,startTime:1,endTime:4,style:{opacity:.8},timelineMotion:{version:1,entrance:'left',exit:'fade',duration:1}};

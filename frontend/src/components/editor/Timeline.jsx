@@ -539,12 +539,12 @@ const Timeline = ({
       </div>
 
       {(onUpdateElement||onUpdateAnnotation)&&<details className="px-3 py-1 border-b border-border text-xs max-h-56 overflow-auto flex-shrink-0" onToggle={e=>setEffectsOpen(e.currentTarget.open)}>
-        <summary className="cursor-pointer">Animar texto, imagem ou forma / fontes especiais</summary>
+        <summary className="cursor-pointer">Animar texto, imagem, vídeo ou forma / fontes especiais</summary>
         <select aria-label="Elemento para animar na timeline" className="bg-background border rounded p-1 my-1" value={effectElementId} onChange={e=>setEffectElementId(e.target.value)}>
           <option value="">Selecione um elemento</option>{elements.map((e,i)=>motion.supports(e)&&onUpdateElement?<option key={'element:'+e.id} value={'element:'+e.id}>{getElementLabel(e,i)}</option>:null)}
           {annotations.map((a,i)=>motion.annotationShape(a)&&onUpdateAnnotation?<option key={'annotation:'+a.id} value={'annotation:'+a.id}>{a.name||getAnnotationLabel(a.type)+' '+(i+1)}</option>:null)}
         </select>
-        {(elements.length>0||annotations.length>0)&&!elements.some(motion.supports)&&!annotations.some(motion.annotationShape)&&<p className="text-muted-foreground">Nenhum texto, imagem ou forma compatível neste slide. Avaliações e HTML interativo permanecem protegidos.</p>}
+        {(elements.length>0||annotations.length>0)&&!elements.some(motion.supports)&&!annotations.some(motion.annotationShape)&&<p className="text-muted-foreground">Nenhum texto, imagem, vídeo ou forma compatível neste slide. Avaliações, vídeos com quiz e HTML interativo permanecem protegidos.</p>}
         <TimelineEffects element={effectElementId.startsWith('annotation:')?annotations.find(a=>'annotation:'+a.id===effectElementId):elements.find(e=>'element:'+e.id===effectElementId)} slideDuration={duration} onUpdate={patch=>{if(effectElementId.startsWith('annotation:'))onUpdateAnnotation(effectElementId.slice(11),patch);else onUpdateElement(effectElementId.slice(8),patch);}}/>
       </details>}
       {/* Timeline Tracks */}

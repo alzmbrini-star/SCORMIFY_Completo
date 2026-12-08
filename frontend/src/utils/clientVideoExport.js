@@ -434,6 +434,8 @@ export async function generateVideoClientSide({ apiUrl, projectId, defaultDurati
           const v = await loadVideo(videoUrl);
           loaded.push({
             video: v,
+            element: vel.element,
+            frame,
             x: vel.x * frame.scale + frame.x,
             y: vel.y * frame.scale + frame.y,
             width: vel.width * frame.scale,
@@ -515,7 +517,9 @@ export async function generateVideoClientSide({ apiUrl, projectId, defaultDurati
   }
 
   const durations = slides.map((slide, idx) => Math.max(Number(slide.duration) || defaultDuration,
-    ...slideVideos[idx].map(({video}) => Number.isFinite(video.duration) ? video.duration : 0),
+    ...slideVideos[idx].map(({video,element}) => motion.enabled(element) ?
+      (element.endTime ?? ((Number(element.startTime)||0)+(Number.isFinite(video.duration)?video.duration:0))) :
+      (Number.isFinite(video.duration) ? video.duration : 0)),
     ...slideAudioBuffers[idx].map(({buffer, startTime}) => startTime + buffer.duration)));
   const totalDuration = durations.reduce((sum, value) => sum + value, 0);
   const hasAudio = Boolean(globalAudioBuf || videoGains.size || slideAudioBuffers.some(list => list.length));
@@ -525,7 +529,7 @@ export async function generateVideoClientSide({ apiUrl, projectId, defaultDurati
     sources.splice(0).forEach(source => { try { source.stop(); } catch (_) { /* already ended */ } });
     try { silentClock?.stop(); } catch (_) { /* noop */ }
     silentClock = null;
-    slideVideos.flat().forEach(({video}) => { video.pause(); videoGains.get(video)?.gain.setValueAtTime(0, audioCtx.currentTime); });
+    slideVideos.flat().forEach(entry => { entry.timelineActive=false;entry.video.pause();videoGains.get(entry.video)?.gain.setValueAtTime(0, audioCtx.currentTime); });
     current = -1;
     recording = false;
   }
@@ -552,7 +556,10 @@ export async function generateVideoClientSide({ apiUrl, projectId, defaultDurati
       if (recording && idx !== current) {
         if (current >= 0) slideVideos[current].forEach(({video}) => { video.pause(); videoGains.get(video)?.gain.setValueAtTime(0, audioCtx.currentTime); });
         current = idx;
-        slideVideos[idx].forEach(({video}) => {
+        slideVideos[idx].forEach(entry => {
+          const {video,element}=entry;
+          entry.timelineActive=false;
+          if(motion.enabled(element))return;
           video.currentTime = 0; video.muted = true;
           videoGains.get(video)?.gain.setValueAtTime(1, audioCtx.currentTime);
           video.play().catch(error => console.warn('[VideoExport] Reprodução de vídeo:', error.message));
@@ -566,8 +573,12 @@ export async function generateVideoClientSide({ apiUrl, projectId, defaultDurati
       ctx.drawImage(images[idx], 0, 0, canvasW, canvasH);
       const localTime=elapsed-(boundary-durations[idx]);
       (motionLayers[idx]||[]).forEach(layer=>drawTimelineLayer(ctx,layer,localTime,durations[idx]));
-      slideVideos[idx].forEach(({video, x, y, width, height}) => {
-        if (video.readyState >= 2) drawVideoFit(ctx, video, x, y, width, height);
+      slideVideos[idx].forEach(entry => {
+        const {video,x,y,width,height,element}=entry;
+        if(motion.enabled(element)) {
+          syncTimelineVideo(entry,localTime,durations[idx],value=>videoGains.get(video)?.gain.setValueAtTime(value,audioCtx.currentTime));
+          drawTimelineVideo(ctx,entry,localTime,durations[idx]);
+        } else if (video.readyState >= 2) drawVideoFit(ctx, video, x, y, width, height);
       });
       drawAnnotationShapes(ctx,slides[idx],localTime,fitVideoRect(slides[idx].width||1920,slides[idx].height||1080,canvasW,canvasH),durations[idx],!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
       onProgress(30 + Math.round(elapsed / totalDuration * 65), `Gravando slide ${idx + 1}/${images.length}... Mantenha esta aba ativa.`);
@@ -604,4 +615,30 @@ export function drawTimelineLayer(ctx,{element,bitmap,frame},time,duration) {
   ctx.save();ctx.globalAlpha=f.opacity;
   ctx.translate(x+width/2,y+height/2);ctx.rotate(f.rotation*Math.PI/180);ctx.scale(f.scale,f.scale);
   ctx.drawImage(bitmap,-width/2,-height/2,width,height);ctx.restore();
+}
+
+// Animate the live video surface, not a screenshot of its first frame. Audio
+// starts/stops with the authored clip; visual fades do not rewrite the audio.
+export function syncTimelineVideo(entry,time,duration,setGain) {
+  const {video,element}=entry,budget=motion.timing(element,duration);
+  const active=element.visible!==false && time>=budget.start && time<budget.end;
+  if(active && !entry.timelineActive){
+    entry.timelineActive=true;video.currentTime=Math.max(0,time-budget.start);video.muted=true;
+    setGain(element.muted===true?0:1);
+    video.play().catch(error=>console.warn('[VideoExport] Reprodução de vídeo:',error.message));
+  } else if(!active && entry.timelineActive){entry.timelineActive=false;video.pause();setGain(0);}
+}
+
+export function drawTimelineVideo(ctx,{video,element,frame,x,y,width,height},time,duration) {
+  const f=motion.frame(element,time,duration,!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  if(f.opacity<=0 || video.readyState<2)return;
+  ctx.save();ctx.globalAlpha=f.opacity;
+  ctx.translate(x+width/2+f.x*frame.scale,y+height/2+f.y*frame.scale);
+  ctx.rotate(f.rotation*Math.PI/180);ctx.scale(f.scale,f.scale);
+  if(element.objectFit==='cover' && video.videoWidth && video.videoHeight){
+    ctx.beginPath();ctx.rect(-width/2,-height/2,width,height);ctx.clip();
+    const size=fitVideoRect(video.videoWidth,video.videoHeight,width,height,'cover');
+    ctx.drawImage(video,-width/2+size.x,-height/2+size.y,size.width,size.height);
+  } else drawVideoFit(ctx,video,-width/2,-height/2,width,height);
+  ctx.restore();
 }
