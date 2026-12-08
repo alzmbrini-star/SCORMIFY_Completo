@@ -63,6 +63,7 @@ const SlideCanvas = ({
   slide,
   selectedElementId,
   onSelectElement,
+  onSelectAnnotation,
   onUpdateElement,
   onDeleteElement,
   onCopyElement,
@@ -100,6 +101,7 @@ const SlideCanvas = ({
   const textareaRef = useRef(null);
   const [scale, setScale] = useState(1);
   const [selectedAnnotationId, setSelectedAnnotationId] = useState(null);
+  useEffect(()=>{onSelectAnnotation?.(selectedAnnotationId);},[selectedAnnotationId,onSelectAnnotation]);
   
   // Local state for element positions during drag/resize (optimistic updates)
   const [localElementUpdates, setLocalElementUpdates] = useState({});
@@ -1420,7 +1422,8 @@ const SlideCanvas = ({
           return (
           <g 
             key={annotation.id}
-            style={{ cursor: annotationMode ? 'default' : 'pointer', pointerEvents: annotationMode ? 'none' : 'all' }}
+            data-testid={'annotation-shape-'+annotation.id}
+            style={{ cursor: annotationMode ? 'default' : 'pointer', pointerEvents: annotationMode ? 'none' : 'all',...(motion.enabled(annotation)&&(timelineIsPlaying||timelineTime>0)?motion.style(annotation,timelineTime,slide.duration,window.matchMedia?.('(prefers-reduced-motion: reduce)').matches):{}) }}
             onClick={(e) => {
               if (annotationMode) return;
               e.stopPropagation();
@@ -1493,7 +1496,7 @@ const SlideCanvas = ({
                   ry={ry}
                   stroke={annotation.color}
                   strokeWidth={annotation.strokeWidth}
-                  fill="none"
+                  fill={motion.annotationFill(annotation)}
                   style={{ pointerEvents: 'none' }}
                 />
               );
@@ -1506,7 +1509,7 @@ const SlideCanvas = ({
                 height={Math.abs(annotation.points[1].y - annotation.points[0].y)}
                 stroke={annotation.color}
                 strokeWidth={annotation.strokeWidth}
-                fill="none"
+                fill={motion.annotationFill(annotation)}
                 style={{ pointerEvents: 'none' }}
               />
             )}

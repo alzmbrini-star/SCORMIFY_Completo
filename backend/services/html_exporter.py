@@ -2602,13 +2602,14 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
                 if (slide.annotations && slide.annotations.length > 0) {{
                     html += '<svg class="annotations-layer" viewBox="0 0 ' + slideWidth + ' ' + slideHeight + '" preserveAspectRatio="none">';
                     slide.annotations.forEach(function(ann, annIndex) {{
+                        if(window.ScormifyTimelineMotion && ScormifyTimelineMotion.annotationShape(ann) && ann.includeInExport===false)return;
                         var color = ann.color || '#EF4444';
                         var strokeWidth = ann.strokeWidth || 3;
                         
                         // Check if annotation has timeline settings
                         var startTime = ann.startTime || 0;
                         var endTime = (ann.endTime !== undefined && ann.endTime !== null) ? ann.endTime : slideDuration;
-                        var initiallyHidden = startTime > 0;
+                        var initiallyHidden = startTime > 0 && !(window.ScormifyTimelineMotion && ScormifyTimelineMotion.enabled(ann));
                         var hideStyle = initiallyHidden ? ' style="display:none;"' : '';
                         var annId = 'annotation-' + annIndex;
                         
@@ -2630,14 +2631,14 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
                             var cy = (ann.points[0].y + ann.points[1].y) / 2;
                             var rx = Math.abs(ann.points[1].x - ann.points[0].x) / 2;
                             var ry = Math.abs(ann.points[1].y - ann.points[0].y) / 2;
-                            html += '<ellipse id="' + annId + '" data-start-time="' + startTime + '" data-end-time="' + endTime + '" cx="' + cx + '" cy="' + cy + '" rx="' + rx + '" ry="' + ry + '" stroke="' + color + '" stroke-width="' + strokeWidth + '" fill="none"' + hideStyle + '/>';
+                            html += '<ellipse id="' + annId + '" data-start-time="' + startTime + '" data-end-time="' + endTime + '" cx="' + cx + '" cy="' + cy + '" rx="' + rx + '" ry="' + ry + '" stroke="' + color + '" stroke-width="' + strokeWidth + '" fill="' + (window.ScormifyTimelineMotion?ScormifyTimelineMotion.annotationFill(ann):'none') + '"' + hideStyle + '/>';
                         }}
                         else if (ann.type === 'rectangle' && ann.points && ann.points.length >= 2) {{
                             var x = Math.min(ann.points[0].x, ann.points[1].x);
                             var y = Math.min(ann.points[0].y, ann.points[1].y);
                             var w = Math.abs(ann.points[1].x - ann.points[0].x);
                             var h = Math.abs(ann.points[1].y - ann.points[0].y);
-                            html += '<rect id="' + annId + '" data-start-time="' + startTime + '" data-end-time="' + endTime + '" x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" stroke="' + color + '" stroke-width="' + strokeWidth + '" fill="none"' + hideStyle + '/>';
+                            html += '<rect id="' + annId + '" data-start-time="' + startTime + '" data-end-time="' + endTime + '" x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" stroke="' + color + '" stroke-width="' + strokeWidth + '" fill="' + (window.ScormifyTimelineMotion?ScormifyTimelineMotion.annotationFill(ann):'none') + '"' + hideStyle + '/>';
                         }}
                     }});
                     html += '</svg>';
@@ -2950,6 +2951,11 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
                         var annotation = document.getElementById('annotation-' + annIndex);
                         
                         if (annotation) {{
+                            if(window.ScormifyTimelineMotion && ScormifyTimelineMotion.enabled(ann)) {{
+                                if(mediaTimeline)mediaTimeline.add(annotation,ann,1);
+                                else ScormifyTimelineMotion.mount(annotation,ann,slideDuration);
+                                return;
+                            }}
                             if (mediaTimeline) {{
                                 mediaTimeline.add(annotation, ann, 1);
                                 return;

@@ -1,4 +1,17 @@
 import motion from './timelineMotion';
+test('drawing shapes share effects around their center without changing points or stroke',()=>{
+ for(const type of ['circle','rectangle']){
+  const e={id:'draw',type,points:[{x:300,y:200},{x:100,y:80}],color:'#abcdef',strokeWidth:4,fillColor:'#123456',timelineMotion:{version:1,entrance:'zoom',emphasis:'pulse',duration:.5}};
+  const before=JSON.stringify(e);
+  expect(motion.supports(e)).toBe(true);expect(motion.annotationFill(e)).toBe('#123456');
+  expect(motion.style(e,.25,6,false)).toMatchObject({transformOrigin:'200px 140px',transformBox:'view-box'});
+  expect(motion.style(e,.25,6,true).transform).toContain('scale(1)');
+  expect(JSON.stringify(e)).toBe(before);
+ }
+ for(const type of ['arrow','freehand','quiz'])expect(motion.supports({type,points:[{},{}]})).toBe(false);
+ expect(motion.supports({type:'rectangle',points:[]})).toBe(false);
+ for(const fillColor of [undefined,'none','red','#123456\" onclick=\"x'])expect(motion.annotationFill({fillColor})).toBe('none');
+});
 const rich='<p style="font-size:20px;color:#123456"><strong>Texto grande</strong> <a href="https://example.com">link</a></p>';
 test('formatted HTML fragments and legacy encoded exports opt in without rewriting markup',()=>{
  for(const htmlContent of [rich,'__B64__:'+btoa(rich)]){

@@ -9,6 +9,20 @@ afterEach(()=>{act(()=>root.unmount());host.remove();});
 const control=name=>host.querySelector('[aria-label="'+name+'"]');
 const click=name=>act(()=>control(name).click());
 const change=(name,value)=>act(()=>{control(name).value=value;control(name).dispatchEvent(new Event('change',{bubbles:true}));});
+test('drawing fill and export opt-in patch only chosen fields and retain transparent legacy defaults',()=>{
+ const e={id:'draw',type:'rectangle',points:[{x:10,y:20},{x:50,y:60}],color:'#ffffff',includeInExport:false},update=jest.fn(),before=JSON.stringify(e);
+ act(()=>root.render(<TimelineEffects element={e} onUpdate={update}/>));
+ expect(control('Preencher forma').checked).toBe(false);expect(control('Cor de preenchimento da forma').disabled).toBe(true);expect(update).not.toHaveBeenCalled();
+ click('Preencher forma');expect(update).toHaveBeenLastCalledWith({fillColor:'#7c3aed'});
+ act(()=>root.render(<TimelineEffects element={{...e,fillColor:'#123456'}} onUpdate={update}/>));
+ click('Preencher forma');expect(update).toHaveBeenLastCalledWith({fillColor:'none'});
+ click('Incluir forma nas exportações em slides');expect(update).toHaveBeenLastCalledWith({includeInExport:true});
+ const color=control('Cor de preenchimento da forma');
+ act(()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(color,'#fedcba');color.dispatchEvent(new Event('input',{bubbles:true}));});
+ expect(update).toHaveBeenLastCalledWith({fillColor:'#fedcba'});
+ click('Usar efeitos da timeline');expect(update.mock.calls.at(-1)[0]).toHaveProperty('timelineMotion.version',1);
+ expect(JSON.stringify(e)).toBe(before);
+});
 test('opt-in controls preserve legacy effects and style when selecting a font',()=>{
  const element={id:'e',type:'text',content:'Original',animation:{effect:'fadeIn'},style:{fontSize:22,fontColor:'#fff'}};
  const before=JSON.stringify(element),update=jest.fn();

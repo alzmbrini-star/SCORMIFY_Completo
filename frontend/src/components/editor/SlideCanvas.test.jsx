@@ -22,6 +22,16 @@ describe('SlideCanvas element interactions', () => {
   let onUpdateElement;
   let onDeleteElement;
 
+  test('drawing selection reaches Properties and renders fill without changing geometry',()=>{
+    const onSelectAnnotation=jest.fn(),onSelectElement=jest.fn();
+    const annotation={id:'draw',type:'rectangle',points:[{x:10,y:20},{x:110,y:90}],color:'#ffffff',fillColor:'#123456',strokeWidth:3};
+    act(()=>root.render(<SlideCanvas slide={{id:'s',width:960,height:540,duration:6,elements:[],annotations:[annotation]}} onSelectElement={onSelectElement} onSelectAnnotation={onSelectAnnotation}/>));
+    const node=container.querySelector('[data-testid="annotation-shape-draw"]');
+    expect(node.querySelector('rect[fill="#123456"]').getAttribute('width')).toBe('100');
+    act(()=>node.dispatchEvent(new MouseEvent('click',{bubbles:true})));
+    expect(onSelectAnnotation).toHaveBeenLastCalledWith('draw');expect(onSelectElement).toHaveBeenLastCalledWith(null);
+  });
+
   const slide = {
     id: 'slide-1',
     width: 960,

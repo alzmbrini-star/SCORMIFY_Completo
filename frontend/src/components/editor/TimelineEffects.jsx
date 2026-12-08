@@ -4,7 +4,7 @@ import {ensureTimelineFonts, SPECIAL_FONTS} from '../../lib/timelineFonts';
 
 export default function TimelineEffects({element,onUpdate,slideDuration=10}) {
   const [fontError,setFontError]=useState(false);
-  useEffect(()=>{let mounted=true;ensureTimelineFonts().catch(()=>{if(mounted)setFontError(true);});return()=>{mounted=false;};},[]);
+  useEffect(()=>{let mounted=true;setFontError(false);if(element?.type==='text')ensureTimelineFonts().catch(()=>{if(mounted)setFontError(true);});return()=>{mounted=false;};},[element?.type]);
   if (!element || !motion.supports(element)) return null;
   const config=element.timelineMotion || {version:1,entrance:'none',emphasis:'none',exit:'none',duration:.6};
   const update=(key,value)=>onUpdate({timelineMotion:{...config,version:1,[key]:value}});
@@ -12,6 +12,12 @@ export default function TimelineEffects({element,onUpdate,slideDuration=10}) {
   const seconds=n=>n.toFixed(2).replace('.',',');
   return <fieldset className="space-y-2 p-2 border border-border rounded text-xs" data-testid="timeline-effects">
     <legend>Efeitos prontos e fontes</legend>
+    {motion.annotationShape(element)&&<div className="space-y-2 border-b pb-2" data-testid="annotation-shape-controls">
+      <label className="flex gap-2 items-center"><input type="checkbox" aria-label="Preencher forma" checked={motion.annotationFill(element)!=='none'} onChange={e=>onUpdate({fillColor:e.target.checked?'#7c3aed':'none'})}/>Preencher forma</label>
+      <label className="block">Cor de preenchimento<input type="color" aria-label="Cor de preenchimento da forma" className="block h-8 w-full max-w-48" disabled={motion.annotationFill(element)==='none'} value={motion.annotationFill(element)==='none'?'#7c3aed':motion.annotationFill(element)} onInput={e=>onUpdate({fillColor:e.currentTarget.value})}/></label>
+      <label className="flex gap-2 items-center"><input type="checkbox" aria-label="Incluir forma nas exportações em slides" checked={element.includeInExport===true} onChange={e=>onUpdate({includeInExport:e.target.checked})}/>Incluir nas exportações HTML/SCORM em slides</label>
+      <p>O preenchimento não altera o contorno. Quadrados são retângulos com lados iguais. Os pontos e o tamanho do objeto são mantidos.</p>
+    </div>}
     {element.type==='html'&&<p>Texto formatado: a animação move o bloco inteiro e preserva a formatação e os links. Não anima palavras separadamente.</p>}
     {fontError&&<p role="alert">Não foi possível carregar as fontes especiais. Confira a conexão e reabra o Editor antes de escolher uma fonte especial.</p>}
     <label className="flex gap-2 items-center"><input type="checkbox" aria-label="Usar efeitos da timeline" checked={motion.enabled(element)||false}

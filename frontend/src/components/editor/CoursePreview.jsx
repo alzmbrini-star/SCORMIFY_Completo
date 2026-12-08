@@ -1053,7 +1053,7 @@ const CoursePreview = ({ course, projectId, onClose }) => {
                 const endTime = a.endTime ?? slideDuration;
                 return currentTime >= startTime && currentTime < endTime;
               }).map((annotation) => (
-                <g key={annotation.id}>
+                <g key={annotation.id} data-testid={'preview-annotation-'+annotation.id} style={motion.enabled(annotation)?motion.style(annotation,currentTime,slideDuration,window.matchMedia?.('(prefers-reduced-motion: reduce)').matches):undefined}>
                   {annotation.type === 'freehand' && annotation.points?.length > 0 && (
                     <path
                       d={`M ${annotation.points[0].x} ${annotation.points[0].y} ${annotation.points.slice(1).map(p => `L ${p.x} ${p.y}`).join(' ')}`}
@@ -1102,7 +1102,7 @@ const CoursePreview = ({ course, projectId, onClose }) => {
                         ry={ry}
                         stroke={annotation.color || '#EF4444'}
                         strokeWidth={annotation.strokeWidth || 3}
-                        fill="none"
+                        fill={motion.annotationFill(annotation)}
                       />
                     );
                   })()}
@@ -1114,7 +1114,7 @@ const CoursePreview = ({ course, projectId, onClose }) => {
                       height={Math.abs(annotation.points[1].y - annotation.points[0].y)}
                       stroke={annotation.color || '#EF4444'}
                       strokeWidth={annotation.strokeWidth || 3}
-                      fill="none"
+                      fill={motion.annotationFill(annotation)}
                     />
                   )}
                 </g>

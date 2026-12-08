@@ -35,7 +35,9 @@
         if(formattedCache)formattedCache.set(element,{raw:original,didactic:element.didacticRichText===true,result:result});
         return result;
     }
-    function supports(element) { return !!element && (['text','image','shape'].indexOf(element.type) >= 0 || formattedText(element)); }
+    function annotationShape(element) { return !!element && ['circle','rectangle'].indexOf(element.type)>=0 && Array.isArray(element.points) && element.points.length>=2; }
+    function annotationFill(element) { return /^#[0-9a-f]{6}$/i.test(element && element.fillColor || '')?element.fillColor:'none'; }
+    function supports(element) { return !!element && (['text','image','shape'].indexOf(element.type) >= 0 || formattedText(element) || annotationShape(element)); }
     function enabled(element) { return supports(element) && element.timelineMotion && element.timelineMotion.version === 1; }
     // Pure playback budgeting: never rewrite an authored duration or clip.
     function timing(element, slideDuration) {
@@ -87,7 +89,13 @@
     }
     function style(element,time,duration,reduced) {
         var f=frame(element,time,duration,reduced);
-        return {opacity:f.opacity,transform:'translate('+f.x+'px,'+f.y+'px) rotate('+f.rotation+'deg) scale('+f.scale+')'};
+        var result={opacity:f.opacity,transform:'translate('+f.x+'px,'+f.y+'px) rotate('+f.rotation+'deg) scale('+f.scale+')'};
+        if(annotationShape(element)) {
+            var a=element.points[0],b=element.points[1];
+            result.transformOrigin=((number(a.x,0)+number(b.x,0))/2)+'px '+((number(a.y,0)+number(b.y,0))/2)+'px';
+            result.transformBox='view-box';
+        }
+        return result;
     }
     function mount(node,element,duration) {
         if (!enabled(element)) return;
@@ -104,10 +112,11 @@
             var displayTime=holdReading?Math.min(time,Math.max(0,number(duration,10)-.001)):time;
             var s=style(element,displayTime,duration,reduced);
             node.style.opacity=String(s.opacity);node.style.transform=s.transform;
+            if(s.transformOrigin){node.style.transformOrigin=s.transformOrigin;node.style.transformBox=s.transformBox;}
             node.style.visibility=s.opacity===0?'hidden':'visible';
             if (time<=number(element.endTime,duration)) requestAnimationFrame(tick);
         }
         tick(performance.now());
     }
-    return {entrances:entrances,exits:exits,emphases:emphases,timing:timing,supports:supports,formattedText:formattedText,enabled:enabled,frame:frame,style:style,mount:mount};
+    return {entrances:entrances,exits:exits,emphases:emphases,timing:timing,supports:supports,formattedText:formattedText,annotationShape:annotationShape,annotationFill:annotationFill,enabled:enabled,frame:frame,style:style,mount:mount};
 });

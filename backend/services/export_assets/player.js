@@ -1070,6 +1070,12 @@ var CoursePlayer = (function() {
                 if (annotation.includeInExport) {
                     var annotationEl = renderAnnotation(container, annotation);
                     if (annotationEl) {
+                        if (window.ScormifyTimelineMotion && ScormifyTimelineMotion.enabled(annotation)) {
+                            var shapeNode=annotationEl.querySelector('[data-annotation-motion]')||annotationEl;
+                            if(mediaTimeline)mediaTimeline.add(shapeNode,annotation,1);
+                            else ScormifyTimelineMotion.mount(shapeNode,annotation,slideDuration);
+                            return;
+                        }
                         // Check if annotation has timeline settings
                         var startTime = annotation.startTime || 0;
                         var endTime = annotation.endTime !== undefined && annotation.endTime !== null ? annotation.endTime : slideDuration;
@@ -1968,7 +1974,7 @@ var CoursePlayer = (function() {
             ellipse.setAttribute('ry', ry);
             ellipse.setAttribute('stroke', color);
             ellipse.setAttribute('stroke-width', strokeWidth);
-            ellipse.setAttribute('fill', 'none');
+            ellipse.setAttribute('fill', window.ScormifyTimelineMotion?ScormifyTimelineMotion.annotationFill(annotation):'none');
             svg.appendChild(ellipse);
         }
         else if ((shapeType === 'rectangle' || shapeType === 'rect') && points.length >= 2) {
@@ -1983,10 +1989,16 @@ var CoursePlayer = (function() {
             rect.setAttribute('height', height);
             rect.setAttribute('stroke', color);
             rect.setAttribute('stroke-width', strokeWidth);
-            rect.setAttribute('fill', 'none');
+            rect.setAttribute('fill', window.ScormifyTimelineMotion?ScormifyTimelineMotion.annotationFill(annotation):'none');
             svg.appendChild(rect);
         }
         
+        if(window.ScormifyTimelineMotion && ScormifyTimelineMotion.annotationShape(annotation)){
+            var shapeGroup=document.createElementNS('http://www.w3.org/2000/svg','g');
+            shapeGroup.setAttribute('data-annotation-motion',annotation.id||'shape');
+            while(svg.firstChild)shapeGroup.appendChild(svg.firstChild);
+            svg.appendChild(shapeGroup);
+        }
         container.appendChild(svg);
         return svg; // Return the created element for timeline control
     }

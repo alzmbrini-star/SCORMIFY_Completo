@@ -157,6 +157,7 @@ import { getThumbAssetUrl, formatDuration, formatDateTime, formatTime, getStatus
 import SortableSlideItem from './Editor/components/SortableSlideItem';
 import SortableLayerItem from './Editor/components/SortableLayerItem';
 import { ElementProperties } from './Editor/components/ElementProperties';
+import TimelineEffects from '../components/editor/TimelineEffects';
 import { SlideProperties } from './Editor/components/SlideProperties';
 import { useHeygenIntegration } from './Editor/hooks/useHeygenIntegration';
 import { useEditorExport } from './Editor/hooks/useEditorExport';
@@ -321,6 +322,7 @@ export default function Editor() {
   const [annotationColor, setAnnotationColor] = useState('#EF4444');
   const [annotationStrokeWidth, setAnnotationStrokeWidth] = useState(2);
   const [selectedAnnotationId, setSelectedAnnotationId] = useState(null);
+  const selectedGeometricAnnotation=currentSlide?.annotations?.find(a=>a.id===selectedAnnotationId&&['circle','rectangle'].includes(a.type));
   const [showTimeline, setShowTimeline] = useState(true);
   const [showTimelineExpanded, setShowTimelineExpanded] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -2140,7 +2142,8 @@ export default function Editor() {
               <SlideCanvas
                 slide={currentSlide}
                 selectedElementId={selectedElementId}
-                onSelectElement={setSelectedElementId}
+                onSelectElement={id=>{setSelectedElementId(id);if(id)setSelectedAnnotationId(null);}}
+                onSelectAnnotation={setSelectedAnnotationId}
                 onUpdateElement={(elementId, data) => {
                   if (currentSlide?.id) {
                     updateElement(currentSlide.id, elementId, data);
@@ -2235,6 +2238,8 @@ export default function Editor() {
                       slideDuration={currentSlide?.duration ?? 10}
                       projectId={currentProject?.id}
                     />
+                  ) : selectedGeometricAnnotation ? (
+                    <div className="p-4 min-w-0 space-y-3"><h4 className="text-sm font-medium">Forma geométrica</h4><TimelineEffects element={selectedGeometricAnnotation} slideDuration={currentSlide?.duration??10} onUpdate={patch=>updateAnnotation(currentSlide.id,selectedGeometricAnnotation.id,patch)}/></div>
                   ) : currentSlide ? (
                     <SlideProperties
                       slide={currentSlide}
@@ -2396,7 +2401,7 @@ export default function Editor() {
                               className={`flex items-center gap-2 p-2 rounded cursor-pointer group ${
                                 selectedAnnotationId === annotation.id ? 'bg-primary/10' : 'hover:bg-muted'
                               }`}
-                              onClick={() => setSelectedAnnotationId(annotation.id)}
+                              onClick={() => {setSelectedElementId(null);setSelectedAnnotationId(annotation.id);}}
                             >
                               {annotation.type === 'arrow' && <ArrowRight className="w-4 h-4 text-orange-500" />}
                               {annotation.type === 'circle' && <Circle className="w-4 h-4 text-blue-500" />}

@@ -48,6 +48,16 @@ describe('Timeline clip dragging', () => {
   let originalRequestAnimationFrame;
   let originalCancelAnimationFrame;
 
+  test('shape selector dispatches to annotations even when IDs collide with elements',()=>{
+    const onUpdateElement=jest.fn(),onUpdateAnnotation=jest.fn();
+    act(()=>root.render(<Timeline slide={{id:'s',duration:6,elements:[{id:'same',type:'image',startTime:0,endTime:6}],annotations:[{id:'same',type:'rectangle',points:[{x:0,y:0},{x:90,y:90}],startTime:0,endTime:6}]}} currentTime={0} onUpdateElement={onUpdateElement} onUpdateAnnotation={onUpdateAnnotation} onTimeChange={()=>{}} onPlayPause={()=>{}}/>));
+    const select=container.querySelector('[aria-label="Elemento para animar na timeline"]');
+    expect(select.querySelector('option[value="annotation:same"]').textContent).toContain('Retângulo');
+    act(()=>{select.value='annotation:same';select.dispatchEvent(new Event('change',{bubbles:true}));});
+    act(()=>container.querySelector('[aria-label="Preencher forma"]').click());
+    expect(onUpdateAnnotation).toHaveBeenCalledWith('same',{fillColor:'#7c3aed'});expect(onUpdateElement).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     container = document.createElement('div');
     document.body.appendChild(container);

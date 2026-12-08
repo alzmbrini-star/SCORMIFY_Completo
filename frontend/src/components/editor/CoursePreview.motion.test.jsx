@@ -10,6 +10,21 @@ jest.mock('../scenario/ScenarioPlayer',()=>()=>null);
 jest.mock('../assessment/AssessmentBuilder',()=>({buildAssessmentHtml:jest.fn()}));
 jest.mock('../../lib/timelineFonts',()=>({ensureTimelineFonts:()=>Promise.resolve()}));
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+test('drawing shapes keep fill, stroke and center while animating in the actual preview',async()=>{
+ jest.useFakeTimers();global.ResizeObserver=class{observe(){}disconnect(){}};
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const shape={id:'draw',type:'rectangle',points:[{x:100,y:80},{x:300,y:200}],color:'#abcdef',strokeWidth:4,fillColor:'#123456',startTime:0,endTime:6,timelineMotion:{version:1,entrance:'zoom',duration:1}};
+ const course={slides:[{id:'s',width:960,height:540,duration:6,elements:[],annotations:[shape]}]},before=JSON.stringify(course);
+ try{
+  await act(async()=>root.render(<CoursePreview course={course} projectId="local-test" onClose={()=>{}}/>));
+  const g=host.querySelector('[data-testid="preview-annotation-draw"]'),rect=g.querySelector('rect');
+  expect(rect.getAttribute('fill')).toBe('#123456');expect(rect.getAttribute('stroke')).toBe('#abcdef');
+  expect(g.style.transformOrigin).toBe('200px 140px');expect(g.style.opacity).toBe('0');
+  act(()=>host.querySelector('[aria-label="Reproduzir"]').click());act(()=>jest.advanceTimersByTime(500));
+  expect(Number(g.style.opacity)).toBeCloseTo(.75);expect(g.style.transform).toContain('scale(0.9375)');
+  expect(JSON.stringify(course)).toBe(before);
+ }finally{act(()=>root.unmount());host.remove();jest.useRealTimers();delete global.ResizeObserver;}
+});
 test('actual course preview animates formatted HTML without changing its contents',async()=>{
  jest.useFakeTimers();
  global.ResizeObserver=class{observe(){}disconnect(){}};

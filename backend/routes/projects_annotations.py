@@ -53,7 +53,7 @@ async def update_annotation(project_id: str, slide_id: str, annotation_id: str, 
 
     # Update annotation with new data
     for key, value in update_data.items():
-        if value is not None:
+        if value is not None or key == 'timelineMotion':
             annotations[annotation_index][key] = value
 
     slides[slide_index]['annotations'] = annotations
