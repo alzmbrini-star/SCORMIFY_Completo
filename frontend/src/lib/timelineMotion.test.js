@@ -1,4 +1,28 @@
 import motion from './timelineMotion';
+const rich='<p style="font-size:20px;color:#123456"><strong>Texto grande</strong> <a href="https://example.com">link</a></p>';
+test('formatted HTML fragments and legacy encoded exports opt in without rewriting markup',()=>{
+ for(const htmlContent of [rich,'__B64__:'+btoa(rich)]){
+  const e={type:'html',htmlContent,timelineMotion:{version:1,entrance:'left',duration:1}};
+  const before=JSON.stringify(e);
+  expect(motion.supports(e)).toBe(true);
+  expect(motion.frame(e,.5,5,false).x).toBe(-15);
+  expect(JSON.stringify(e)).toBe(before);
+ }
+ expect(motion.enabled({type:'html',htmlContent:rich})).toBeFalsy();
+ expect(motion.supports({type:'html',htmlContent:'<strong>Texto formatado</strong>'})).toBe(true);
+});
+test('interactive HTML and unknown documents remain protected; cache follows edits',()=>{
+ for(const htmlContent of ['<button>Quiz</button>','<p onclick="quiz()">Quiz</p>','<script>quiz()</script>','<!doctype html><html><body><p>App</p></body></html>','<div data-case-study="1">Case</div>']){
+  expect(motion.supports({type:'html',htmlContent})).toBe(false);
+ }
+ for(const patch of [{source:'slidekiln'},{assessmentConfig:{}},{quizConfig:{}},{scenarioData:{}}]){
+  expect(motion.supports({type:'html',htmlContent:rich,...patch})).toBe(false);
+ }
+ const e={type:'html',htmlContent:rich};expect(motion.supports(e)).toBe(true);
+ e.htmlContent='<button>Quiz</button>';expect(motion.supports(e)).toBe(false);
+ e.htmlContent='<html><body>Known</body></html>';e.didacticRichText=true;expect(motion.supports(e)).toBe(true);
+ e.didacticRichText=false;expect(motion.supports(e)).toBe(false);
+});
 const element={type:'text',rotation:12,style:{opacity:.8},startTime:2,endTime:6,timelineMotion:{version:1,entrance:'left',exit:'fade',emphasis:'pulse',duration:.5}};
 test('deterministic entrance, emphasis, exit and lifetime with scrub and replay',()=>{
   const before=JSON.stringify(element);

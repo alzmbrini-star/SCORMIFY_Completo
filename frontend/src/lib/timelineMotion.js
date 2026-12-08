@@ -7,7 +7,34 @@
     var entrances = [['fade','Aparecer'],['left','Deslizar da esquerda'],['right','Deslizar da direita'],['up','Subir'],['down','Descer'],['zoom','Zoom suave'],['rotate','Girar suavemente']];
     var exits = [['fade','Desaparecer'],['left','Sair pela esquerda'],['right','Sair pela direita'],['zoom','Diminuir']];
     function number(value, fallback) { var n=Number(value);return value != null && Number.isFinite(n) ? n : fallback; }
-    function supports(element) { return ['text','image','shape'].indexOf(element.type) >= 0 || (element.type==='html' && element.didacticRichText===true); }
+    var formattedCache=typeof WeakMap==='function'?new WeakMap():null;
+    function formattedText(element) {
+        if (!element || element.type!=='html') return false;
+        if (element.source==='slidekiln' || ['assessmentConfig','agentAssessment','quizConfig','scenarioData','gameConfig','videoQuizConfig','guidedActivity','simulatorConfig'].some(function(key){return !!element[key];})) return false;
+        var raw=typeof element.htmlContent==='string'?element.htmlContent:'';
+        var cached=formattedCache && formattedCache.get(element);
+        if(cached && cached.raw===raw && cached.didactic===(element.didacticRichText===true))return cached.result;
+        var original=raw;
+        if(raw.indexOf('__B64__:')===0){try{raw=atob(raw.slice(8));}catch(_){return false;}}
+        var result=false;
+        // Approved didactic documents retain their existing responsive helpers,
+        // but an activity marker still vetoes animation of a protected widget.
+        var widget=/<(?:iframe|button|input|form|canvas|video|audio|select|textarea)\b|assessment-data|scenario-data|data-(?:case-study|sim-engine|human-simulator|game)/i.test(raw);
+        if(element.didacticRichText===true && !widget)result=true;
+        else if(raw && !widget && !/<!|<\?|\s(?:on[\w-]+|contenteditable|role)\s*=/i.test(raw)){
+            // Rich-text fragments only. Full documents and executable/custom
+            // tags are not inferred to be text, even when they contain a <p>.
+            var tags=/<\/?([a-z][\w:-]*)\b/gi,match,allowed=true,hasTextTag=false;
+            while((match=tags.exec(raw))){
+                if(!/^(p|div|span|h[1-6]|strong|b|em|i|u|s|strike|del|ins|mark|small|sub|sup|br|hr|ul|ol|li|blockquote|pre|code|a|img|figure|figcaption|table|thead|tbody|tfoot|tr|th|td|col|colgroup)$/i.test(match[1])){allowed=false;break;}
+                if(!/^(img|br|hr|col|colgroup)$/i.test(match[1]))hasTextTag=true;
+            }
+            result=allowed && hasTextTag;
+        }
+        if(formattedCache)formattedCache.set(element,{raw:original,didactic:element.didacticRichText===true,result:result});
+        return result;
+    }
+    function supports(element) { return !!element && (['text','image','shape'].indexOf(element.type) >= 0 || formattedText(element)); }
     function enabled(element) { return supports(element) && element.timelineMotion && element.timelineMotion.version === 1; }
     function frame(element, time, slideDuration, reduced) {
         var start=Math.max(0,number(element.startTime,0));
@@ -43,7 +70,7 @@
         var start=null, reduced=typeof matchMedia==='function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
         // Reading blocks with entrance only must remain readable while the
         // learner stays on the slide. Authored exits and end times still win.
-        var holdReading=element.type==='html' && element.didacticRichText===true && element.endTime==null && (!element.timelineMotion.exit || element.timelineMotion.exit==='none');
+        var holdReading=formattedText(element) && element.endTime==null && (!element.timelineMotion.exit || element.timelineMotion.exit==='none');
         function tick(now) {
             if (!node.isConnected) return;
             var overlay=document.getElementById('start-overlay');
@@ -58,5 +85,5 @@
         }
         tick(performance.now());
     }
-    return {entrances:entrances,exits:exits,supports:supports,enabled:enabled,frame:frame,style:style,mount:mount};
+    return {entrances:entrances,exits:exits,supports:supports,formattedText:formattedText,enabled:enabled,frame:frame,style:style,mount:mount};
 });

@@ -22,6 +22,27 @@ def test_frontend_and_all_export_players_use_identical_runtime():
     for path in ['frontend/src/utils/clientVideoExport.js','frontend/src/components/editor/CoursePreview.jsx','frontend/src/components/editor/SlideCanvas.jsx']:
         assert 'timelineMotion' in (ROOT/path).read_text(encoding='utf-8')
 
+def test_formatted_html_survives_html_and_scorm_exports_without_rewriting(tmp_path):
+    import base64
+    from models import Project
+    from services.scorm_exporter import export_scorm_package
+    data=fixture()
+    markup='<p style="font-size:26px;color:#123456"><strong>Ação</strong> <a href="https://example.com">link</a></p>'
+    rich={'id':'rich','type':'html','htmlContent':markup,'timelineMotion':{'version':1,'entrance':'left','duration':.5}}
+    data['slides'][0]['elements'].append(rich);before=copy.deepcopy(data)
+    html=generate_html_template('RTE',data,960,540,enable_vlibras=False)
+    exported=json.JSONDecoder().raw_decode(html.split('var courseData = ',1)[1])[0]
+    actual=exported['slides'][0]['elements'][-1]
+    content=actual['htmlContent']
+    if content.startswith('__B64__:'):content=base64.b64decode(content[8:]).decode()
+    assert content==markup and actual['timelineMotion']==rich['timelineMotion']
+    p=Project(id='rte-qa',name='RTE',enableVlibras=False,course=data)
+    out=export_scorm_package(p,str(tmp_path/'storage'),str(tmp_path/'exports'))
+    with zipfile.ZipFile(out) as z:scorm=json.loads(z.read('course.json'))
+    assert scorm['slides'][0]['elements'][-1]['htmlContent']==markup
+    assert scorm['slides'][0]['elements'][1]['quizConfig']==before['slides'][0]['elements'][1]['quizConfig']
+    assert data==before
+
 def test_html_embeds_only_selected_font_and_keeps_course_data():
     data=fixture();before=copy.deepcopy(data)
     html=generate_html_template('Teste',data,960,540,enable_vlibras=False)

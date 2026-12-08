@@ -10,6 +10,7 @@ export default function TimelineEffects({element,onUpdate}) {
   const update=(key,value)=>onUpdate({timelineMotion:{...config,version:1,[key]:value}});
   return <fieldset className="space-y-2 p-2 border border-border rounded text-xs" data-testid="timeline-effects">
     <legend>Efeitos prontos e fontes</legend>
+    {element.type==='html'&&<p>Texto formatado: a animação move o bloco inteiro e preserva a formatação e os links. Não anima palavras separadamente.</p>}
     {fontError&&<p role="alert">Não foi possível carregar as fontes especiais. Confira a conexão e reabra o Editor antes de escolher uma fonte especial.</p>}
     <label className="flex gap-2 items-center"><input type="checkbox" aria-label="Usar efeitos da timeline" checked={motion.enabled(element)||false}
       onChange={e=>onUpdate({timelineMotion:e.target.checked?{...config,version:1}:null})}/>Usar efeitos da timeline</label>

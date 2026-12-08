@@ -1664,7 +1664,7 @@ export default function Editor() {
           </div>
 
           {/* Main Canvas Area */}
-          <div className={`${showSplitPreview ? 'w-1/2 min-w-0' : 'flex-1'} flex flex-col overflow-hidden`}>
+          <div className={`${showSplitPreview ? 'w-1/2 min-w-0' : 'flex-1 min-w-0'} flex flex-col overflow-hidden`}>
             {/* Toolbar */}
             <div className="h-12 border-b border-border bg-card/50 flex items-center px-4 gap-2">
               <Tooltip>
@@ -2210,8 +2210,8 @@ export default function Editor() {
               />
             </div>
           ) : (
-          <div className="w-72 border-l border-border bg-card flex flex-col">
-            <Tabs defaultValue="properties" className="flex-1 flex flex-col">
+          <div data-testid="editor-properties-panel" className="w-72 min-w-0 shrink-0 border-l border-border bg-card flex flex-col">
+            <Tabs defaultValue="properties" className="flex-1 min-h-0 min-w-0 flex flex-col">
               <TabsList className="w-full justify-start rounded-none border-b h-10 bg-transparent p-0">
                 <TabsTrigger value="properties" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary">
                   Properties
@@ -2224,8 +2224,8 @@ export default function Editor() {
                 </TabsTrigger>
               </TabsList>
 
-              <TabsContent value="properties" className="flex-1 mt-0 overflow-hidden">
-                <ScrollArea className="h-[calc(100vh-200px)]">
+              <TabsContent value="properties" className="flex-1 min-h-0 min-w-0 mt-0 overflow-hidden">
+                <div data-testid="editor-properties-scroll" className="h-full w-full min-w-0 overflow-y-auto overflow-x-hidden scrollbar-thin">
                   {selectedElement ? (
                     <ElementProperties
                       element={selectedElement}
@@ -2271,7 +2271,7 @@ export default function Editor() {
                       Select a slide or element
                     </div>
                   )}
-                </ScrollArea>
+                </div>
               </TabsContent>
 
               <TabsContent value="layers" className="flex-1 mt-0 overflow-hidden">

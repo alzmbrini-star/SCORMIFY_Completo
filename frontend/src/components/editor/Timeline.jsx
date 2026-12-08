@@ -565,6 +565,7 @@ const Timeline = ({
         <select aria-label="Elemento para animar na timeline" className="bg-background border rounded p-1 my-1" value={effectElementId} onChange={e=>setEffectElementId(e.target.value)}>
           <option value="">Selecione um elemento</option>{elements.filter(motion.supports).map((e,i)=><option key={e.id} value={e.id}>{getElementLabel(e,i)}</option>)}
         </select>
+        {elements.length>0&&!elements.some(motion.supports)&&<p className="text-muted-foreground">Nenhum texto, imagem ou forma compatível neste slide. Avaliações e HTML interativo permanecem protegidos.</p>}
         <TimelineEffects element={elements.find(e=>e.id===effectElementId)} onUpdate={patch=>onUpdateElement(effectElementId,patch)}/>
       </details>}
       {/* Timeline Tracks */}

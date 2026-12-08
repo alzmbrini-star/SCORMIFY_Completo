@@ -23,3 +23,10 @@ test('switching slides resets the preview and bulk confirmation without applying
  expect(div.querySelector('select').value).toBe('linear');
  expect(backgroundCss(backgroundDraft(slide.background))).toBe(slide.background);
 });
+test('gradient controls constrain intrinsic fieldset and input widths in the properties panel',async()=>{
+ slide.background='linear-gradient(135deg, #ffffff 0%, #112233 100%)';await render();
+ expect(div.querySelector('fieldset').className).toContain('min-w-0');
+ for(const input of div.querySelectorAll('input,select'))expect(input.className).toContain('min-w-0');
+ for(const btn of div.querySelectorAll('button'))expect(btn.className).toContain('whitespace-normal');
+ expect(apply).not.toHaveBeenCalled();
+});

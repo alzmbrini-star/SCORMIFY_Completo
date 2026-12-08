@@ -29,3 +29,18 @@ test('interactive question widgets are never offered animation controls',()=>{
  act(()=>root.render(<TimelineEffects element={{type:'quiz'}} onUpdate={()=>{}}/>));
  expect(host.querySelector('[data-testid="timeline-effects"]')).toBeNull();
 });
+test('formatted HTML gets whole-block effects only; formatting and links are untouched',()=>{
+ const element={id:'rte',type:'html',htmlContent:'<p style="color:red;font-size:24px"><strong>Olá</strong> <a href="https://example.com">link</a></p>'};
+ const before=JSON.stringify(element),update=jest.fn();
+ act(()=>root.render(<TimelineEffects element={element} onUpdate={update}/>));
+ expect(host.textContent).toContain('bloco inteiro');
+ click('Usar efeitos da timeline');
+ act(()=>root.render(<TimelineEffects element={{...element,...update.mock.calls[0][0]}} onUpdate={update}/>));
+ change('Entrada da timeline','up');
+ expect(Object.keys(update.mock.calls[1][0])).toEqual(['timelineMotion']);
+ expect(update.mock.calls[1][0].timelineMotion.entrance).toBe('up');
+ expect(control('Fonte especial da timeline')).toBeNull();
+ expect(JSON.stringify(element)).toBe(before);
+ act(()=>root.render(<TimelineEffects element={{...element,assessmentConfig:{}}} onUpdate={update}/>));
+ expect(control('Usar efeitos da timeline')).toBeNull();
+});
