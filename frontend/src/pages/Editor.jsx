@@ -192,6 +192,7 @@ export default function Editor() {
     saveCourse,
     addSlide,
     updateSlide,
+    applySlideBackground,
     deleteSlide,
     duplicateSlide,
     reorderSlides,
@@ -2237,6 +2238,7 @@ export default function Editor() {
                     <SlideProperties
                       slide={currentSlide}
                       onUpdate={(data) => updateSlide(currentSlide.id, data)}
+                      onApplyBackground={settings=>applySlideBackground({...settings,slideId:currentSlide.id,expectedSlideIds:(currentProject.course.slides||[]).map(s=>s.id)})}
                       project={currentProject}
                       onApplyShadowToAllSlides={(shadowValue) => {
                         // Bulk-apply shadow to every text-carrying element in

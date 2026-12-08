@@ -669,12 +669,10 @@ const CoursePreview = ({ course, projectId, onClose }) => {
                   <div 
                     className="aspect-video bg-slate-800"
                     style={{
-                      backgroundImage: slide.backgroundImage 
-                        ? `url(${getAssetUrl(slide.backgroundImage, projectId)})` 
-                        : undefined,
+                      background: slide.background || '#fff',
+                      ...(slide.backgroundImage?{backgroundImage:`url(${getAssetUrl(slide.backgroundImage, projectId)})`}:{}),
                       backgroundSize: 'cover',
                       backgroundPosition: 'center',
-                      backgroundColor: slide.background || '#fff',
                     }}
                   />
                   <div className="absolute inset-0 flex items-end p-2 bg-gradient-to-t from-black/70 to-transparent">
@@ -713,7 +711,7 @@ const CoursePreview = ({ course, projectId, onClose }) => {
               width: fluidVideo ? viewport.width : currentSlide?.width || 960,
               height: fluidVideo ? viewport.height : currentSlide?.height || 540,
               flexShrink: 0,
-              backgroundColor: currentSlide?.background || '#FFFFFF',
+              background: currentSlide?.background || '#FFFFFF',
               transform: `scale(${slideScale})`,
               transformOrigin: 'center center',
             }}

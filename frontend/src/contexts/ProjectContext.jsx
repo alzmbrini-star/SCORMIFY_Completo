@@ -233,6 +233,15 @@ export const ProjectProvider = ({ children }) => {
     }
   }, [currentProject]);
 
+  const applySlideBackground = useCallback(async (data) => {
+    if (!currentProject) throw new Error('Curso indisponível.');
+    const id=currentProject.id;
+    const response=await axios.put(`${API_URL}/projects/${id}/slide-backgrounds`,data);
+    const targets=new Set(response.data.slideIds);
+    setCurrentProject(prev=>prev?.id===id?{...prev,course:{...prev.course,slides:prev.course.slides.map(s=>targets.has(s.id)?{...s,background:response.data.background}:s)}}:prev);
+    return response.data;
+  }, [currentProject]);
+
   const updateSlide = useCallback(async (slideId, data) => {
     if (!currentProject) return;
     try {
@@ -787,6 +796,7 @@ export const ProjectProvider = ({ children }) => {
     saveCourse,
     addSlide,
     updateSlide,
+    applySlideBackground,
     deleteSlide,
     duplicateSlide,
     reorderSlides,

@@ -1981,7 +1981,7 @@ def _generate_single_page_html(
             layout = re.sub(r"[^a-z0-9_-]", "", layout) or "cinematic_scene"
             section_class += f" sp-layout-{layout.replace('_', '-')}"
         if bg_color:
-            card_styles.append(f"background-color:{_esc(bg_color)}")
+            card_styles.append(f"background:{_esc(bg_color)}")
             if _is_dark_color(bg_color):
                 card_styles.append("color:#f1f5f9")
                 section_class += " sp-dark"

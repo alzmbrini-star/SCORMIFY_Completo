@@ -222,7 +222,7 @@ const SplitPreview = ({ course, projectId, currentSlideIndex, onSlideChange, onE
                     {slide.backgroundImage ? (
                       <img src={getAssetUrl(slide.backgroundImage, projectId)} alt="" className="w-full h-full object-cover" />
                     ) : (
-                      <div className="w-full h-full" style={{ backgroundColor: slide.background || '#fff' }} />
+                      <div className="w-full h-full" style={{ background: slide.background || '#fff' }} />
                     )}
                     <div className="absolute bottom-0 left-0 right-0 bg-black/60 text-[8px] text-white/80 text-center py-0.5">
                       {index + 1}
@@ -255,7 +255,7 @@ const SplitPreview = ({ course, projectId, currentSlideIndex, onSlideChange, onE
               style={{
                 width: slideWidth,
                 height: slideHeight,
-                backgroundColor: currentSlide.background || '#FFFFFF',
+                background: currentSlide.background || '#FFFFFF',
                 transform: `scale(${slideScale})`,
                 transformOrigin: 'top left',
               }}

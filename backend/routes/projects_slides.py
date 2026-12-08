@@ -20,6 +20,20 @@ logger = logging.getLogger("server")
 
 router = APIRouter(tags=["Projects - Slides"])
 
+from services.slide_backgrounds import SlideBackgroundRequest,apply_background
+
+@router.put('/projects/{project_id}/slide-backgrounds')
+async def update_slide_backgrounds(project_id: str, data: SlideBackgroundRequest, user: dict=Depends(require_auth)):
+    from routes.auth import has_any_role
+    if not has_any_role(user,'editor','company_admin','super_admin'):raise HTTPException(403,'É necessária permissão para editar o curso.')
+    await load_authorized_project(project_id,user)
+    # Read-time layout upgrades are not stored. Fence against the raw version,
+    # not a reconstructed course, and recheck access if ownership just changed.
+    from routes.projects_common import can_access_project
+    project=await db.projects.find_one({'id':project_id},{'_id':0})
+    if not project or not can_access_project(user,project):raise HTTPException(404,'Project not found')
+    return await apply_background(db,project,data,now_utc().isoformat())
+
 
 @router.post("/projects/{project_id}/slides")
 async def create_slide(project_id: str, data: SlideCreate, user: dict = Depends(require_auth)):

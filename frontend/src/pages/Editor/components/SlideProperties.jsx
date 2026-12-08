@@ -6,6 +6,7 @@ import { Layers, ImagePlus, X as XIcon, Sparkles } from 'lucide-react';
 import BrandLibraryPicker from '../dialogs/BrandLibraryPicker';
 import DensitySuggestionsDialog from '../../../components/DensitySuggestionsDialog';
 import TextShadowControls from '../../../components/editor/TextShadowControls';
+import SlideBackgroundControls from '../../../components/editor/SlideBackgroundControls';
 import {
   pickReadableTextColor,
   buildSuggestionHtml,
@@ -14,7 +15,7 @@ import {
 } from '../../../lib/densityApplyHelpers';
 import { getApiUrl } from '../../../utils/apiUrl';
 
-export function SlideProperties({ slide, onUpdate, project, onApplyShadowToAllSlides }) {
+export function SlideProperties({ slide, onUpdate, project, onApplyShadowToAllSlides, onApplyBackground }) {
   const extractSlideText = () => {
     const texts = (slide.elements || [])
       .filter(el => el.type === 'text' && el.content)
@@ -111,27 +112,7 @@ export function SlideProperties({ slide, onUpdate, project, onApplyShadowToAllSl
             />
           </div>
           <div>
-            <label className="text-xs text-muted-foreground">Background</label>
-            {slide.background?.includes('gradient') ? (
-              <div className="space-y-1">
-                <div className="h-8 rounded border" style={{ background: slide.background }} />
-                <p className="text-[10px] text-muted-foreground">Degrade (definido pelo agente)</p>
-                <Input
-                  type="color"
-                  value="#ffffff"
-                  onChange={(e) => onUpdate({ background: e.target.value })}
-                  className="h-7 p-1"
-                />
-                <p className="text-[10px] text-muted-foreground">Substituir por cor solida</p>
-              </div>
-            ) : (
-              <Input
-                type="color"
-                value={slide.background || '#FFFFFF'}
-                onChange={(e) => onUpdate({ background: e.target.value })}
-                className="h-8 p-1"
-              />
-            )}
+            <SlideBackgroundControls slide={slide} count={project?.course?.slides?.length||1} onApply={onApplyBackground} disabled={!onApplyBackground}/>
           </div>
           <div>
             <label className="text-xs text-muted-foreground">Duration (seconds)</label>
