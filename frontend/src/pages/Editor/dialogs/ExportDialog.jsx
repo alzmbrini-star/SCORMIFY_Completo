@@ -40,37 +40,14 @@ export function ExportDialog({
               </div>
               <p className="mb-4">Seu arquivo está pronto!</p>
               <Button
+                asChild
                 className="w-full"
-                data-testid="download-export-btn"
-                onClick={async () => {
-                  try {
-                    if (downloadUrl.startsWith('blob:')) {
-                      const link = document.createElement('a');
-                      link.href = downloadUrl;
-                      link.download = downloadFilename || 'video.webm';
-                      document.body.appendChild(link);
-                      link.click();
-                      document.body.removeChild(link);
-                    } else {
-                      const response = await fetch(downloadUrl);
-                      const blob = await response.blob();
-                      const filename = downloadUrl.split('/').pop() || 'export';
-                      const url = window.URL.createObjectURL(blob);
-                      const link = document.createElement('a');
-                      link.href = url;
-                      link.download = filename;
-                      document.body.appendChild(link);
-                      link.click();
-                      document.body.removeChild(link);
-                      window.URL.revokeObjectURL(url);
-                    }
-                  } catch (error) {
-                    console.error('Download error:', error);
-                    window.open(downloadUrl, '_blank');
-                  }
-                }}
               >
-                Baixar Arquivo
+                <a
+                  data-testid="download-export-btn"
+                  href={downloadUrl}
+                  download={downloadUrl.startsWith('blob:') ? downloadFilename || 'video.webm' : undefined}
+                >Baixar Arquivo</a>
               </Button>
             </div>
           ) : (

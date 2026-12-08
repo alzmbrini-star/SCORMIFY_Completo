@@ -21,9 +21,13 @@ def install_motion(html):
     script=(ROOT/'export_assets/timeline-motion.js').read_text(encoding='utf-8')
     return html.replace('</head>','<script id="scormify-timeline-motion">'+script+'</script></head>',1)
 
-def install_fonts(html,course):
-    if 'id="scormify-special-fonts"' in html:return html
+def used_font_families(course):
+    """Collect only the bounded set of supported fonts before slides are spooled."""
     selected={(element.get('style') or {}).get('fontFamily') for slide in course.get('slides',[]) for element in slide.get('elements',[])}
-    used=tuple(f for f in FONTS if f in selected)
+    return tuple(f for f in FONTS if f in selected)
+
+def install_fonts(html,course,*,families=None):
+    if 'id="scormify-special-fonts"' in html:return html
+    used=used_font_families(course) if families is None else tuple(f for f in FONTS if f in families)
     if not used:return html
     return html.replace('</head>','<style id="scormify-special-fonts">'+font_css(used)+'</style></head>',1)

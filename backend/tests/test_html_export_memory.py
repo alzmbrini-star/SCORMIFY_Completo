@@ -105,6 +105,29 @@ def test_large_payload_serialization_has_bounded_extra_memory(tmp_path):
     assert course['slides'][0]['elements'][0]['htmlContent'] is document
 
 
+@pytest.mark.parametrize('font',[None,'Indie Flower','Architects Daughter','Shadows Into Light'])
+def test_streamed_thirteen_slides_keep_fonts_highlights_motion_and_activities(tmp_path,font):
+    from services.didactic_highlights import changed_element
+    element=changed_element({'id':'lesson','type':'html','htmlContent':'<html><head></head><body><h1>IA</h1><p>Conteúdo <strong>importante</strong>.</p></body></html>',
+        'style':{'fontFamily':font} if font else {},'x':0,'y':0,'width':960,'height':540})
+    slides=[{'id':f's{i}','title':f'Slide {i+1}','elements':[copy.deepcopy(element)]} for i in range(13)]
+    slides[6]['elements']=[{'id':'quiz','type':'quiz','quizConfig':{'questions':[{'id':'q','prompt':'Qual conceito?','options':['A','B'],'correctAnswer':0}]} }]
+    slides[11]['elements']=[{'id':'activity','type':'html','htmlContent':'<p>Decisão</p><button>Continuar</button>','scenarioData':{'original':True}}]
+    project={'id':'font-regression','enableVlibras':False,'course':{'slides':slides}}
+    before=copy.deepcopy(project);destination=tmp_path/'streamed.html'
+    asyncio.run(generate_standalone_html(project,str(tmp_path),output_path=str(destination)))
+    document=destination.read_text(encoding='utf-8');data=payload(document)
+    assert project==before and len(data['slides'])==13
+    assert data['slides'][6]['elements'][0]['quizConfig']==slides[6]['elements'][0]['quizConfig']
+    assert data['slides'][11]['elements'][0]['scenarioData']=={'original':True}
+    assert data['slides'][0]['elements'][0]['timelineMotion']==element['timelineMotion']
+    assert data['slides'][0]['elements'][0]['didacticRichText'] is True
+    assert 'scormify-didactic-highlights' in data['slides'][0]['elements'][0]['htmlContent']
+    assert 'id="scormify-timeline-motion"' in document
+    assert ('id="scormify-special-fonts"' in document)==bool(font)
+    if font:assert f'@font-face{{font-family:"{font}"' in document
+
+
 def test_spool_and_atomic_output_cleanup_on_failure(tmp_path):
     with JsonArraySpool() as slides:
         slides.append({'x':'a'});slides.append({'x':'b'})

@@ -2,7 +2,7 @@ import React, {act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {ExportDialog} from './ExportDialog';
 jest.mock('../../../components/ui/dialog',()=>Object.fromEntries(['Dialog','DialogContent','DialogHeader','DialogTitle','DialogDescription','DialogFooter'].map(name=>[name,({children})=><div>{children}</div>])));
-jest.mock('../../../components/ui/button',()=>({Button:({children,...props})=><button {...props}>{children}</button>}));
+jest.mock('../../../components/ui/button',()=>({Button:({children,asChild,...props})=>asChild?require('react').cloneElement(children,props):<button {...props}>{children}</button>}));
 jest.mock('../../../components/ui/switch',()=>({Switch:({checked,onCheckedChange,...props})=><button role="switch" aria-checked={checked} onClick={()=>onCheckedChange(!checked)} {...props}/>}));
 let div,root,props;
 global.IS_REACT_ACT_ENVIRONMENT=true;
@@ -36,4 +36,17 @@ test('guided course stays in slides and loading shows progress with disabled con
 test('failure remains visible after export stops',async()=>{
  await act(async()=>root.render(<ExportDialog {...props} exportLoading={false} videoExportMessage="Falha na exportação · Tarefa abc. O curso não foi alterado."/>));
  expect(div.querySelector('[role=alert]').textContent).toContain('Tarefa abc');
+});
+
+test.each([
+  ['https://example.org/api/exports/course.html',null],
+  ['https://example.org/api/exports/course.zip',null],
+  ['blob:local-video','movie.webm'],
+])('ready export uses a native download link without buffering %s',async(url,name)=>{
+  await act(async()=>root.render(<ExportDialog {...props} downloadUrl={url} downloadFilename={name}/>));
+  const link=div.querySelector('a[data-testid="download-export-btn"]');
+  expect(link.textContent).toBe('Baixar Arquivo');
+  expect(link.getAttribute('href')).toBe(url);
+  expect(link.getAttribute('download')).toBe(url.startsWith('blob:')?name:null);
+  expect(link.getAttribute('data-testid')).toBe('download-export-btn');
 });
