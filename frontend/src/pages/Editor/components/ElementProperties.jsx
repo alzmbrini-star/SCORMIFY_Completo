@@ -14,6 +14,7 @@ import AssessmentImageDialog from '../../../components/assessment/AssessmentImag
 import HtmlSourceEditor from '../../../components/editor/HtmlSourceEditor';
 import ImageShadowControls from '../../../components/editor/ImageShadowControls';
 import TimelineEffects from '../../../components/editor/TimelineEffects';
+import DurationControl from '../../../components/editor/DurationControl';
 
 export function ElementProperties({ element, onUpdate, slideWidth = 960, slideHeight = 540, slideDuration = 10, projectId }) {
   const style = element.style || {};
@@ -516,14 +517,7 @@ export function ElementProperties({ element, onUpdate, slideWidth = 960, slideHe
           </div>
           {element.animation?.effect && (
             <div>
-              <label className="text-xs text-muted-foreground">Duracao: {element.animation?.duration || 0.5}s</label>
-              <input
-                type="range" min="0.2" max="2" step="0.1"
-                value={element.animation?.duration || 0.5}
-                onChange={(e) => onUpdate({ animation: { ...element.animation, duration: parseFloat(e.target.value) } })}
-                className="w-full h-1.5 accent-amber-500"
-                data-testid="anim-duration-slider"
-              />
+              <DurationControl key={element.id} value={element.animation?.duration??.5} onChange={n=>onUpdate({animation:{...element.animation,duration:n}})} min={.2} max={2} step={.1} label="Duração da animação (s)" inputLabel="Duração da animação clássica" sliderLabel="Ajustar duração da animação clássica" sliderTestId="anim-duration-slider"/>
             </div>
           )}
         </div>

@@ -8,7 +8,7 @@ jest.mock('./GuidedPathPreview',()=>()=>null);
 jest.mock('../quiz/QuizPlayer',()=>()=>null);
 jest.mock('../scenario/ScenarioPlayer',()=>()=>null);
 jest.mock('../assessment/AssessmentBuilder',()=>({buildAssessmentHtml:jest.fn()}));
-jest.mock('../../lib/timelineFonts',()=>({ensureTimelineFonts:()=>Promise.resolve()}));
+jest.mock('../../lib/timelineFonts',()=>({...jest.requireActual('../../lib/timelineFonts'),ensureTimelineFonts:()=>Promise.resolve()}));
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 test('drawing shapes keep fill, stroke and center while animating in the actual preview',async()=>{
  jest.useFakeTimers();global.ResizeObserver=class{observe(){}disconnect(){}};

@@ -1,12 +1,14 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { getApiUrl } from '../utils/apiUrl';
 import { applyRichTextPixelSize } from '../utils/richTextFontSize';
+import {CHALK_FONTS,ensureTimelineFonts,bundledFontsInHtml} from '../lib/timelineFonts';
+import {EDITOR_EMOJIS,emojiSearch} from '../lib/editorEmojis';
 import { 
   Bold, Italic, Underline as UnderlineIcon, Strikethrough,
   AlignLeft, AlignCenter, AlignRight, AlignJustify,
   List, ListOrdered, Link as LinkIcon, Image as ImageIcon,
   Table as TableIcon, Undo, Redo, Heading1, Heading2, Heading3,
-  Sparkles, Loader2, Grid3X3, Type, Palette, Trash2, Move, Maximize2
+  Sparkles, Loader2, Grid3X3, Type, Palette, Trash2, Move, Maximize2, Smile
 } from 'lucide-react';
 import { Button } from './ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
@@ -18,6 +20,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 // Available fonts — Google Fonts (same set used by the AI Agent design
 // templates, loaded in index.html) followed by classic system fonts.
 const FONTS = [
+  { name: 'Chalk — Cabin Sketch', value: '"Cabin Sketch", cursive' },
+  { name: 'Chalk — Fredericka the Great', value: '"Fredericka the Great", serif' },
   { name: 'Inter', value: 'Inter, sans-serif' },
   { name: 'Manrope', value: 'Manrope, sans-serif' },
   { name: 'Sora', value: 'Sora, sans-serif' },
@@ -126,12 +130,15 @@ export const RichTextEditor = ({
   const [currentFontSize, setCurrentFontSize] = useState('14');
   const [fontSizeNotice, setFontSizeNotice] = useState('');
   const fontSizeRangeRef = useRef(null);
+  const fontFamilyRangeRef=useRef(null),emojiRangeRef=useRef(null),emojiHtmlRef=useRef(null);
+  const [showEmojiPicker,setShowEmojiPicker]=useState(false),[emojiQuery,setEmojiQuery]=useState(''),[toolbarNotice,setToolbarNotice]=useState('');
   const [customColor, setCustomColor] = useState('#FFFFFF');
   const [imageControlsPosition, setImageControlsPosition] = useState({ top: 0, left: 0, width: 0 });
   const editorRef = useRef(null);
   const lastContentRef = useRef(content);
   const initialContentRef = useRef(content);
   const isMountedRef = useRef(false);
+  useEffect(()=>{if(bundledFontsInHtml(content).length)ensureTimelineFonts().catch(()=>setToolbarNotice('Não foi possível carregar as fontes especiais. Confira a conexão e tente novamente.'));},[content]);
 
   // Normalize legacy HTML4 markup emitted by older `document.execCommand`
   // sessions (or pasted from external rich-text sources) into modern inline
@@ -502,6 +509,27 @@ export const RichTextEditor = ({
     }
   }, []);
 
+  const scopedSelection=useCallback(()=>{
+    const range=saveSelection();return range&&editorRef.current?.contains(range.startContainer)&&editorRef.current?.contains(range.endContainer)?range:null;
+  },[saveSelection]);
+  const focusAtRange=useCallback(range=>{
+    const editor=editorRef.current;if(!editor)return false;editor.focus();
+    if(range&&editor.contains(range.startContainer)&&editor.contains(range.endContainer))restoreSelection(range);
+    else{const end=document.createRange();end.selectNodeContents(editor);end.collapse(false);restoreSelection(end);}
+    return true;
+  },[restoreSelection]);
+  const insertEmoji=useCallback(emoji=>{
+    if(emojiHtmlRef.current!==null&&editorRef.current?.innerHTML!==emojiHtmlRef.current){setToolbarNotice('O texto mudou enquanto o seletor estava aberto. Selecione novamente onde deseja inserir o emoji.');setShowEmojiPicker(false);return;}
+    if(!EDITOR_EMOJIS.some(item=>item.value===emoji)||!focusAtRange(emojiRangeRef.current))return;
+    enableModernStyling();
+    if(!document.execCommand?.('insertText',false,emoji)){
+      const selection=window.getSelection(),range=scopedSelection();if(!range)return;
+      range.deleteContents();const text=document.createTextNode(emoji);range.insertNode(text);range.setStartAfter(text);range.collapse(true);selection.removeAllRanges();selection.addRange(range);
+    }
+    emojiRangeRef.current=scopedSelection();setShowEmojiPicker(false);setEmojiQuery('');
+    const html=editorRef.current.innerHTML;if(html!==lastContentRef.current){lastContentRef.current=html;onChange?.(html);}
+  },[enableModernStyling,focusAtRange,scopedSelection,onChange]);
+
   // Show the actual size, including old values not present in the preset menu.
   const pxToPresetValue = useCallback((px) => {
     const target = parseFloat(px);
@@ -767,22 +795,27 @@ export const RichTextEditor = ({
   }, [onChange, tableRows, tableCols]);
 
   // Apply font family to selection
-  const applyFont = useCallback((fontFamily) => {
-    if (editorRef.current) {
-      editorRef.current.focus();
+  const applyFont = useCallback(async (fontFamily) => {
+    const range=fontFamilyRangeRef.current||scopedSelection();
+    const source=editorRef.current,expected=source?.innerHTML;
+    if(CHALK_FONTS.some(f=>fontFamily.includes(f))){
+      try{await ensureTimelineFonts();await document.fonts?.load('24px '+fontFamily);}
+      catch(_){setToolbarNotice('Não foi possível carregar a fonte Chalk. Confira a conexão e escolha novamente.');return;}
     }
+    if(editorRef.current!==source||editorRef.current?.innerHTML!==expected){setToolbarNotice('O texto mudou durante o carregamento. Selecione o trecho e escolha a fonte novamente.');return;}
+    if(!focusAtRange(range))return;
     enableModernStyling();
     document.execCommand('fontName', false, fontFamily);
     setCurrentFont(fontFamily);
     setShowFontSelect(false);
+    setToolbarNotice('');
 
     // Update content
     if (editorRef.current) {
       const newContent = editorRef.current.innerHTML;
-      lastContentRef.current = newContent;
-      onChange?.(newContent);
+      if(newContent!==lastContentRef.current){lastContentRef.current = newContent;onChange?.(newContent);}
     }
-  }, [onChange, enableModernStyling]);
+  }, [onChange, enableModernStyling,focusAtRange,scopedSelection]);
 
   // Apply text color to selection
   const applyColor = useCallback((color) => {
@@ -1057,12 +1090,22 @@ export const RichTextEditor = ({
         </Popover>
 
         <div className="w-px h-6 bg-slate-700 mx-1" />
-        <Popover open={showFontSelect} onOpenChange={setShowFontSelect}>
+        <Popover open={showEmojiPicker} onOpenChange={setShowEmojiPicker}>
+          <PopoverTrigger asChild><button type="button" title="Inserir emoji" aria-label="Inserir emoji" className="p-1.5 rounded hover:bg-slate-700 text-slate-300" onMouseDown={()=>{emojiRangeRef.current=scopedSelection();emojiHtmlRef.current=editorRef.current?.innerHTML;}} onKeyDown={()=>{emojiRangeRef.current=scopedSelection()||emojiRangeRef.current;emojiHtmlRef.current=editorRef.current?.innerHTML;}}><Smile className="w-4 h-4"/></button></PopoverTrigger>
+          <PopoverContent className="w-72 max-w-[90vw] bg-slate-800 border-slate-700 p-3"><div className="space-y-2">
+            <Label>Inserir emoji</Label><Input aria-label="Buscar emoji" placeholder="Buscar emoji..." value={emojiQuery} onChange={e=>setEmojiQuery(e.target.value)}/>
+            <div className="grid grid-cols-6 gap-1 max-h-60 overflow-y-auto">{EDITOR_EMOJIS.filter(item=>emojiSearch(item.label).includes(emojiSearch(emojiQuery))).map(item=><button type="button" key={item.value} title={item.label} aria-label={`Inserir emoji: ${item.label}`} className="rounded p-2 text-xl hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400" onMouseDown={e=>e.preventDefault()} onClick={()=>insertEmoji(item.value)}>{item.value}</button>)}</div>
+            {!EDITOR_EMOJIS.some(item=>emojiSearch(item.label).includes(emojiSearch(emojiQuery)))&&<p role="status" className="text-xs">Nenhum emoji encontrado.</p>}
+          </div></PopoverContent>
+        </Popover>
+        <Popover open={showFontSelect} onOpenChange={open=>{setShowFontSelect(open);if(open)ensureTimelineFonts().catch(()=>setToolbarNotice('Não foi possível carregar as fontes especiais. Confira a conexão.'));}}>
           <PopoverTrigger asChild>
             <button
               type="button"
               className="p-1.5 rounded hover:bg-slate-700 text-slate-300 flex items-center gap-1"
               title="Fonte"
+              onMouseDown={()=>{fontFamilyRangeRef.current=scopedSelection();}}
+              onKeyDown={()=>{fontFamilyRangeRef.current=scopedSelection()||fontFamilyRangeRef.current;}}
             >
               <Type className="w-4 h-4" />
             </button>
@@ -1075,6 +1118,7 @@ export const RichTextEditor = ({
                   <button
                     key={font.name}
                     type="button"
+                    onMouseDown={e=>e.preventDefault()}
                     onClick={() => applyFont(font.value)}
                     className={`w-full text-left px-2 py-1.5 rounded text-sm hover:bg-slate-700 ${
                       currentFont === font.value ? 'bg-slate-700 text-cyan-400' : 'text-slate-200'
@@ -1442,6 +1486,7 @@ export const RichTextEditor = ({
       </div>
 
       {fontSizeNotice&&<p role="status" className="px-4 py-2 text-xs text-amber-300">{fontSizeNotice}</p>}
+      {toolbarNotice&&<p role="alert" className="px-4 py-2 text-xs text-amber-300">{toolbarNotice}</p>}
       <p className="px-4 py-1 text-[11px] text-slate-400">Selecione o trecho para alterar o tamanho. Os pixels são do slide; o zoom do canvas pode reduzir sua aparência na tela.</p>
       {/* Editor Content */}
       <div className="relative">

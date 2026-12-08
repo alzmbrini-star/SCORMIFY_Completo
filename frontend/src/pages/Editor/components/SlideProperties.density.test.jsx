@@ -15,6 +15,13 @@ let root,container;
 beforeEach(()=>{container=document.createElement('div');document.body.appendChild(container);root=createRoot(container);global.fetch=jest.fn();});
 afterEach(async()=>{await act(async()=>root.unmount());container.remove();});
 const slide={id:'one',title:'Título',width:960,height:540,elements:[{id:'title',type:'title',content:'Preservar título',width:800,height:30},{id:'body',type:'html',htmlContent:'<p>Texto anterior</p>',x:40,y:70,width:800,height:400},{id:'image',type:'image',src:'/existing.png',width:20,height:20}]};
+test('slide Properties exposes the same duration slider and patches only duration',()=>{
+ const update=jest.fn(),before=JSON.stringify(slide);act(()=>root.render(<SlideProperties slide={slide} onUpdate={update}/>));
+ const range=container.querySelector('[aria-label="Ajustar duração do slide em Properties"]');
+ act(()=>{range.dispatchEvent(new Event('pointerdown',{bubbles:true}));range.value='12';range.dispatchEvent(new Event('input',{bubbles:true}));});
+ expect(update).not.toHaveBeenCalled();act(()=>range.dispatchEvent(new Event('pointerup',{bubbles:true})));
+ expect(update).toHaveBeenCalledWith({duration:12});expect(JSON.stringify(slide)).toBe(before);
+});
 test('apply changes visible body, preserves title/image, and stores restorable snapshot',async()=>{
  const update=jest.fn();
  await act(async()=>root.render(<SlideProperties slide={slide} onUpdate={update} project={{id:'p'}}/>));

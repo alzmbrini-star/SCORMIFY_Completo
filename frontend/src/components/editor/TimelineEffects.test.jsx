@@ -9,6 +9,13 @@ afterEach(()=>{act(()=>root.unmount());host.remove();});
 const control=name=>host.querySelector('[aria-label="'+name+'"]');
 const click=name=>act(()=>control(name).click());
 const change=(name,value)=>act(()=>{control(name).value=value;control(name).dispatchEvent(new Event('change',{bubbles:true}));});
+test('duration slider commits only the requested duration and preserves every other effect and field',()=>{
+ const e={id:'shape',type:'rectangle',points:[{x:10,y:10},{x:40,y:40}],fillColor:'#123456',timelineMotion:{version:1,entrance:'zoom',emphasis:'pulse',exit:'fade',duration:.6}},before=JSON.stringify(e),update=jest.fn();
+ act(()=>root.render(<TimelineEffects element={e} onUpdate={update}/>));const range=control('Ajustar duração do efeito da timeline');
+ act(()=>{range.dispatchEvent(new Event('pointerdown',{bubbles:true}));range.value='2.9';range.dispatchEvent(new Event('input',{bubbles:true}));});
+ expect(update).not.toHaveBeenCalled();act(()=>range.dispatchEvent(new Event('pointerup',{bubbles:true})));
+ expect(update).toHaveBeenCalledTimes(1);expect(update).toHaveBeenCalledWith({timelineMotion:{...e.timelineMotion,duration:2.9}});expect(JSON.stringify(e)).toBe(before);
+});
 test('drawing fill and export opt-in patch only chosen fields and retain transparent legacy defaults',()=>{
  const e={id:'draw',type:'rectangle',points:[{x:10,y:20},{x:50,y:60}],color:'#ffffff',includeInExport:false},update=jest.fn(),before=JSON.stringify(e);
  act(()=>root.render(<TimelineEffects element={e} onUpdate={update}/>));

@@ -1207,6 +1207,8 @@ def _render_html_element_inner(el: dict, project_id: str, assets_dir: str, base_
             raw_with_meta = '<meta charset="utf-8">\n' + reset_css + raw
         else:
             raw_with_meta = reset_css + raw
+        from services.timeline_effects import inline_font_document
+        raw_with_meta = inline_font_document(raw_with_meta)
         from services.export_media_stream import encode_document
         use_srcdoc = hosted_video or el.get('source') == 'slidekiln'
         b64 = None if use_srcdoc else encode_document(raw_with_meta)

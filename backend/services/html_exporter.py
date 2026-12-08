@@ -2562,6 +2562,7 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
                                     'body,body *{{text-shadow:' + elem.style.textShadow + '!important;}}' : '') +
                                 '</style></head><body>' + htmlContent + '</body></html>';
                             }}
+                            if(window.ScormifyBundledFonts)wrappedHtml=ScormifyBundledFonts.wrap(wrappedHtml);
                             html += '<iframe ' + (elem.source === 'slidekiln' ? 'data-slidekiln-module="true" allow="autoplay; fullscreen" allowfullscreen ' : '') + (elem.assessmentConfig ? 'data-assessment="true" ' : '') + (elem.guidedActivity ? 'data-guided-id="'+String(elem.guidedActivity.id).replace(/[^a-zA-Z0-9_-]/g,'')+'" ' : '') + 'srcdoc="' + wrappedHtml.replace(/"/g, '&quot;') + '" style="width:100%;height:100%;border:0;overflow:' + (isFullscreen ? 'hidden' : 'auto') + ';"></iframe>';
                         }}
                         else if (elem.type === 'flipbook' && elem.flipbookUrl) {{

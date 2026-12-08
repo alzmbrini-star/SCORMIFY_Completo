@@ -1606,7 +1606,7 @@ var CoursePlayer = (function() {
                     '</style></head><body>' + htmlContent + '</body></html>';
                 }
                 if(element.guidedActivity)htmlIframe.dataset.guidedId=element.guidedActivity.id;
-                htmlIframe.srcdoc = wrappedHtml;
+                htmlIframe.srcdoc = window.ScormifyBundledFonts?ScormifyBundledFonts.wrap(wrappedHtml):wrappedHtml;
                 if (element.source === 'slidekiln') {
                     htmlIframe.dataset.slidekilnModule = 'true';
                     htmlIframe.allow = 'autoplay; fullscreen';

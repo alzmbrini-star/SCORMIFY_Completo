@@ -47,6 +47,14 @@ describe('Timeline clip dragging', () => {
   let root;
   let originalRequestAnimationFrame;
   let originalCancelAnimationFrame;
+  test.each([false,true])('duration slider works in expanded=%s without changing slide contents',expanded=>{
+    const slide={id:'s',duration:6,elements:[],annotations:[]},before=JSON.stringify(slide),update=jest.fn();
+    act(()=>root.render(<Timeline slide={slide} expanded={expanded} onUpdateSlide={update}/>));
+    const slider=container.querySelector('[aria-label="Ajustar duração do slide na timeline"]');
+    act(()=>{slider.dispatchEvent(new Event('pointerdown',{bubbles:true}));slider.value='20';slider.dispatchEvent(new Event('input',{bubbles:true}));});
+    expect(update).not.toHaveBeenCalled();act(()=>slider.dispatchEvent(new Event('pointerup',{bubbles:true})));
+    expect(update).toHaveBeenCalledWith({duration:20});expect(update).toHaveBeenCalledTimes(1);expect(JSON.stringify(slide)).toBe(before);
+  });
 
   test('shape selector dispatches to annotations even when IDs collide with elements',()=>{
     const onUpdateElement=jest.fn(),onUpdateAnnotation=jest.fn();

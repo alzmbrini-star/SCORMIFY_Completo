@@ -1,5 +1,7 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import motion from '../../lib/timelineMotion';
+import useAnnotationMovement from './useAnnotationMovement';
+import {readyTimelineFonts} from '../../lib/timelineFonts';
 import { assessmentFrameDocument, assessmentFrameSandbox, assessmentFrameAllow } from '../assessment/assessmentFrame';
 import { useProject } from '../../contexts/ProjectContext';
 import { Trash2, Move, RotateCw } from 'lucide-react';
@@ -64,6 +66,7 @@ const SlideCanvas = ({
   selectedElementId,
   onSelectElement,
   onSelectAnnotation,
+  selectedAnnotationId: selectedAnnotationIdProp,
   onUpdateElement,
   onDeleteElement,
   onCopyElement,
@@ -100,16 +103,18 @@ const SlideCanvas = ({
   const [editingText, setEditingText] = useState('');
   const textareaRef = useRef(null);
   const [scale, setScale] = useState(1);
-  const [selectedAnnotationId, setSelectedAnnotationId] = useState(null);
-  useEffect(()=>{onSelectAnnotation?.(selectedAnnotationId);},[selectedAnnotationId,onSelectAnnotation]);
+  const [localSelectedAnnotationId, setLocalSelectedAnnotationId] = useState(null);
+  const selectedAnnotationId=selectedAnnotationIdProp===undefined?localSelectedAnnotationId:selectedAnnotationIdProp;
+  const setSelectedAnnotationId=useCallback(id=>{setLocalSelectedAnnotationId(id);onSelectAnnotation?.(id);},[onSelectAnnotation]);
   
   // Local state for element positions during drag/resize (optimistic updates)
   const [localElementUpdates, setLocalElementUpdates] = useState({});
 
-  const { addAnnotation, deleteAnnotation } = useProject();
+  const { addAnnotation, deleteAnnotation, updateAnnotation } = useProject();
 
   const canvasWidth = slide?.width || 960;
   const canvasHeight = slide?.height || 540;
+  useEffect(()=>{if(slide)readyTimelineFonts([slide]).catch(()=>{});},[slide]);
 
   // Calculate scale when canvas size changes
   useEffect(() => {
@@ -149,6 +154,8 @@ const SlideCanvas = ({
       y: (e.clientY - rect.top) / currentScale,
     };
   }, [canvasWidth]);
+
+  const shapeMovement=useAnnotationMovement({slide,annotationMode,timelineIsPlaying,getCanvasCoords,onSelectElement,onSelectAnnotation:setSelectedAnnotationId,save:updateAnnotation});
 
   const capturePointer = useCallback((e) => {
     if (typeof e.pointerId !== 'number' || !e.currentTarget?.setPointerCapture) return;
@@ -193,6 +200,7 @@ const SlideCanvas = ({
     capturePointer(e);
     
     onSelectElement(element.id);
+    setSelectedAnnotationId(null);
     
     const coords = getCanvasCoords(e);
     interactionSequenceRef.current += 1;
@@ -1407,7 +1415,8 @@ const SlideCanvas = ({
           }
           // When not playing, show all annotations
           return true;
-        }).map((annotation) => {
+        }).map((savedAnnotation) => {
+          const annotation=shapeMovement.positions[savedAnnotation.id]?{...savedAnnotation,points:shapeMovement.positions[savedAnnotation.id]}:savedAnnotation;
           const isSelected = selectedAnnotationId === annotation.id;
           
           // Calculate bounding box for selection highlight
@@ -1423,11 +1432,17 @@ const SlideCanvas = ({
           <g 
             key={annotation.id}
             data-testid={'annotation-shape-'+annotation.id}
-            style={{ cursor: annotationMode ? 'default' : 'pointer', pointerEvents: annotationMode ? 'none' : 'all',...(motion.enabled(annotation)&&(timelineIsPlaying||timelineTime>0)?motion.style(annotation,timelineTime,slide.duration,window.matchMedia?.('(prefers-reduced-motion: reduce)').matches):{}) }}
+            style={{ cursor: annotationMode ? 'default' : shapeMovement.canMove(annotation)?'move':'pointer', touchAction:shapeMovement.canMove(annotation)?'none':undefined, pointerEvents: annotationMode ? 'none' : 'all',...(motion.enabled(annotation)&&(timelineIsPlaying||(timelineTime>0&&!isSelected))?motion.style(annotation,timelineTime,slide.duration,window.matchMedia?.('(prefers-reduced-motion: reduce)').matches):{}) }}
+            tabIndex={shapeMovement.canMove(annotation)?0:undefined}
+            role={shapeMovement.canMove(annotation)?'button':undefined}
+            aria-label={shapeMovement.canMove(annotation)?`Mover ${annotation.type==='circle'?'círculo':'retângulo ou quadrado'}: arraste ou use as setas` :undefined}
+            onPointerDown={e=>shapeMovement.start(e,annotation)}
+            onKeyDown={e=>shapeMovement.nudge(e,annotation)}
+            onFocus={()=>{if(shapeMovement.canMove(annotation)){setSelectedAnnotationId(annotation.id);onSelectElement(null);}}}
             onClick={(e) => {
               if (annotationMode) return;
               e.stopPropagation();
-              setSelectedAnnotationId(isSelected ? null : annotation.id);
+              setSelectedAnnotationId(motion.annotationShape(annotation)?annotation.id:isSelected ? null : annotation.id);
               onSelectElement(null); // Deselect any element
             }}
           >
@@ -1607,8 +1622,9 @@ const SlideCanvas = ({
         const annotation = slide.annotations.find(a => a.id === selectedAnnotationId);
         if (!annotation || !annotation.points?.length) return null;
         
-        const minX = Math.min(...annotation.points.map(p => p.x));
-        const minY = Math.min(...annotation.points.map(p => p.y));
+        const points=shapeMovement.positions[annotation.id]||annotation.points;
+        const minX = Math.min(...points.map(p => p.x));
+        const minY = Math.min(...points.map(p => p.y));
         
         return (
           <button
@@ -1648,7 +1664,7 @@ const SlideCanvas = ({
       })()}
 
       {/* Instructions overlay when no elements */}
-      {(!slide.elements || slide.elements.length === 0) && !slide.backgroundImage && (
+      {(!slide.elements || slide.elements.length === 0) && !slide.annotations?.length && !slide.backgroundImage && (
         <div className="absolute inset-0 flex items-center justify-center text-muted-foreground pointer-events-none">
           <div className="text-center">
             <p className="text-lg mb-2">Empty Slide</p>
@@ -1656,6 +1672,7 @@ const SlideCanvas = ({
           </div>
         </div>
       )}
+      {shapeMovement.error&&<div role="alert" className="absolute bottom-2 left-2 right-2 z-50 bg-red-950 text-white p-2 rounded text-sm">{shapeMovement.error}</div>}
     </div>
   );
 };

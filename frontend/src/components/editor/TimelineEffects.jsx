@@ -1,5 +1,6 @@
 import React, {useEffect,useState} from 'react';
 import motion from '../../lib/timelineMotion';
+import DurationControl from './DurationControl';
 import {ensureTimelineFonts, SPECIAL_FONTS} from '../../lib/timelineFonts';
 
 export default function TimelineEffects({element,onUpdate,slideDuration=10}) {
@@ -17,6 +18,7 @@ export default function TimelineEffects({element,onUpdate,slideDuration=10}) {
       <label className="block">Cor de preenchimento<input type="color" aria-label="Cor de preenchimento da forma" className="block h-8 w-full max-w-48" disabled={motion.annotationFill(element)==='none'} value={motion.annotationFill(element)==='none'?'#7c3aed':motion.annotationFill(element)} onInput={e=>onUpdate({fillColor:e.currentTarget.value})}/></label>
       <label className="flex gap-2 items-center"><input type="checkbox" aria-label="Incluir forma nas exportações em slides" checked={element.includeInExport===true} onChange={e=>onUpdate({includeInExport:e.target.checked})}/>Incluir nas exportações HTML/SCORM e vídeo</label>
       <p>O preenchimento não altera o contorno. Quadrados são retângulos com lados iguais. Os pontos e o tamanho do objeto são mantidos.</p>
+      <p>Para mover, pause a reprodução, escolha a ferramenta Selecionar (seta) e arraste a forma no slide. Com a forma em foco, use as setas para ajustes de 1 px ou Shift + seta para 10 px. A posição base aparece durante a edição; os efeitos salvos são mantidos.</p>
     </div>}
     {element.type==='html'&&<p>Texto formatado: a animação move o bloco inteiro e preserva a formatação e os links. Não anima palavras separadamente.</p>}
     {fontError&&<p role="alert">Não foi possível carregar as fontes especiais. Confira a conexão e reabra o Editor antes de escolher uma fonte especial.</p>}
@@ -27,8 +29,7 @@ export default function TimelineEffects({element,onUpdate,slideDuration=10}) {
         <select aria-label={label+' da timeline'} value={config[key]||'none'} onChange={e=>update(key,e.target.value)} className="block bg-background border rounded p-1">
           <option value="none">Nenhum</option>{options.map(([id,name])=><option key={id} value={id}>{name}</option>)}
         </select></label>)}
-      <label>Duração solicitada (s)<input aria-label="Duração do efeito da timeline" className="block bg-background border rounded p-1 w-20" type="number" min="0.1" max="3" step="0.1" value={config.duration??.6}
-        onChange={e=>{const n=Number(e.target.value);if(Number.isFinite(n)&&n>=.1&&n<=3)update('duration',n);}}/></label>
+      <DurationControl key={element.id} value={config.duration??.6} onChange={n=>update('duration',n)} min={.1} max={3} step={.1} className="w-full" label="Duração solicitada (s)" inputLabel="Duração do efeito da timeline" sliderLabel="Ajustar duração do efeito da timeline"/>
     </div>}
     {motion.enabled(element)&&<div data-testid="timeline-motion-budget" className="text-muted-foreground">
       <p>Tempo efetivo: entrada {seconds(budget.entranceDuration)} s · destaque {seconds(budget.emphasisDuration)} s · saída {seconds(budget.exitDuration)} s. Clipe: {seconds(budget.length)} s.</p>

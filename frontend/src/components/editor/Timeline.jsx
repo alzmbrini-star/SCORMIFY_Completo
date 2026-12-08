@@ -1,10 +1,10 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { getApiUrl } from '../../utils/apiUrl';
 import TimelineEffects from './TimelineEffects';
+import DurationControl from './DurationControl';
 import motion from '../../lib/timelineMotion';
 import { Button } from '../ui/button';
 import { Slider } from '../ui/slider';
-import { Input } from '../ui/input';
 import {
   Play,
   Pause,
@@ -12,7 +12,6 @@ import {
   Volume2,
   VolumeX,
   GripHorizontal,
-  Clock,
   Type,
   Image,
   Square,
@@ -446,14 +445,6 @@ const Timeline = ({
     return `${fallback} ${index + 1}`;
   };
 
-  // Update slide duration
-  const handleDurationChange = (e) => {
-    const newDuration = parseFloat(e.target.value) || 5;
-    if (onUpdateSlide && newDuration >= 1 && newDuration <= 300) {
-      onUpdateSlide({ duration: newDuration });
-    }
-  };
-
   return (
     <div 
       className={`border-t border-border bg-card flex flex-col ${expanded ? 'h-full' : effectsOpen ? 'h-[420px]' : 'h-52'}`} 
@@ -506,20 +497,7 @@ const Timeline = ({
           {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
         </Button>
 
-        <div className="flex items-center gap-1 ml-2">
-          <Clock className="w-3 h-3 text-muted-foreground" />
-          <Input
-            type="number"
-            value={duration}
-            onChange={handleDurationChange}
-            className="w-16 h-7 text-xs"
-            min={1}
-            max={300}
-            step={1}
-            data-testid="timeline-duration-input"
-          />
-          <span className="text-xs text-muted-foreground">s</span>
-        </div>
+        <DurationControl key={slide?.id} value={duration} onChange={n=>onUpdateSlide?.({duration:n})} min={1} max={300} step={1} disabled={!onUpdateSlide} className="w-44 max-w-[35vw] ml-2 shrink-0" label="Duração do slide" inputLabel="Duração do slide na timeline" sliderLabel="Ajustar duração do slide na timeline" inputTestId="timeline-duration-input"/>
 
         {/* Expand/Collapse buttons */}
         {!expanded && (

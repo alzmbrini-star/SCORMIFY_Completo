@@ -2144,6 +2144,7 @@ export default function Editor() {
                 selectedElementId={selectedElementId}
                 onSelectElement={id=>{setSelectedElementId(id);if(id)setSelectedAnnotationId(null);}}
                 onSelectAnnotation={setSelectedAnnotationId}
+                selectedAnnotationId={selectedAnnotationId}
                 onUpdateElement={(elementId, data) => {
                   if (currentSlide?.id) {
                     updateElement(currentSlide.id, elementId, data);

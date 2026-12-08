@@ -7,6 +7,7 @@ import BrandLibraryPicker from '../dialogs/BrandLibraryPicker';
 import DensitySuggestionsDialog from '../../../components/DensitySuggestionsDialog';
 import TextShadowControls from '../../../components/editor/TextShadowControls';
 import SlideBackgroundControls from '../../../components/editor/SlideBackgroundControls';
+import DurationControl from '../../../components/editor/DurationControl';
 import {
   pickReadableTextColor,
   buildSuggestionHtml,
@@ -114,15 +115,7 @@ export function SlideProperties({ slide, onUpdate, project, onApplyShadowToAllSl
           <div>
             <SlideBackgroundControls slide={slide} count={project?.course?.slides?.length||1} onApply={onApplyBackground} disabled={!onApplyBackground}/>
           </div>
-          <div>
-            <label className="text-xs text-muted-foreground">Duration (seconds)</label>
-            <Input
-              type="number"
-              value={slide.duration || 5}
-              onChange={(e) => onUpdate({ duration: parseFloat(e.target.value) })}
-              className="h-8"
-            />
-          </div>
+          <DurationControl key={slide.id} value={slide.duration??5} onChange={n=>onUpdate({duration:n})} min={1} max={300} step={1} label="Duração do slide (s)" inputLabel="Duração do slide em Properties" sliderLabel="Ajustar duração do slide em Properties"/>
         </div>
       </div>
 

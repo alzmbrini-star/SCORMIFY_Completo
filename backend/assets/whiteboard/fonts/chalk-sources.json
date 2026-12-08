@@ -1,0 +1,12 @@
+{
+  "CabinSketch.ttf": {
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/cabinsketch/CabinSketch-Regular.ttf",
+    "sha256": "a6f989fcc910ca321e06cd6a20dbcab20f9e41bce084911432857cfe286355e7",
+    "license": "OFL-CabinSketch.txt"
+  },
+  "FrederickaTheGreat.ttf": {
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/frederickathegreat/FrederickatheGreat-Regular.ttf",
+    "sha256": "33dc0832b5e934f3db79dc683dea5029c22eb418183b69669b047355c0c245a2",
+    "license": "OFL-FrederickaTheGreat.txt"
+  }
+}

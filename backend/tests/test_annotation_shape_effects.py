@@ -46,3 +46,16 @@ def test_shapes_in_actual_html_and_scorm_without_provider_calls(tmp_path):
     check=subprocess.run(['node',str(ROOT/'backend/tests/check_annotation_shapes.cjs'),str(html),str(streamed),str(extracted/'index.html')],capture_output=True,text=True,encoding='utf-8',timeout=40)
     assert check.returncode==0,check.stdout+check.stderr
     assert data==before
+
+def test_move_existing_shape_updates_only_points_and_preserves_motion_and_questions(monkeypatch):
+    from routes import projects_annotations as route
+    data=course()
+    data['slides'][0]['elements']=[{'id':'quiz','type':'quiz','quizConfig':{'questions':[{'id':'q1','prompt':'Preservada?','options':['Sim','Não'],'correctAnswer':0}]}}]
+    before=copy.deepcopy(data);persist=AsyncMock()
+    monkeypatch.setattr(route,'load_authorized_project',AsyncMock(return_value={'course':data}))
+    monkeypatch.setattr(route,'update_project',persist)
+    points=[{'x':160,'y':120},{'x':360,'y':240}]
+    result=asyncio.run(route.update_annotation('p','s','rect',{'points':points},{'id':'u'}))
+    before['slides'][0]['annotations'][0]['points']=points
+    assert data==before and result['timelineMotion']==before['slides'][0]['annotations'][0]['timelineMotion']
+    persist.assert_awaited_once_with('p',{'course':data})

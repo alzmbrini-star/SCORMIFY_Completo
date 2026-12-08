@@ -71,7 +71,7 @@ def test_installers_idempotent_no_font_for_legacy_courses():
     h='<html><head></head><body>intact</body></html>'
     assert install_motion(install_motion(h))==install_motion(h)
     assert install_fonts(h,{'slides':[]})==h
-    css=font_css();assert css.count('@font-face')==3 and 'http' not in css.split('@font-face',1)[1]
+    css=font_css();assert css.count('@font-face')==5 and 'http' not in css.split('@font-face',1)[1]
 
 def test_single_page_fonts_remain_offline_without_hiding_reading_content(tmp_path):
     from services.single_page_exporter import generate_single_page_html
