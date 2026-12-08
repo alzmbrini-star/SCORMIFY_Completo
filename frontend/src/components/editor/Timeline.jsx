@@ -566,7 +566,7 @@ const Timeline = ({
           <option value="">Selecione um elemento</option>{elements.filter(motion.supports).map((e,i)=><option key={e.id} value={e.id}>{getElementLabel(e,i)}</option>)}
         </select>
         {elements.length>0&&!elements.some(motion.supports)&&<p className="text-muted-foreground">Nenhum texto, imagem ou forma compatível neste slide. Avaliações e HTML interativo permanecem protegidos.</p>}
-        <TimelineEffects element={elements.find(e=>e.id===effectElementId)} onUpdate={patch=>onUpdateElement(effectElementId,patch)}/>
+        <TimelineEffects element={elements.find(e=>e.id===effectElementId)} slideDuration={duration} onUpdate={patch=>onUpdateElement(effectElementId,patch)}/>
       </details>}
       {/* Timeline Tracks */}
       <div className="flex-1 overflow-auto flex">

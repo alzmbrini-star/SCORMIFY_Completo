@@ -15,7 +15,7 @@ import HtmlSourceEditor from '../../../components/editor/HtmlSourceEditor';
 import ImageShadowControls from '../../../components/editor/ImageShadowControls';
 import TimelineEffects from '../../../components/editor/TimelineEffects';
 
-export function ElementProperties({ element, onUpdate, slideWidth = 960, slideHeight = 540, projectId }) {
+export function ElementProperties({ element, onUpdate, slideWidth = 960, slideHeight = 540, slideDuration = 10, projectId }) {
   const style = element.style || {};
   const [bgRemoverOpen, setBgRemoverOpen] = useState(false);
   const [videoQuizOpen, setVideoQuizOpen] = useState(false);
@@ -486,7 +486,7 @@ export function ElementProperties({ element, onUpdate, slideWidth = 960, slideHe
       )}
 
       {/* Animation */}
-      <TimelineEffects element={element} onUpdate={onUpdate}/>
+      <TimelineEffects element={element} slideDuration={slideDuration} onUpdate={onUpdate}/>
       <div className="panel-section">
         <h4 className="text-sm font-medium mb-3 flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-amber-400" /> Animacao de Entrada

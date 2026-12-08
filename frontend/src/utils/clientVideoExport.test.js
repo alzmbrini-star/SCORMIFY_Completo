@@ -1,5 +1,6 @@
 jest.mock('html2canvas',()=>jest.fn());
 import {embeddableImageUrl,drawTimelineLayer} from './clientVideoExport';
+import motion from '../lib/timelineMotion';
 const OriginalRequest=global.Request;
 test('video draws the same timeline transform, opacity and timing as preview',()=>{
  const ctx={save:jest.fn(),restore:jest.fn(),translate:jest.fn(),rotate:jest.fn(),scale:jest.fn(),drawImage:jest.fn()};
@@ -11,6 +12,16 @@ test('video draws the same timeline transform, opacity and timing as preview',()
  expect(ctx.rotate).toHaveBeenCalledWith(10*Math.PI/180);
  expect(ctx.drawImage).toHaveBeenCalledWith(layer.bitmap,-100,-50,200,100);
  expect(ctx.restore).toHaveBeenCalledTimes(1);
+});
+test('video uses the same reserved emphasis budget for all highlights',()=>{
+ for(const [emphasis] of motion.emphases){
+  const ctx={save:jest.fn(),restore:jest.fn(),translate:jest.fn(),rotate:jest.fn(),scale:jest.fn(),drawImage:jest.fn()};
+  const element={type:'image',x:100,y:30,width:200,height:100,startTime:1.8,endTime:5,timelineMotion:{version:1,entrance:'expand',exit:'up',emphasis,duration:2.8}};
+  const t=motion.timing(element,5),time=t.start+t.emphasisStart+.25,f=motion.frame(element,time,5,false);
+  drawTimelineLayer(ctx,{element,bitmap:{},frame:{x:0,y:0,scale:1}},time,5);
+  expect(ctx.scale).toHaveBeenCalledWith(f.scale,f.scale);expect(ctx.rotate).toHaveBeenCalledWith(f.rotation*Math.PI/180);
+  expect(ctx.translate).toHaveBeenCalledWith(200+f.x,80+f.y);expect(ctx.globalAlpha).toBe(f.opacity);
+ }
 });
 beforeEach(()=>{
   global.Request=class {constructor(url,options){this.url=url;Object.assign(this,options)}};

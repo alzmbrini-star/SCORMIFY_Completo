@@ -4,8 +4,9 @@
     else root.ScormifyTimelineMotion = api;
 })(typeof window !== 'undefined' ? window : this, function() {
     'use strict';
-    var entrances = [['fade','Aparecer'],['left','Deslizar da esquerda'],['right','Deslizar da direita'],['up','Subir'],['down','Descer'],['zoom','Zoom suave'],['rotate','Girar suavemente']];
-    var exits = [['fade','Desaparecer'],['left','Sair pela esquerda'],['right','Sair pela direita'],['zoom','Diminuir']];
+    var entrances = [['fade','Aparecer'],['left','Deslizar da esquerda'],['right','Deslizar da direita'],['up','Subir'],['down','Descer'],['zoom','Zoom suave'],['rotate','Girar suavemente'],['diagonal','Diagonal suave'],['expand','Expandir suave']];
+    var exits = [['fade','Desaparecer'],['left','Sair pela esquerda'],['right','Sair pela direita'],['zoom','Diminuir'],['up','Subir suavemente'],['down','Descer suavemente']];
+    var emphases = [['pulse','Pulso suave'],['float','Flutuar suave'],['sway','Balanço suave']];
     function number(value, fallback) { var n=Number(value);return value != null && Number.isFinite(n) ? n : fallback; }
     var formattedCache=typeof WeakMap==='function'?new WeakMap():null;
     function formattedText(element) {
@@ -36,28 +37,51 @@
     }
     function supports(element) { return !!element && (['text','image','shape'].indexOf(element.type) >= 0 || formattedText(element)); }
     function enabled(element) { return supports(element) && element.timelineMotion && element.timelineMotion.version === 1; }
+    // Pure playback budgeting: never rewrite an authored duration or clip.
+    function timing(element, slideDuration) {
+        var e=element||{},m=e.timelineMotion||{};
+        var start=Math.max(0,number(e.startTime,0)),end=Math.max(start,number(e.endTime,number(slideDuration,10))),length=end-start;
+        var requested=Math.max(.1,number(m.duration,.6)),base=Math.min(requested,length/2);
+        var hasIn=entrances.some(function(v){return v[0]===m.entrance;}),hasOut=exits.some(function(v){return v[0]===m.exit;});
+        var wants=emphases.some(function(v){return v[0]===m.emphasis;}),count=Number(hasIn)+Number(hasOut),emphasis=0,transition=base;
+        // Reserve one complete, gentle emphasis when possible, or at least .4s.
+        // Shorter gestures are omitted instead of being squeezed into a flash.
+        var available=Math.max(0,length-count*.1);
+        if(wants && available+1e-9>=.4) {
+            emphasis=Math.min(1,available);
+            transition=count?Math.min(requested,Math.max(0,(length-emphasis)/count)):0;
+        }
+        var entrance=hasIn?transition:0,exit=hasOut?transition:0;
+        return {start:start,end:end,length:length,requested:requested,entranceDuration:entrance,exitDuration:exit,emphasisDuration:emphasis,emphasisStart:entrance,
+            adjusted:(hasIn&&entrance+1e-9<requested)||(hasOut&&exit+1e-9<requested),
+            short:wants&&length+1e-9<1+count*.1,skipped:wants&&!emphasis,recommended:1+count*.1};
+    }
     function frame(element, time, slideDuration, reduced) {
-        var start=Math.max(0,number(element.startTime,0));
-        var end=Math.max(start,number(element.endTime,number(slideDuration,10)));
+        var budget=timing(element,slideDuration),start=budget.start,end=budget.end;
         var f={opacity:number(element.style && element.style.opacity,1),x:0,y:0,scale:1,rotation:number(element.rotation,0)};
         if (!enabled(element)) return f;
         if (element.visible === false || time < start || time >= end) { f.opacity=0;return f; }
         if (reduced) return f;
-        var m=element.timelineMotion, duration=Math.min(Math.max(.1,number(m.duration,.6)),(end-start)/2);
+        var m=element.timelineMotion;
         var age=time-start, remaining=end-time;
         var p=1, kind='', leaving=false;
-        if (age < duration) { p=Math.max(0,age/duration);kind=m.entrance; }
-        else if (remaining < duration) { p=Math.max(0,remaining/duration);kind=m.exit;leaving=true; }
+        if (budget.entranceDuration>0 && age < budget.entranceDuration) { p=Math.max(0,age/budget.entranceDuration);kind=m.entrance; }
+        else if (budget.exitDuration>0 && remaining < budget.exitDuration) { p=Math.max(0,remaining/budget.exitDuration);kind=m.exit;leaving=true; }
         var q=(1-p)*(1-p);
         if (kind === 'fade') f.opacity*=1-q;
         if (kind === 'left' || kind === 'right') { f.x=(kind==='left'?-60:60)*q;f.opacity*=1-q; }
-        if (kind === 'up' || kind === 'down') { f.y=(kind==='up'?40:-40)*q;f.opacity*=1-q; }
+        if (kind === 'up' || kind === 'down') { f.y=(kind==='up'?40:-40)*(leaving?-1:1)*q;f.opacity*=1-q; }
         if (kind === 'zoom') { f.scale=1-.25*q;f.opacity*=1-q; }
         if (kind === 'rotate') { f.rotation-=15*q;f.opacity*=1-q; }
+        if (kind === 'diagonal') { f.x=-40*q;f.y=30*q;f.opacity*=1-q; }
+        if (kind === 'expand') { f.scale=1+.12*q;f.opacity*=1-q; }
         // One gentle emphasis, never an endless or flashing animation.
-        var emphasisAge=age-duration, available=end-start-2*duration;
-        if (!kind && !leaving && m.emphasis==='pulse' && emphasisAge>=0 && emphasisAge<Math.min(1,available)) {
-            f.scale=1+.06*Math.sin(Math.PI*emphasisAge/Math.min(1,available));
+        var emphasisAge=age-budget.emphasisStart;
+        if (!kind && !leaving && budget.emphasisDuration>0 && emphasisAge>=0 && emphasisAge<budget.emphasisDuration) {
+            var progress=emphasisAge/budget.emphasisDuration,wave=Math.sin(Math.PI*progress);
+            if(m.emphasis==='pulse')f.scale=1+.06*wave;
+            if(m.emphasis==='float')f.y=-8*wave||0;
+            if(m.emphasis==='sway')f.rotation+=3*Math.sin(2*Math.PI*progress)*wave;
         }
         return f;
     }
@@ -85,5 +109,5 @@
         }
         tick(performance.now());
     }
-    return {entrances:entrances,exits:exits,supports:supports,formattedText:formattedText,enabled:enabled,frame:frame,style:style,mount:mount};
+    return {entrances:entrances,exits:exits,emphases:emphases,timing:timing,supports:supports,formattedText:formattedText,enabled:enabled,frame:frame,style:style,mount:mount};
 });

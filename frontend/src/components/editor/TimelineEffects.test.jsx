@@ -44,3 +44,18 @@ test('formatted HTML gets whole-block effects only; formatting and links are unt
  act(()=>root.render(<TimelineEffects element={{...element,assessmentConfig:{}}} onUpdate={update}/>));
  expect(control('Usar efeitos da timeline')).toBeNull();
 });
+test('effective durations and short clip warnings are pure; new effects patch only the selected config',()=>{
+ const e={type:'image',startTime:1.8,timelineMotion:{version:1,entrance:'zoom',exit:'right',emphasis:'pulse',duration:2.8}};
+ const before=JSON.stringify(e),update=jest.fn();
+ act(()=>root.render(<TimelineEffects element={e} slideDuration={5} onUpdate={update}/>));
+ expect(host.textContent).toContain('entrada 1,10 s · destaque 1,00 s · saída 1,10 s');
+ expect(control('Duração do efeito da timeline').value).toBe('2.8');expect(update).not.toHaveBeenCalled();
+ expect(host.querySelector('[role=status]')).toBeNull();
+ act(()=>root.render(<TimelineEffects element={e} slideDuration={2.3} onUpdate={update}/>));
+ expect(host.querySelector('[role=status]').textContent).toContain('destaque foi omitido');
+ expect(update).not.toHaveBeenCalled();expect(JSON.stringify(e)).toBe(before);
+ change('Destaque da timeline','float');expect(update).toHaveBeenLastCalledWith({timelineMotion:{...e.timelineMotion,emphasis:'float'}});
+ expect(control('Entrada da timeline').querySelector('option[value=diagonal]')).not.toBeNull();
+ expect(control('Entrada da timeline').querySelector('option[value=expand]')).not.toBeNull();
+ expect(control('Saída da timeline').querySelector('option[value=down]')).not.toBeNull();
+});

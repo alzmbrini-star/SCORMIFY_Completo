@@ -1,6 +1,7 @@
 import copy
 import json
 import zipfile
+import subprocess
 from pathlib import Path
 from services.timeline_effects import install_motion,install_fonts,font_css
 from services.html_exporter import generate_html_template
@@ -79,4 +80,27 @@ def test_single_page_fonts_remain_offline_without_hiding_reading_content(tmp_pat
     assert '@font-face{font-family:"Indie Flower"' in document
     assert 'ScormifyTimelineMotion.mount' not in document
     assert 'Ação e cooperação' in document
+    assert data==before
+
+def test_emphasis_budget_and_new_presets_in_actual_html_scorm_without_course_edits(tmp_path):
+    import asyncio
+    from models import Project
+    from services.html_exporter import generate_standalone_html
+    from services.scorm_exporter import export_scorm_package
+    data=fixture()
+    for emphasis in ['pulse','float','sway']:
+        data['slides'][0]['elements'].append({'id':emphasis,'type':'html','htmlContent':'<p><strong>Texto original</strong></p>',
+          'startTime':1.8,'endTime':5,'timelineMotion':{'version':1,'entrance':'diagonal','emphasis':emphasis,'exit':'up','duration':2.8}})
+    data['slides'][0]['duration']=5;before=copy.deepcopy(data)
+    project={'id':'budget-qa','name':'QA','enableVlibras':False,'course':data}
+    legacy=tmp_path/'legacy.html';legacy.write_text(generate_html_template('QA',data,960,540,enable_vlibras=False),encoding='utf-8')
+    streamed=tmp_path/'streamed.html'
+    asyncio.run(generate_standalone_html(project,str(tmp_path),questions=data.get('questions',[]),output_path=str(streamed)))
+    archive=export_scorm_package(Project(**project),str(tmp_path/'storage'),str(tmp_path/'exports'))
+    with zipfile.ZipFile(archive) as z:
+        scorm=tmp_path/'scorm.html';scorm.write_bytes(z.read('index.html'));saved=json.loads(z.read('course.json'))
+    assert [e['timelineMotion'] for e in saved['slides'][0]['elements'][-3:]]==[e['timelineMotion'] for e in data['slides'][0]['elements'][-3:]]
+    assert saved['slides'][0]['elements'][1]['quizConfig']==before['slides'][0]['elements'][1]['quizConfig']
+    result=subprocess.run(['node',str(Path(__file__).with_name('check_timeline_budgets.cjs')),str(legacy),str(streamed),str(scorm)],capture_output=True,text=True,timeout=20)
+    assert result.returncode==0,result.stdout+result.stderr
     assert data==before

@@ -47,6 +47,44 @@ test('all presets produce finite deterministic frames and short clips clamp effe
     for (const time of [0,2,2.025,2.05,2.075,2.1,9]) expect(Object.values(motion.frame(e,time,8,false)).every(Number.isFinite)).toBe(true);
   }
 });
+test('reserves the full pulse between long entrance/exit without changing authored settings',()=>{
+ const e={type:'image',startTime:1.8,endTime:5,timelineMotion:{version:1,entrance:'zoom',emphasis:'pulse',exit:'right',duration:2.8}};
+ const before=JSON.stringify(e),t=motion.timing(e,5);
+ expect(t.entranceDuration).toBeCloseTo(1.1);expect(t.exitDuration).toBeCloseTo(1.1);expect(t.emphasisDuration).toBe(1);
+ expect(t.adjusted).toBe(true);expect(t.short).toBe(false);
+ expect(motion.frame(e,3.4,5,false)).toMatchObject({opacity:1,scale:1.06});
+ expect(JSON.stringify(e)).toBe(before);
+});
+test('only real transitions consume time; short clips warn and omit too-fast emphasis',()=>{
+ const m={version:1,entrance:'none',emphasis:'pulse',exit:'none',duration:2.8};
+ const e={type:'text',endTime:3,timelineMotion:m};
+ expect(motion.timing(e,3)).toMatchObject({entranceDuration:0,exitDuration:0,emphasisStart:0,emphasisDuration:1});
+ expect(motion.frame(e,.5,3,false).scale).toBe(1.06);
+ const short={...e,endTime:.8,timelineMotion:{...m,entrance:'fade',exit:'fade'}};
+ expect(motion.timing(short,3)).toMatchObject({short:true,skipped:false});
+ expect(motion.timing(short,3).emphasisDuration).toBeCloseTo(.6);
+ const tiny={...short,endTime:.5};expect(motion.timing(tiny,3)).toMatchObject({short:true,skipped:true,emphasisDuration:0});
+ expect(motion.frame(tiny,.25,3,false).scale).toBe(1);
+});
+test('all new emphasis presets settle once, honor reduced motion and have finite short-clip budgets',()=>{
+ for(const [emphasis] of motion.emphases){
+  const e={type:'image',rotation:12,style:{opacity:.8},endTime:5,timelineMotion:{version:1,entrance:'diagonal',exit:'up',emphasis,duration:2.8}};
+  const t=motion.timing(e,5);
+  for(const age of [0,.25,.5,.75,1]){
+   const f=motion.frame(e,t.emphasisStart+age,5,false);expect(Object.values(f).every(Number.isFinite)).toBe(true);
+   expect(motion.frame(e,t.emphasisStart+age,5,true)).toEqual({opacity:.8,x:0,y:0,scale:1,rotation:12});
+  }
+  expect(motion.frame(e,t.emphasisStart,5,false)).toEqual({opacity:.8,x:0,y:0,scale:1,rotation:12});
+  const settled=motion.frame(e,t.emphasisStart+1,5,false);expect(settled.scale).toBe(1);expect(settled.y).toBe(0);expect(settled.rotation).toBe(12);
+  for(const endTime of [0,.01,.1,.4,.6,.8,1,2,5]){
+   const clip={...e,endTime},budget=motion.timing(clip,5);
+   expect(budget.entranceDuration+budget.emphasisDuration+budget.exitDuration).toBeLessThanOrEqual(endTime+1e-9);
+   expect(Object.values(motion.frame(clip,endTime/2,5,false)).every(Number.isFinite)).toBe(true);
+  }
+ }
+ const e={type:'image',endTime:4,timelineMotion:{version:1,entrance:'expand',exit:'down',duration:1}};
+ expect(motion.frame(e,.5,4,false).scale).toBeCloseTo(1.03);expect(motion.frame(e,3.5,4,false).y).toBe(10);
+});
 
 test('exported reading HTML holds after entrance but honors explicit exits and end times',()=>{
   const old=global.requestAnimationFrame;
