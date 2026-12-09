@@ -82,6 +82,7 @@ export default function SlideKilnImport({ companyId, onComplete }) {
   return <section className="space-y-3 text-sm" aria-label="Importar PPTX com SlideKiln">
     <p>Preserva a apresentação em <strong>um bloco interativo</strong>, com navegação interna. Não separa objetos ou slides nativos do Editor. Seus cursos atuais não são alterados.</p>
     <p className="text-muted-foreground">PPTX até 32 MB; ZIP convertido até 128 MB, descompactado até 256 MB e pacote autocontido até 384 MB. Recebimento, armazenamento e exportação em blocos, sem recomprimir mídias. Recuperar reutiliza o pacote existente: não reconverte nem gera nova cobrança de conversão. Compatibilidade varia conforme o arquivo.</p>
+    <p>Qualidade das imagens: são preservados os arquivos recebidos no pacote, sem ampliar pixels artificialmente. O SlideKiln não oferece ajuste de resolução de imagens. Reimportar o mesmo PPT não recupera detalhes ausentes; use imagens melhores no PPT original.</p>
     {!config?<p>Consultando configuração…</p>:!config.configured?<p role="status">Configure SLIDEKILN_API_KEY no Render. Nunca informe a chave aqui. O ConvertAPI continua disponível.</p>:<>
       {!running(job)&&<label className="block">Preparar orçamento (ainda não converte)<input className="block w-full mt-2" type="file" accept=".pptx" disabled={busy} onChange={upload}/></label>}
     </>}
@@ -96,6 +97,15 @@ export default function SlideKilnImport({ companyId, onComplete }) {
     {job&&<div className={'border rounded p-3 space-y-2 '+(attention?'border-amber-500':'')} aria-label="Detalhes da importação">
       <p><strong>{job.filename}</strong> — {job.slides} slides dentro do bloco.</p>
       <p><strong>{labels[job.status]||job.status}</strong></p>
+      {job.imageQuality&&<div className="border rounded p-3 space-y-2" aria-label="Qualidade das imagens do PPT">
+        <strong>Verificação antes da conversão — sem cobrança de conversão</strong>
+        <p>{job.imageQuality.checked} imagem(ns) conferida(s): {job.imageQuality.lowResolution} com resolução insuficiente; {job.imageQuality.limitedZoom} com pouca margem para zoom/telas de alta densidade.</p>
+        <p>Referência: slide com 1280 px de largura; recomendação de 2× para mais nitidez. A conferência é parcial: não valida fundos, mestres, layouts, vetores ou todos os efeitos; não garante qualidade perfeita. {job.imageQuality.unverified} item(ns) não analisado(s).</p>
+        {job.imageQuality.items?.length>0&&<details><summary>Conferir imagens que merecem revisão (até 20)</summary><ul className="space-y-2">{job.imageQuality.items.map((item,i)=><li key={i} className="break-words">
+          Parte slide{item.slide}.xml · {item.name}: original {item.pixels.join(' × ')} px; exibição estimada {item.displayPixels.join(' × ')} px; recomendado pelo menos {item.recommendedPixels.join(' × ')} px na origem.{item.category==='lowResolution'?' Resolução insuficiente.':' Pouca margem para zoom.'}
+        </li>)}</ul><p>A numeração identifica a parte interna do PPT, não necessariamente a ordem exibida na apresentação.</p></details>}
+        <p>Antes de aprovar: no PowerPoint, desative a compactação de imagens, escolha Alta fidelidade e substitua imagens pequenas por originais maiores ou vetores compatíveis. Isso não restaura pixels já perdidos. Envie o PPT corrigido para preparar outro orçamento; não aprove este se quiser revisar primeiro.</p>
+      </div>}
       {job.status==='awaiting_approval'&&job.budget&&<>
         <p>Limite estimado: <strong>{brl(job.budget.maxBrl)}</strong> (US$ {Number(job.budget.maxUsd).toFixed(2)}).</p>
         <p>US$ 1 = {brl(job.budget.exchange.rate)} · cotação {job.budget.exchange.asOfDate} · Banco Central{job.budget.exchange.stale?' · última consulta válida':''}.</p>

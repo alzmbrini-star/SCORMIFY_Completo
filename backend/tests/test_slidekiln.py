@@ -193,6 +193,8 @@ async def test_quote_only_stores_input_and_never_calls_converter(monkeypatch):
     data=zipped({'[Content_Types].xml':'x','ppt/presentation.xml':'x','ppt/slides/slide1.xml':'x'})
     result=await route.quote(UploadFile(io.BytesIO(data),filename='original.pptx'),'',user())
     assert result['status']=='awaiting_approval' and result['budget']['maxUsd']==1
+    assert result['imageQuality']['unverified'] == 1
+    assert uploads.upload_from_stream.call_args.args[1] == data
     assert 'blob' not in result
     sk.submit.assert_not_awaited()
     collection.insert_one.assert_awaited_once()

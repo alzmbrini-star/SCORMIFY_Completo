@@ -13,6 +13,17 @@ test('unconfigured provider never uploads or converts',async()=>{
  await act(async()=>root.render(<SlideKilnImport onComplete={jest.fn()}/>));
  expect(div.textContent).toContain('SLIDEKILN_API_KEY');expect(div.querySelector('input[type=file]')).toBeNull();expect(axios.post).not.toHaveBeenCalled();
 });
+
+test('image preflight is visible before approval and never converts automatically',async()=>{
+ const job={id:'quality',status:'awaiting_approval',filename:'logo.pptx',slides:1,imageQuality:{checked:1,lowResolution:0,limitedZoom:1,unverified:0,items:[{slide:1,name:'Logo ITA',pixels:[222,58],displayPixels:[222,58],recommendedPixels:[444,116],category:'limitedZoom'}]}};
+ axios.get.mockImplementation(url=>Promise.resolve({data:url.endsWith('/config')?{configured:true,canApprove:true}:url.endsWith('/jobs')?[job]:job}));
+ await act(async()=>root.render(<SlideKilnImport onComplete={jest.fn()}/>));
+ const panel=div.querySelector('[aria-label="Qualidade das imagens do PPT"]');
+ expect(panel.textContent).toContain('222 × 58');expect(panel.textContent).toContain('444 × 116');
+ expect(panel.textContent).toContain('não garante qualidade perfeita');
+ expect(panel.textContent).toContain('Alta fidelidade');
+ expect(axios.post).not.toHaveBeenCalled();
+});
 test('file selection only prepares quote; conversion requires both checks',async()=>{
  axios.get.mockResolvedValue({data:{configured:true,canApprove:true}});
  axios.post.mockResolvedValue({data:{id:'q',status:'awaiting_approval',filename:'a.pptx',slides:8,budget:{maxBrl:5.75,maxUsd:1,exchange:{rate:5.7446,asOfDate:'2026-11-26'},notice:'Limite aprovado por arquivo'}}});

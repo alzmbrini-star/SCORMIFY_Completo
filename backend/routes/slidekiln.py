@@ -80,7 +80,7 @@ def packages():
 
 
 def public(job):
-    result = {k: job.get(k) for k in ('id','status','filename','slides','budget','expiresAt','message','projectId','warnings','phase','updatedAt')}
+    result = {k: job.get(k) for k in ('id','status','filename','slides','budget','expiresAt','message','projectId','warnings','phase','updatedAt','imageQuality')}
     stale = is_stale(job)
     if stale:
         result.update(status='interrupted', message='O processamento foi interrompido. Recupere o pacote existente, sem reconverter.')
@@ -151,7 +151,7 @@ async def quote(file: UploadFile=File(...), company_id: str=Form(''), user=Depen
     blob = await bucket().upload_from_stream(ident + '.pptx', data)
     job = {'id': ident, 'ownerId': owner(user), 'companyId': user.get('companyId'), 'targetCompanyId': company,
            'filename': Path(file.filename).name[:180], 'sha256': digest, 'blob': blob,
-           'slides': info['slides'], 'status': 'awaiting_approval',
+           'slides': info['slides'], 'imageQuality': info.get('imageQuality'), 'status': 'awaiting_approval',
            'expiresAt': (datetime.now(timezone.utc) + timedelta(minutes=20)).isoformat(),
            'budget': {'maxUsd': 1.0, 'maxBrl': round(float(fx['rate']) + .005, 2), 'exchange': fx,
                       'notice': 'Até US$ 1,00 por conversão, antes de impostos/tarifas. Pode estar incluída na franquia Pro. O saldo da franquia não é consultado automaticamente. Uma aprovação vale apenas para este arquivo e uma chamada, sem novas tentativas pagas automáticas.'}}

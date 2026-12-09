@@ -64,7 +64,8 @@ def pptx_info(data, filename):
     slides = [n for n in files if re.fullmatch(r'ppt/slides/slide\d+\.xml', n)]
     if not 1 <= len(slides) <= 500:
         raise ValueError('Envie uma apresentação com 1 a 500 slides.')
-    return {'slides': len(slides)}
+    from services.ppt_image_quality import inspect_images
+    return {'slides': len(slides), 'imageQuality': inspect_images(files)}
 
 
 def safe_zip(data, total_limit=64 * 1024 * 1024):
