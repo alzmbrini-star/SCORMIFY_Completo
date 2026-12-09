@@ -609,7 +609,8 @@ async def _generate_standalone_html(
                                 _new.append(_u)
                         processed_element[_list_key] = _new
 
-            processed_elements.append(processed_element)
+            from services.lesson_block_motion import slides_export_element
+            processed_elements.append(slides_export_element(processed_element))
         
         processed_slide['elements'] = processed_elements
         

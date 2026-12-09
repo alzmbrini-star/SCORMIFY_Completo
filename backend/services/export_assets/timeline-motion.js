@@ -116,8 +116,45 @@
         }
         return result;
     }
+    // Export-owned HTML blocks use a shared clock only after the child is ready
+    // and the initial loading cover has actually disappeared (including its fade).
+    function mountBlocks(node,element,duration) {
+        var frameNode=node.querySelector('iframe'),ready=false,elapsed=0,last=null;
+        var reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+        function send(type,time,playing){
+            if(frameNode&&frameNode.contentWindow)frameNode.contentWindow.postMessage({type:type,time:time,playing:playing},'*');
+        }
+        function probe(){ready=false;last=null;send('scormify-lesson-motion-probe',0,false);}
+        function message(event){
+            if(frameNode&&event.source===frameNode.contentWindow&&event.data&&event.data.type==='scormify-lesson-motion-ready')ready=true;
+        }
+        function covered(id){
+            var n=document.getElementById(id);
+            if(!n)return false;
+            var css=getComputedStyle(n);
+            return css.display!=='none'&&css.visibility!=='hidden'&&number(css.opacity,1)>.01;
+        }
+        function cleanup(){window.removeEventListener('message',message);if(frameNode)frameNode.removeEventListener('load',probe);}
+        window.addEventListener('message',message);
+        if(frameNode)frameNode.addEventListener('load',probe);
+        probe();
+        function tick(now){
+            if(!node.isConnected){cleanup();return;}
+            var running=ready&&!document.hidden&&!covered('scormify-loader')&&!covered('start-overlay');
+            if(running&&last!==null)elapsed+=Math.max(0,(now-last)/1000);
+            last=running?now:null;
+            var s=style(element,elapsed,duration,reduced);
+            node.style.opacity=String(s.opacity);node.style.transform=s.transform;
+            node.style.visibility=s.opacity===0?'hidden':'visible';
+            var relative=Math.max(0,elapsed-number(element.startTime,0));
+            send('scormify-lesson-motion-clock',relative,running&&elapsed>=number(element.startTime,0));
+            if(elapsed<=number(element.endTime,duration))requestAnimationFrame(tick);else cleanup();
+        }
+        tick(performance.now());
+    }
     function mount(node,element,duration) {
         if (!enabled(element)) return;
+        if(element._lessonBlockClock===true){mountBlocks(node,element,duration);return;}
         var start=null, reduced=typeof matchMedia==='function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
         // Reading blocks with entrance only must remain readable while the
         // learner stays on the slide. Authored exits and end times still win.

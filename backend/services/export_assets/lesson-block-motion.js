@@ -1,8 +1,11 @@
 (function () {
   'use strict';
   var initialClock = null;
+  var motionReady = false;
+  function reportReady(){if(motionReady)window.parent.postMessage({type:'scormify-lesson-motion-ready'},'*');}
   window.addEventListener('message',function(event){
     var m=event.data;
+    if(event.source===window.parent&&m&&m.type==='scormify-lesson-motion-probe')reportReady();
     if(event.source===window.parent&&m&&m.type==='scormify-lesson-motion-clock'&&Number.isFinite(m.time)&&m.time>=0&&m.time<=86400&&typeof m.playing==='boolean')initialClock=m;
   });
   function mount() {
@@ -87,6 +90,17 @@
     window.addEventListener('message',function(event){var m=event.data;if(event.source!==window.parent||!m||m.type!=='scormify-lesson-motion-clock'||!Number.isFinite(m.time)||m.time<0||m.time>86400||typeof m.playing!=='boolean')return;var restart=external&&m.time<clock-.05;external=true;clock=m.time;if(restart)reset();records.forEach(function(r){if(r.started){r.animation.pause();r.animation.currentTime=Math.max(0,(clock-r.start)*1000);}});});
     reset();
   }
-  function ready(){requestAnimationFrame(function(){requestAnimationFrame(mount);});}
+  function ready(){requestAnimationFrame(function(){requestAnimationFrame(function(){
+    mount();
+    var assets=Array.from(document.images).map(function(img){
+      img.loading='eager';
+      if(img.complete)return img.decode?img.decode().catch(function(){}):Promise.resolve();
+      return new Promise(function(resolve){img.addEventListener('load',resolve,{once:true});img.addEventListener('error',resolve,{once:true});}).then(function(){return img.decode?img.decode().catch(function(){}):undefined;});
+    });
+    if(document.fonts)assets.push(document.fonts.ready);
+    Promise.race([Promise.all(assets),new Promise(function(resolve){setTimeout(resolve,6000);})]).then(function(){
+      requestAnimationFrame(function(){requestAnimationFrame(function(){motionReady=true;reportReady();});});
+    });
+  });});}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready();
 })();

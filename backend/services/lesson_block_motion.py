@@ -13,7 +13,7 @@ MARKER='scormify-lesson-block-motion-v1'
 RUNTIME=(Path(__file__).parent/'export_assets/lesson-block-motion.js').read_text(encoding='utf-8')
 DIRECTIONS={'up':'Subir suavemente','down':'Descer suavemente','left':'Entrar pela esquerda','right':'Entrar pela direita','fade':'Apenas aparecer (fade)'}
 CONFIG_ID='scormify-lesson-block-motion-config-v1'
-KNOWN_RUNTIMES={hashlib.sha256(RUNTIME.encode()).hexdigest(),'d6ccd604e063c81a85b37785ed77aa2294e204e0c605b2b0409cedcab3c1b39b','74142227c2303ce685355fcb9b1395cc080e4527ebeb9de9c8299e6d3b50aff0','d1062dc5dcc2660ddc339fb2d4a09e77025dab5255bdb35d6e2bb41118280264'}
+KNOWN_RUNTIMES={hashlib.sha256(RUNTIME.encode()).hexdigest(),'f5a7a093b35b12bdbc123467f009cd78c87347c4657b59b4d4a453a14b2f2777','d6ccd604e063c81a85b37785ed77aa2294e204e0c605b2b0409cedcab3c1b39b','74142227c2303ce685355fcb9b1395cc080e4527ebeb9de9c8299e6d3b50aff0','d1062dc5dcc2660ddc339fb2d4a09e77025dab5255bdb35d6e2bb41118280264'}
 
 def replaceable_didactic_entry(element):
     """Preview a known simple didactic entrance, never arbitrary custom motion.
@@ -84,6 +84,25 @@ def single_page_document(raw):
         except (ValueError,TypeError):return raw,False
     script.string=RUNTIME.replace('var initialClock = null;','var initialClock = {time:0,playing:false};',1)
     return str(soup),True
+
+def slides_export_element(element):
+    """Synchronize only already-approved owned blocks, in the export copy."""
+    if element.get('type')!='html' or (element.get('lessonBlockMotion') or {}).get('version')!=1:return element
+    if any(element.get(k) for k in ('quizConfig','assessmentConfig','scenarioData','guidedActivity','gameConfig','simulatorConfig')) or element.get('source')=='slidekiln':return element
+    from services.didactic_highlights import lesson_markup
+    checked=lesson_markup(element.get('htmlContent') or '') if element.get('astryxDesign') else element.get('htmlContent') or ''
+    soup=BeautifulSoup(checked,'html.parser')
+    for script in soup.find_all('script',id=[MARKER,CONFIG_ID]):script.decompose()
+    if soup.find(['script','iframe','button','form','input','textarea','select','video','audio','canvas']):return element
+    raw,ok=single_page_document(element.get('htmlContent') or '')
+    if not ok:return element
+    result=dict(element,htmlContent=raw,_lessonBlockClock=True)
+    # Export-only rendering classification; do not revive dormant legacy effects.
+    result['didacticRichText']=True
+    if not result.get('timelineMotion'):
+        result['timelineMotion']={'version':1,'entrance':'none','emphasis':'none','exit':'none','duration':.6}
+    return result
+
 
 def changed(slide, element, direction=None, duration=None, stagger=None):
     if direction is not None and direction not in DIRECTIONS:raise ValueError('Escolha uma direção válida para os pequenos blocos.')

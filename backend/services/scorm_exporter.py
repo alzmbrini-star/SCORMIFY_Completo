@@ -884,6 +884,9 @@ def _export_scorm_package(project: Project, storage_dir: str, output_dir: str, q
                         img_pattern.sub(fix_img_src, html_content), str(package_assets)
                     )
 
+        from services.lesson_block_motion import slides_export_element
+        slide['elements'] = [slides_export_element(e) for e in slide.get('elements', [])]
+
         # Fix audio URLs (keep as files, not data URIs)
         for audio in (slide.get('audio') or []):
             if not isinstance(audio, dict):

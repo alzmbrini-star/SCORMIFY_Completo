@@ -6,8 +6,8 @@ function run(config){
  const element=()=>({style:{},getBoundingClientRect:()=>({top:0,bottom:100}),animate:(frames,options)=>{calls.push({frames,options});return {pause(){},cancel(){}};}});
  const blocks=[element(),element(),element()],picture=element();
  const main={dataset:{},querySelectorAll:()=>blocks,querySelector:s=>s==='.ax-grid>.astryx-card'?picture:null};
- const window={parent:{},matchMedia:()=>({matches:false}),addEventListener:(event,fn)=>{(listeners[event]??=[]).push(fn);}};
- vm.runInNewContext(source,{window,document:{readyState:'complete',querySelector:()=>main,getElementById:()=>({textContent:JSON.stringify(config)})},requestAnimationFrame:fn=>fn()});
+ const window={parent:{postMessage(){}},matchMedia:()=>({matches:false}),addEventListener:(event,fn)=>{(listeners[event]??=[]).push(fn);}};
+ vm.runInNewContext(source,{window,document:{images:[],readyState:'complete',querySelector:()=>main,getElementById:()=>({textContent:JSON.stringify(config)})},setTimeout:()=>{},requestAnimationFrame:fn=>fn()});
  return calls;
 }
 const tuned=run({direction:'left',duration:2,titleDuration:2,imageDuration:2,stagger:.6});
