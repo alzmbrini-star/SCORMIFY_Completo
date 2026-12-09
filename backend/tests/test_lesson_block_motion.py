@@ -5,7 +5,7 @@ import pytest
 from fastapi import HTTPException
 from bs4 import BeautifulSoup
 from services.astryx_agent import build_elements
-from services.lesson_block_motion import plan, changed, requested, MARKER
+from services.lesson_block_motion import plan, changed, requested, MARKER, CONFIG_ID, DIRECTIONS
 from services.editor_didactic_chat import handle
 
 def lesson():
@@ -21,7 +21,7 @@ def test_local_plan_preserves_visible_text_original_scripts_images_and_geometry(
     old,new=parse(e['htmlContent']),parse(out['htmlContent'])
     assert ' '.join(old.body.get_text(' ',strip=True).split())==' '.join(new.body.get_text(' ',strip=True).split())
     assert [dict(i.attrs) for i in old.find_all('img')]==[dict(i.attrs) for i in new.find_all('img')]
-    assert [i.get_text() for i in old.find_all('script')]==[i.get_text() for i in new.find_all('script') if i.get('id')!=MARKER]
+    assert [i.get_text() for i in old.find_all('script')]==[i.get_text() for i in new.find_all('script') if i.get('id') not in (MARKER,CONFIG_ID)]
     assert len(new.select('.scormify-lesson-chunk'))==2
     for k in e:
         if k not in ('htmlContent','timelineMotion'):assert out[k]==e[k]
@@ -65,3 +65,43 @@ def test_scope_only_targets_selected_slide_and_empty_reapplication_is_safe():
     assert len(plan([s,other],scope='s')['rows'])==1
     s['elements'][0]=changed(s,s['elements'][0])
     assert not plan([s])['patches']
+
+@pytest.mark.parametrize('direction',list(DIRECTIONS))
+def test_each_direction_is_embedded_and_configured_without_rewriting_copy(direction):
+    import json
+    s=lesson();out=changed(s,s['elements'][0],direction=direction)
+    assert out['lessonBlockMotion']['direction']==direction
+    doc=BeautifulSoup(out['htmlContent'],'html.parser')
+    assert json.loads(doc.find('script',id=CONFIG_ID).get_text())=={'direction':direction}
+    s['elements'][0]=out
+    assert plan([s],direction=direction)['patches']==[]
+    other='left' if direction!='left' else 'right'
+    next_out=changed(s,out,direction=other)
+    assert next_out['lessonBlockMotion']['direction']==other
+    assert next_out['lessonBlockMotion']['previousTimelineMotion']['entrance']=='fade'
+    assert len(BeautifulSoup(next_out['htmlContent'],'html.parser').select('#'+MARKER))==1
+
+def test_selected_vs_all_scope_and_unknown_owned_script_are_safe():
+    s=lesson();s['elements'][0]=changed(s,s['elements'][0]);other=copy.deepcopy(s);other['id']='other'
+    assert len(plan([s,other],scope='s',direction='right')['rows'])==1
+    assert len(plan([s,other],direction='right')['rows'])==2
+    source=s['elements'][0]
+    bad={**source,'htmlContent':source['htmlContent'].replace("'use strict';","unknownCall();")}
+    assert changed(s,bad,'left') is None
+    with pytest.raises(ValueError):plan([s],direction='invalid')
+
+@pytest.mark.asyncio
+async def test_direction_choice_and_confirmation_use_no_ai_and_reject_invalid_direction():
+    s=lesson();s['elements'][0]=changed(s,s['elements'][0]);p={'id':'p','course':{'slides':[s]}}
+    database=SimpleNamespace(projects=SimpleNamespace(update_one=AsyncMock(return_value=SimpleNamespace(modified_count=1))))
+    ask=AsyncMock(side_effect=AssertionError('No AI allowed'))
+    user={'user_id':'u','roles':['editor']}
+    result=await handle(database,p,user,{'message':'Prepare animações em pequenos blocos no slide atual','currentSlideId':'s','lessonBlockDirection':'right'},ask)
+    assert len(result['textPreview']['rows'])==1 and 'pela direita' in result['textPreview']['rows'][0]['after']
+    p.update(database.projects.update_one.call_args.args[1]['$set'])
+    preview=p['editorDidacticPreview'];assert len(preview['patches'])==2
+    await handle(database,p,user,{'didacticAction':'confirm','previewId':preview['id'],'confirm':True},ask)
+    assert 'course' in database.projects.update_one.call_args.args[0]
+    with pytest.raises(HTTPException) as err:
+        await handle(database,p,user,{'message':'Prepare animações em pequenos blocos em todo o curso','lessonBlockDirection':'unknown'},ask)
+    assert err.value.status_code==400;ask.assert_not_awaited()

@@ -2244,6 +2244,8 @@ export default function Editor() {
                   ) : currentSlide ? (
                     <SlideProperties
                       slide={currentSlide}
+                      onBeforeMotionPreview={saveCourse}
+                      onMotionApplied={()=>fetchProject(currentProject.id)}
                       onUpdate={(data) => updateSlide(currentSlide.id, data)}
                       onApplyBackground={settings=>applySlideBackground({...settings,slideId:currentSlide.id,expectedSlideIds:(currentProject.course.slides||[]).map(s=>s.id)})}
                       project={currentProject}

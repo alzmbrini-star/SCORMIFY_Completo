@@ -1,0 +1,48 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import Controls from './LessonBlockMotionControls';
+globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+jest.mock('../../contexts/AuthContext',()=>({authHeaders:headers=>headers}));
+jest.mock('../../utils/apiUrl',()=>({getApiUrl:()=> 'https://api.example'}));
+jest.mock('./DidacticPreview',()=>({row})=><div>Visual: {row.field}</div>);
+jest.mock('../ui/button',()=>({Button:({children,variant,...props})=><button {...props}>{children}</button>}));
+jest.mock('../ui/dialog',()=>({Dialog:({open,children})=>open?<div>{children}</div>:null,DialogContent:({children})=><div>{children}</div>,DialogHeader:({children})=><div>{children}</div>,DialogTitle:({children})=><h2>{children}</h2>,DialogDescription:({children})=><p>{children}</p>}));
+let root,host;
+const slide={id:'s',elements:[{type:'html',astryxDesign:true,lessonBlockMotion:{version:1}}]};
+const proposal={id:'preview',rows:[{field:'Slide 1',after:'Direita',blockMotion:true}],warnings:['Sem IA']};
+const button=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text);
+beforeEach(()=>{host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);global.fetch=jest.fn();});
+afterEach(async()=>{await act(async()=>root.unmount());host.remove();jest.restoreAllMocks();});
+test('changing direction has no side effects; selected slide preview and confirmation are separate and single-flight',async()=>{
+ const save=jest.fn().mockResolvedValue(),applied=jest.fn().mockResolvedValue();
+ fetch.mockResolvedValueOnce({ok:true,json:async()=>({textPreview:proposal})}).mockResolvedValueOnce({ok:true,json:async()=>({refreshRequired:true})});
+ await act(async()=>root.render(<Controls slide={slide} projectId="p" onBeforePreview={save} onApplied={applied}/>));
+ const select=host.querySelector('select');expect(select.options.length).toBe(5);
+ await act(async()=>{select.value='right';select.dispatchEvent(new Event('change',{bubbles:true}));});
+ expect(fetch).not.toHaveBeenCalled();expect(save).not.toHaveBeenCalled();
+ await act(async()=>button('Prévia somente neste slide').click());
+ expect(save).toHaveBeenCalledTimes(1);expect(applied).not.toHaveBeenCalled();
+ expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({lessonBlockDirection:'right',currentSlideId:'s'});
+ expect(JSON.parse(fetch.mock.calls[0][1].body).message).toContain('slide atual');
+ await act(async()=>{const b=button('Confirmar somente neste slide');b.click();b.click();});
+ expect(fetch).toHaveBeenCalledTimes(2);expect(applied).toHaveBeenCalledTimes(1);
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({didacticAction:'confirm',previewId:'preview',confirm:true});
+});
+test('all scope is explicit; cancellation does not apply; protected current slide cannot be changed alone',async()=>{
+ const save=jest.fn().mockResolvedValue(),applied=jest.fn();
+ fetch.mockResolvedValueOnce({ok:true,json:async()=>({textPreview:proposal})}).mockResolvedValueOnce({ok:true,json:async()=>({reply:'Cancelado'})});
+ await act(async()=>root.render(<Controls slide={{id:'quiz',elements:[{type:'quiz'}]}} projectId="p" onBeforePreview={save} onApplied={applied}/>));
+ expect(button('Prévia somente neste slide').disabled).toBe(true);
+ await act(async()=>button('Prévia em TODOS os slides de conteúdo').click());
+ expect(JSON.parse(fetch.mock.calls[0][1].body).message).toContain('todo o curso');
+ expect(host.textContent).toContain('TODOS os slides de conteúdo compatíveis');
+ await act(async()=>button('Cancelar prévia').click());
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({didacticAction:'cancel',confirm:false});
+ expect(applied).not.toHaveBeenCalled();expect(save).toHaveBeenCalledTimes(1);
+});
+test('save failure aborts preview before sending and does not apply anything',async()=>{
+ const applied=jest.fn();
+ await act(async()=>root.render(<Controls slide={slide} projectId="p" onBeforePreview={()=>Promise.reject(Error('Falha ao salvar'))} onApplied={applied}/>));
+ await act(async()=>button('Prévia somente neste slide').click());
+ expect(host.textContent).toContain('Falha ao salvar');expect(fetch).not.toHaveBeenCalled();expect(applied).not.toHaveBeenCalled();
+});

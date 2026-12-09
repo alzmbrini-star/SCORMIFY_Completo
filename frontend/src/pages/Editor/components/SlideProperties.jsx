@@ -8,6 +8,7 @@ import DensitySuggestionsDialog from '../../../components/DensitySuggestionsDial
 import TextShadowControls from '../../../components/editor/TextShadowControls';
 import SlideBackgroundControls from '../../../components/editor/SlideBackgroundControls';
 import DurationControl from '../../../components/editor/DurationControl';
+import LessonBlockMotionControls from '../../../components/editor/LessonBlockMotionControls';
 import {
   pickReadableTextColor,
   buildSuggestionHtml,
@@ -16,7 +17,7 @@ import {
 } from '../../../lib/densityApplyHelpers';
 import { getApiUrl } from '../../../utils/apiUrl';
 
-export function SlideProperties({ slide, onUpdate, project, onApplyShadowToAllSlides, onApplyBackground }) {
+export function SlideProperties({ slide, onUpdate, project, onApplyShadowToAllSlides, onApplyBackground, onBeforeMotionPreview, onMotionApplied }) {
   const extractSlideText = () => {
     const texts = (slide.elements || [])
       .filter(el => el.type === 'text' && el.content)
@@ -119,6 +120,7 @@ export function SlideProperties({ slide, onUpdate, project, onApplyShadowToAllSl
         </div>
       </div>
 
+      <LessonBlockMotionControls slide={slide} projectId={project?.id} onBeforePreview={onBeforeMotionPreview} onApplied={onMotionApplied}/>
       {/* Text shadow controls — applies to text elements in this slide, or
           optionally propagates to ALL slides in the project. Solves the
           "yellow text on busy image = unreadable" case in one click. */}

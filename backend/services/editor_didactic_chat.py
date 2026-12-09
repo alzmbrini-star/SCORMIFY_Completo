@@ -40,8 +40,9 @@ async def handle(database,project,user,data,ask):
     selected=data.get('selectedElementId') if re.search(r'(?i)selecionad',message) else None
     if (not all_course and not scope) or (re.search(r'(?i)selecionad',message) and not selected):raise HTTPException(400,'Selecione um slide/elemento ou peça explicitamente em todo o curso.')
     from services.lesson_block_motion import requested as blocks_requested, plan as blocks_plan
-    if blocks_requested(message):
-        plan=blocks_plan((project.get('course') or {}).get('slides',[]),scope,selected)
+    if blocks_requested(message) or data.get('lessonBlockDirection') is not None:
+        try:plan=blocks_plan((project.get('course') or {}).get('slides',[]),scope,selected,direction=data.get('lessonBlockDirection'))
+        except (ValueError,TypeError):raise HTTPException(400,'Escolha uma direção válida para os pequenos blocos.')
         if not plan['patches']:return {'reply':'Não há lições compatíveis pendentes neste escopo. Atividades, efeitos personalizados e lições já configuradas foram preservados. Nenhuma chamada de IA.','ops':[]}
         if len(plan['rows'])>40 or len(json.dumps(plan,ensure_ascii=False).encode())>2_000_000:raise HTTPException(413,'Peça por slide; a prévia excede o limite seguro.')
         return await save_preview(database,project,owner,now,plan,free=True)

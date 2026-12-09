@@ -6,6 +6,7 @@ let mockDensity;
 jest.mock('../../../components/DensitySuggestionsDialog',()=>props=>{mockDensity=props;return null;});
 jest.mock('../dialogs/BrandLibraryPicker',()=>()=>null);
 jest.mock('../../../components/editor/TextShadowControls',()=>()=>null);
+jest.mock('../../../components/editor/LessonBlockMotionControls',()=>()=>null);
 jest.mock('sonner',()=>({toast:{success:jest.fn(),error:jest.fn()}}));
 jest.mock('../../../components/ui/input',()=>({Input:props=><input {...props}/>}));
 jest.mock('../../../components/ui/switch',()=>({Switch:()=>null}));

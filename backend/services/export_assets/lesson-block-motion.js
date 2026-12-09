@@ -11,11 +11,14 @@
     main.dataset.lessonBlockMotion = '1';
     var blocks = Array.from(main.querySelectorAll('.ax-grid>section>h1,.ax-grid>section>h2,.ax-copy>h1,.ax-copy>h2,.ax-copy>h3,.ax-copy>h4,.ax-copy>p:not(.scormify-split-paragraph),.scormify-lesson-chunk,.ax-copy>ul>li,.ax-copy>ol>li'));
     var picture = main.querySelector('.ax-grid>.astryx-card');
+    var direction='up';
+    try {direction=JSON.parse(document.getElementById('scormify-lesson-block-motion-config-v1').textContent).direction;} catch (_) {}
+    var vector=({up:[0,1],down:[0,-1],left:[-1,0],right:[1,0],fade:[0,0]})[direction]||[0,1];
     var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches;
     var animations = [], observer, external = Boolean(initialClock), clock = initialClock?initialClock.time:0;
     function add(el, duration, delay, dy, scrollStart) {
       if (!el || reduced || !el.animate) return;
-      var animation = el.animate([{opacity:0,transform:'translateY('+dy+'px)'},{opacity:1,transform:'translateY(0)'}],
+      var animation = el.animate([{opacity:0,transform:'translate('+vector[0]*dy+'px,'+vector[1]*dy+'px)'},{opacity:1,transform:'translate(0px,0px)'}],
         {duration:duration,delay:delay,easing:'cubic-bezier(.22,.7,.22,1)',fill:'backwards'});
       var record = {animation:animation, scrollStart:scrollStart || 0};
       animations.push(record);
