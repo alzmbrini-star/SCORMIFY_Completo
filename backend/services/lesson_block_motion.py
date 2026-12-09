@@ -13,7 +13,7 @@ MARKER='scormify-lesson-block-motion-v1'
 RUNTIME=(Path(__file__).parent/'export_assets/lesson-block-motion.js').read_text(encoding='utf-8')
 DIRECTIONS={'up':'Subir suavemente','down':'Descer suavemente','left':'Entrar pela esquerda','right':'Entrar pela direita','fade':'Apenas aparecer (fade)'}
 CONFIG_ID='scormify-lesson-block-motion-config-v1'
-KNOWN_RUNTIMES={hashlib.sha256(RUNTIME.encode()).hexdigest(),'74142227c2303ce685355fcb9b1395cc080e4527ebeb9de9c8299e6d3b50aff0','d1062dc5dcc2660ddc339fb2d4a09e77025dab5255bdb35d6e2bb41118280264'}
+KNOWN_RUNTIMES={hashlib.sha256(RUNTIME.encode()).hexdigest(),'d6ccd604e063c81a85b37785ed77aa2294e204e0c605b2b0409cedcab3c1b39b','74142227c2303ce685355fcb9b1395cc080e4527ebeb9de9c8299e6d3b50aff0','d1062dc5dcc2660ddc339fb2d4a09e77025dab5255bdb35d6e2bb41118280264'}
 
 def timing(value, name, low, high):
     if value is None:return None
@@ -46,7 +46,21 @@ def changed(slide, element, direction=None, duration=None, stagger=None):
     if direction is not None and direction not in DIRECTIONS:raise ValueError('Escolha uma direção válida para os pequenos blocos.')
     duration=timing(duration,'Duração da entrada',.2,3)
     stagger=timing(stagger,'Intervalo entre blocos',0,1.5)
-    if element.get('type')!='html' or not element.get('astryxDesign'):return None
+    from services.editable_block_motion import MODE_HTML,MODE_TEXT,ATTRIBUTE,native_eligible,eligible as editable_eligible,mark_blocks,protected_slide
+    if protected_slide(slide):return None
+    if element.get('visible') is False or element.get('animations'):return None
+    if slide.get('type') in ('quiz','assessment','interactive_assessment','scenario','case_study','game','simulator') or slide.get('quizQuestions') or slide.get('quizQuestionIds') or slide.get('guidedActivity') or slide.get('assessmentActivity'):return None
+    old_motion=element.get('timelineMotion') or {}
+    if old_motion and (old_motion.get('entrance','none') not in ('none','fade') or old_motion.get('emphasis','none')!='none' or old_motion.get('exit','none')!='none'):return None
+    if element.get('type')=='text':
+        if not native_eligible(element) or not eligible(slide,element):return None
+        previous=element.get('lessonBlockMotion') or {}
+        if previous and direction is None and duration is None and stagger is None:return None
+        m={**previous,'version':1,'mode':MODE_TEXT,'direction':direction or previous.get('direction','up'),'duration':duration if duration is not None else previous.get('duration',.85),'stagger':stagger if stagger is not None else previous.get('stagger',.22)}
+        if m==previous:return None
+        return {**copy.deepcopy(element),'lessonBlockMotion':m}
+    if element.get('type')!='html':return None
+    generic=not element.get('astryxDesign')
     raw=element.get('htmlContent') or ''
     previous=element.get('lessonBlockMotion') or {}
     explicit=direction is not None or duration is not None or stagger is not None
@@ -66,26 +80,32 @@ def changed(slide, element, direction=None, duration=None, stagger=None):
         if config:
             try:
                 cfg=json.loads(config.get_text())
-                if not isinstance(cfg,dict) or 'direction' not in cfg or set(cfg)-{'direction','duration','stagger','titleDuration','imageDuration'} or cfg['direction'] not in DIRECTIONS:return None
+                if not isinstance(cfg,dict) or 'direction' not in cfg or set(cfg)-{'direction','duration','stagger','titleDuration','imageDuration','mode'} or cfg['direction'] not in DIRECTIONS or cfg.get('mode') not in (None,MODE_HTML):return None
                 for key in ('duration','titleDuration','imageDuration'):
                     if key in cfg:timing(cfg[key],key,.2,3)
                 if 'stagger' in cfg:timing(cfg['stagger'],'stagger',0,1.5)
             except (ValueError,TypeError):return None
             config.decompose()
         style=soup.find('style',id=MARKER+'-style')
-        if not style or style.get_text()!='.scormify-lesson-chunk{display:block}':return None
-        style.decompose()
-    if not eligible(slide,{**element,'htmlContent':str(soup)}):return None
+        if not generic:
+            if not style or style.get_text()!='.scormify-lesson-chunk{display:block}':return None
+            style.decompose()
+        elif style:return None
+    if generic:
+        if not editable_eligible(element,soup):return None
+        if previous.get('mode')==MODE_HTML:
+            for node in soup.find_all(attrs={ATTRIBUTE:True}):del node[ATTRIBUTE]
+    elif not eligible(slide,{**element,'htmlContent':str(soup)}):return None
     old_motion=element.get('timelineMotion')
     # Do not silently overwrite author-configured exit/emphasis/custom motion.
     if old_motion and (old_motion.get('entrance') not in ('none','fade') or old_motion.get('emphasis','none')!='none' or old_motion.get('exit','none')!='none'):
         return None
-    if not soup.head or not soup.body or not soup.select_one('.ax-copy'):return None
-    visible=lambda doc:' '.join(doc.body.get_text(' ',strip=True).split())
+    if not generic and (not soup.head or not soup.body or not soup.select_one('.ax-copy')):return None
+    visible=lambda doc:' '.join((doc.body or doc).get_text(' ',strip=True).split())
     original_text=visible(soup)
     original_images=[dict(i.attrs) for i in soup.find_all('img')]
     original_scripts=[s.get_text() for s in soup.find_all('script')]
-    for p in soup.select('.ax-copy>p'):
+    for p in ([] if generic else soup.select('.ax-copy>p')):
         if p.find(True) or 'scormify-split-paragraph' in (p.get('class') or []) or len(p.get_text())<110:continue
         parts=re.split(r'(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÂÊÔÃÕ])',p.get_text())
         if len(parts)<2:continue
@@ -96,21 +116,29 @@ def changed(slide, element, direction=None, duration=None, stagger=None):
     assert visible(soup)==original_text
     assert [dict(i.attrs) for i in soup.find_all('img')]==original_images
     assert [s.get_text() for s in soup.find_all('script')]==original_scripts
-    style=soup.new_tag('style',id=MARKER+'-style');style.string='.scormify-lesson-chunk{display:block}';soup.head.append(style)
-    config=soup.new_tag('script',id=CONFIG_ID,type='application/json');config.string=json.dumps({'direction':chosen,'duration':entrance,'titleDuration':title_duration,'imageDuration':image_duration,'stagger':interval});soup.head.append(config)
-    script=soup.new_tag('script',id=MARKER);script.string=RUNTIME;soup.body.append(script)
+    if generic:
+        if not mark_blocks(soup):return None
+    else:
+        style=soup.new_tag('style',id=MARKER+'-style');style.string='.scormify-lesson-chunk{display:block}';soup.head.append(style)
+    cfg={'direction':chosen,'duration':entrance,'titleDuration':title_duration,'imageDuration':image_duration,'stagger':interval}
+    if generic:cfg['mode']=MODE_HTML
+    config=soup.new_tag('script',id=CONFIG_ID,type='application/json');config.string=json.dumps(cfg);(soup.head or soup).append(config)
+    script=soup.new_tag('script',id=MARKER);script.string=RUNTIME;(soup.body or soup).append(script)
     out=copy.deepcopy(element);out['htmlContent']=str(soup)
     out['lessonBlockMotion']={**previous,'version':1,'duration':entrance,'titleDuration':title_duration,'imageDuration':image_duration,'stagger':interval,'distance':20,
                              'direction':chosen,'previousTimelineMotion':copy.deepcopy(previous.get('previousTimelineMotion',old_motion))}
-    if old_motion:out['timelineMotion']={**old_motion,'entrance':'none'}
+    if generic:out['lessonBlockMotion']['mode']=MODE_HTML
+    if old_motion and not generic:out['timelineMotion']={**old_motion,'entrance':'none'}
     return out
 
 def plan(slides, scope=None, selected=None, direction=None, duration=None, stagger=None):
     if direction is not None and direction not in DIRECTIONS:raise ValueError('Escolha uma direção válida para os pequenos blocos.')
     duration=timing(duration,'Duração da entrada',.2,3);stagger=timing(stagger,'Intervalo entre blocos',0,1.5)
     patches=[];rows=[]
+    from services.editable_block_motion import protected_slide
     for i,slide in enumerate(slides):
         if scope and slide.get('id')!=scope:continue
+        if protected_slide(slide):continue
         # Protect compositions with any interaction, even if another element is
         # plain teaching copy. No quiz header/alternative will be separated.
         if any(e.get('type') in ('quiz','scenario','game','simulator','video') or any(e.get(k) for k in ('assessmentConfig','agentAssessment','quizConfig','scenarioData','gameConfig','videoQuizConfig')) for e in slide.get('elements',[])):continue
@@ -121,10 +149,12 @@ def plan(slides, scope=None, selected=None, direction=None, duration=None, stagg
             for field in ('htmlContent','lessonBlockMotion','timelineMotion'):
                 if field in out and out.get(field)!=element.get(field):
                     patches.append({'path':f'course.slides.{i}.elements.{j}.{field}','before':element.get(field),'after':out[field]})
-            rows.append({'field':f'Slide {i+1} · pequenos blocos','count':1,'before':slide.get('title',''),
+            from services.editable_block_motion import native_preview,MODE_TEXT
+            preview_html=native_preview(out,out['lessonBlockMotion']) if out['lessonBlockMotion'].get('mode')==MODE_TEXT else out['htmlContent']
+            rows.append({'field':f'Slide {i+1} · pequenos blocos · elemento {j+1}','count':1,'before':slide.get('title',''),
                          'after':DIRECTIONS[out['lessonBlockMotion']['direction']]+f" · mesmo texto e imagem · entrada {out['lessonBlockMotion']['duration']:g} s · intervalo {out['lessonBlockMotion']['stagger']:g} s · ao rolar",
-                         'previewHtml':out['htmlContent'],'blockMotion':True})
+                         'previewHtml':preview_html,'blockMotion':True})
     return {'patches':patches,'rows':rows,'warnings':[
         'Preparação local sem IA ou créditos. Nada é aplicado antes de Confirmar destaques.',
-        'Somente lições HTML Astryx compatíveis; preserva quizzes, avaliações, cenários, imagens, URLs, geometria e efeitos personalizados.',
+        'Lições Astryx, textos nativos com quebras e HTML editável sem scripts/controles compatíveis. Mantém estilos, imagens, URLs e geometria. Não divide palavras de imagens, tabelas ou códigos. Perguntas, cenários e efeitos personalizados são protegidos.',
         'Prévia e novas exportações HTML/SCORM em Slides ou Página Única reproduzem a sequência salva. Vídeo grava os blocos visíveis, sem interatividade ou rolagem automática; confira a duração do slide/clipe. Reexporte pacotes antigos. Movimento reduzido é respeitado.']}

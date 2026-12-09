@@ -29,3 +29,22 @@ test('canvas block layers preserve clip, outer opacity/rotation and supplied tim
  drawTimelineLayer(ctx,layer,4.2,10);expect(ctx.globalAlpha).toBe(.8);expect(ctx.drawImage).toHaveBeenCalledWith(layer.bitmap,-180,-90,100,30);
  ctx.drawImage.mockClear();drawTimelineLayer(ctx,layer,8,10);expect(ctx.drawImage).not.toHaveBeenCalled();expect(JSON.stringify(element)).toBe(before);
 });
+
+test('editable HTML and native lines reuse timing without admitting protected widgets',()=>{
+ const native={type:'text',content:'One\nTwo',lessonBlockMotion:{version:1,mode:'native-lines',direction:'right',duration:1.5,stagger:.4}};
+ const html={...element,astryxDesign:false,lessonBlockMotion:{...element.lessonBlockMotion,mode:'editable-html'}};
+ expect(lessonBlockSettings(native)).toMatchObject({direction:'right',duration:1.5,stagger:.4});
+ expect(lessonBlockSettings(html)).toMatchObject({direction:'left',duration:2,stagger:.6});
+ expect(lessonBlockSettings({...html,quizConfig:{questions:[1]}})).toBeNull();
+ expect(lessonBlockSettings({...html,htmlContent:'<form>scormify-lesson-block-motion-v1</form>'})).toBeNull();
+});
+
+test('editable layout capture keeps images static and skips author-transformed blocks',()=>{
+ const root=document.createElement('div');root.innerHTML='<h2 data-scormify-editable-block="1">Title</h2><p data-scormify-editable-block="1" style="transform:rotate(4deg)">Custom motion</p><p data-scormify-editable-block="1">Body</p><img alt="Original">';
+ const rect={left:0,top:0,width:100,height:20,bottom:20};root.getBoundingClientRect=()=>rect;
+ root.querySelectorAll('*').forEach(n=>{n.getBoundingClientRect=()=>rect;});
+ const record=captureLessonBlock(root,'base','editable-html');expect(record.count).toBe(2);
+ expect(root.querySelector('img').style.visibility).toBe('');
+ expect(root.querySelector('p').style.visibility).toBe('');
+ expect(root.querySelector('h2').style.visibility).toBe('hidden');
+});

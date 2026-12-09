@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import motion from '../../lib/timelineMotion';
 import usePreviewPlayback from '../../lib/usePreviewPlayback';
 import {syncLessonBlockMotion} from '../../utils/lessonBlockMotion';
+import NativeTextBlocks from './NativeTextBlocks';
 import {withEditorFontLink,readyTimelineFonts} from '../../lib/timelineFonts';
 import GuidedPathPreview from './GuidedPathPreview';
 import { imageShadowStyle } from '../../utils/imageShadow';
@@ -281,7 +282,7 @@ const SplitPreview = ({ course, projectId, currentSlideIndex, onSlideChange, onE
                       borderRadius: element.style?.borderRadius || 4,
                       textShadow: element.style?.textShadow,
                     }}>
-                      {element.content}
+                      <NativeTextBlocks element={element} time={currentTime}/>
                     </div>
                   )}
                   {element.type === 'image' && (

@@ -25,7 +25,11 @@
         // Approved didactic documents retain their existing responsive helpers,
         // but an activity marker still vetoes animation of a protected widget.
         var widget=/<(?:iframe|button|input|form|canvas|video|audio|select|textarea)\b|assessment-data|scenario-data|data-(?:case-study|sim-engine|human-simulator|game)/i.test(raw);
-        if(element.didacticRichText===true && !widget)result=true;
+        if(element.lessonBlockMotion && element.lessonBlockMotion.mode==='editable-html' && !widget){
+            var checked=raw.replace(/<script\b[^>]*\bid=["']scormify-lesson-block-motion(?:-config)?-v1["'][^>]*>[\s\S]*?<\/script\s*>/gi,'');
+            result=!/<script\b/i.test(checked);
+        }
+        else if(element.didacticRichText===true && !widget)result=true;
         else if(raw && !widget && !/<!|<\?|\s(?:on[\w-]+|contenteditable|role)\s*=/i.test(raw)){
             // Rich-text fragments only. Full documents and executable/custom
             // tags are not inferred to be text, even when they contain a <p>.

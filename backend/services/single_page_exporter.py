@@ -473,7 +473,8 @@ def _render_text_element_inner(el: dict) -> str:
     try:large=float(str(size).removesuffix('px'))>=44
     except (TypeError,ValueError):large=False
     reading_role='heading' if large else 'body'
-    return f'<div class="sp-text" data-reading-role="{reading_role}" style="{style_attr}">{_safe_text_html(content)}</div>'
+    from services.editable_block_motion import native_markup
+    return f'<div class="sp-text" data-reading-role="{reading_role}" style="{style_attr}">{native_markup(el) or _safe_text_html(content)}</div>'
 
 
 def _render_image_element_inner(el: dict, project_id: str, assets_dir: str, base_url: str) -> str:
@@ -1605,6 +1606,8 @@ def generate_single_page_html(*args,preview_mode=False,output_path=None,document
         from services.timeline_effects import install_fonts, install_motion
         project_doc = args[0] if args else kwargs.get('project_doc',{})
         document = install_fonts(document,project_doc.get('course',{}))
+        from services.editable_block_motion import install_native_runtime
+        document = install_native_runtime(document,project_doc.get('course',{}))
         if 'data-lesson-block-clock' in document:
             document = document.replace('</body>','<script id="scormify-lesson-block-single-page">'+(Path(__file__).parent/'export_assets/lesson-block-single-page.js').read_text(encoding='utf-8')+'</script></body>',1)
         if 'class="sp-drawing-shapes"' in document:

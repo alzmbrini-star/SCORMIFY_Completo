@@ -1259,6 +1259,7 @@ var CoursePlayer = (function() {
                 el = document.createElement('div');
                 el.className = 'slide-element text-element';
                 el.innerHTML = element.content ? element.content.replace(/\n/g, '<br>') : '';
+                if(window.ScormifyNativeBlocks&&ScormifyNativeBlocks.enabled(element))el.innerHTML=ScormifyNativeBlocks.markup(element);
                 // Set default text color (black) - matches editor behavior
                 // Inline HTML styles or fontColor from element.style will override this
                 el.style.color = '#000000';

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import motion from '../../lib/timelineMotion';
 import usePreviewPlayback from '../../lib/usePreviewPlayback';
 import {syncLessonBlockMotion} from '../../utils/lessonBlockMotion';
+import NativeTextBlocks from './NativeTextBlocks';
 import {withEditorFontLink,readyTimelineFonts} from '../../lib/timelineFonts';
 import {ensureTimelineFonts} from '../../lib/timelineFonts';
 import GuidedPathPreview from './GuidedPathPreview';
@@ -779,7 +780,7 @@ const CoursePreview = ({ course, projectId, onClose }) => {
                       textShadow: element.style?.textShadow,
                     }}
                   >
-                    {element.content}
+                    <NativeTextBlocks element={element} time={currentTime}/>
                   </div>
                 )}
                 

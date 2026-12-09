@@ -13,7 +13,7 @@ export default function LessonBlockMotionControls({slide,projectId,onBeforePrevi
  const [direction,setDirection]=useState(stored),[preview,setPreview]=useState(null),[scope,setScope]=useState('selected'),[index,setIndex]=useState(0),[busy,setBusy]=useState(false),[status,setStatus]=useState(''),[error,setError]=useState('');
  const flight=useRef(false);
  useEffect(()=>{setDirection(stored);setDuration(storedDuration);setStagger(storedStagger);setPreview(null);setStatus('');setError('');},[slide?.id,stored,storedDuration,storedStagger]);
- const eligible=(slide?.elements||[]).some(e=>e.astryxDesign||e.lessonBlockMotion?.version===1);
+ const eligible=(slide?.elements||[]).some(e=>e.astryxDesign||e.lessonBlockMotion?.version===1||e.type==='html'||(e.type==='text'&&String(e.content||'').split('\n').filter(s=>s.trim()).length>=2));
  const protectedSlide=(slide?.elements||[]).some(e=>['quiz','scenario','game','simulator','video'].includes(e.type)||e.assessmentConfig||e.agentAssessment||e.quizConfig||e.scenarioData||e.gameConfig||e.videoQuizConfig);
  const request=async body=>{
    const response=await fetch(`${getApiUrl()}/api/projects/${projectId}/editor-chat`,{method:'POST',credentials:'include',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify(body)});
@@ -51,7 +51,7 @@ export default function LessonBlockMotionControls({slide,projectId,onBeforePrevi
    <input type="range" aria-label="Intervalo entre pequenos blocos" min="0" max="1.5" step="0.01" value={stagger} disabled={busy} className="block w-full" onChange={e=>{setStagger(Number(e.target.value));setStatus('');}}/>
   </label>
   <p className="text-xs text-muted-foreground">Entrada: 0,2–3 s por bloco e imagem. Intervalo: 0–1,5 s entre inícios; entradas podem se sobrepor. Não muda a duração do slide. Se a sequência for longa, aumente a duração do slide para vê-la inteira.</p>
-  <p className="text-xs text-muted-foreground">Prepara uma prévia, sem IA ou créditos. Salva primeiro suas edições atuais; direção e tempos só mudam após confirmar. TODOS usa estas mesmas configurações nos slides compatíveis.</p>
+  <p className="text-xs text-muted-foreground">Lições Astryx, HTML editável sem controles/scripts e textos nativos com quebras de linha. Não reconstrói layouts nem separa letras de imagens. Prepara uma prévia sem IA ou créditos; salva suas edições atuais primeiro. Direção e tempos só mudam após confirmar. TODOS usa estas configurações apenas nos elementos compatíveis.</p>
   {protectedSlide&&<p className="text-xs text-muted-foreground">Este slide tem uma atividade protegida. A opção TODOS alcança somente as lições compatíveis do curso.</p>}
   <Button type="button" variant="outline" className="w-full min-w-0 h-auto whitespace-normal" disabled={disabled||!eligible||protectedSlide} onClick={()=>prepare('selected')}>Prévia somente neste slide</Button>
   <Button type="button" variant="outline" className="w-full min-w-0 h-auto whitespace-normal" disabled={disabled} onClick={()=>prepare('all')}>Prévia em TODOS os slides de conteúdo</Button>

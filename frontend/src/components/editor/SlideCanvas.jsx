@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import motion from '../../lib/timelineMotion';
+import NativeTextBlocks from './NativeTextBlocks';
 import useAnnotationMovement from './useAnnotationMovement';
 import {readyTimelineFonts} from '../../lib/timelineFonts';
 import { assessmentFrameDocument, assessmentFrameSandbox, assessmentFrameAllow } from '../assessment/assessmentFrame';
@@ -905,7 +906,7 @@ const SlideCanvas = ({
                       textShadow: element.style?.textShadow,
                     }}
                   >
-                    {element.content || 'Double-click to edit'}
+                    {element.content?<NativeTextBlocks element={element} time={timelineTime} preview={timelineIsPlaying||timelineTime>0}/>: 'Double-click to edit'}
                   </div>
                 )
               )}

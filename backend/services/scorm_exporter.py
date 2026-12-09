@@ -1104,6 +1104,8 @@ def _export_scorm_package(project: Project, storage_dir: str, output_dir: str, q
     from services.guided_path import install_guided_host
     from services.timeline_effects import install_fonts
     html_content = install_fonts(html_content,course_data)
+    from services.editable_block_motion import install_native_runtime
+    html_content = install_native_runtime(html_content,course_data)
     html_content = install_guided_host(html_content, course_data)
     from services.astryx_export import is_astryx_course, is_astryx_agent_course, install_astryx_host
     html_content = install_astryx_host(html_content, is_astryx_course(course), is_astryx_agent_course(course))

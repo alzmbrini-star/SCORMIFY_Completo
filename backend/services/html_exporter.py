@@ -2353,7 +2353,7 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
                             }} else {{
                                 textStyle += 'background-color:rgba(255,255,255,0.9);';
                             }}
-                            html += '<div style="' + textStyle + '">' + (elem.content || '') + '</div>';
+                            html += '<div style="' + textStyle + '">' + (window.ScormifyNativeBlocks&&ScormifyNativeBlocks.enabled(elem)?ScormifyNativeBlocks.markup(elem):(elem.content || '')) + '</div>';
                         }}
                         else if (elem.type === 'image' && elem.src) {{
                             var imageShadow = imageShadowStyle(elem.imageShadow);
@@ -3892,6 +3892,8 @@ html,body{{background:{canvas}}}
     html = install_navigation_window(html)
     from services.timeline_effects import install_fonts
     html = install_fonts(html,course_data,families=font_families)
+    from services.editable_block_motion import install_native_runtime
+    html = install_native_runtime(html,course_data)
     from services.guided_path import install_guided_host
     html = install_guided_host(html, sanitized_data, guided_plan)
     from services.portrait_view import install_portrait_view
