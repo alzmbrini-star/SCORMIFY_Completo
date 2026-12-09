@@ -721,6 +721,8 @@ async def _generate_standalone_html(
     # The prepared slides may already live on disk. Retain only the tiny font
     # inventory from the original course, never materialize/iterate the spool.
     font_families = used_font_families({'slides': slides})
+    from services.editable_block_motion import uses_native_blocks
+    native_block_motion = uses_native_blocks({'slides': slides})
     await report(78, 'Gravando HTML autocontido com as mídias existentes...')
     html = await to_thread(generate_html_template,
         title,
@@ -732,12 +734,13 @@ async def _generate_standalone_html(
         tutor_config=tutor_config,
         output_path=output_path,
         font_families=font_families,
+        native_block_motion=native_block_motion,
     )
     
     return html
 
 
-def generate_html_template(title: str, course_data: Dict, width: int, height: int, enable_vlibras: bool = True, backend_url: str = "", tutor_config: dict = None, output_path: str = None, font_families=None) -> str:
+def generate_html_template(title: str, course_data: Dict, width: int, height: int, enable_vlibras: bool = True, backend_url: str = "", tutor_config: dict = None, output_path: str = None, font_families=None, native_block_motion=None) -> str:
     """Generate the complete HTML template with embedded player"""
     
     # Private export configuration must not be sent as slide content.
@@ -3893,7 +3896,7 @@ html,body{{background:{canvas}}}
     from services.timeline_effects import install_fonts
     html = install_fonts(html,course_data,families=font_families)
     from services.editable_block_motion import install_native_runtime
-    html = install_native_runtime(html,course_data)
+    html = install_native_runtime(html,course_data,enabled=native_block_motion)
     from services.guided_path import install_guided_host
     html = install_guided_host(html, sanitized_data, guided_plan)
     from services.portrait_view import install_portrait_view

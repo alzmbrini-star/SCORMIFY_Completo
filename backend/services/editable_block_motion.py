@@ -60,8 +60,12 @@ def native_preview(element,motion):
     runtime=(Path(__file__).parent/'export_assets/native-block-motion.js').read_text(encoding='utf-8')
     return '<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><div style="'+html.escape(css,quote=True)+'"><span style="display:block" data-native-block-motion="'+settings+'">'+lines+'</span></div><script>'+runtime+'\nScormifyNativeBlocks.install();</script></body></html>'
 
-def install_native_runtime(document,course):
-    if not any((e.get('lessonBlockMotion') or {}).get('mode')==MODE_TEXT for s in course.get('slides',[]) for e in s.get('elements',[])):return document
+def uses_native_blocks(course):
+    return any((e.get('lessonBlockMotion') or {}).get('mode')==MODE_TEXT for s in course.get('slides',[]) for e in s.get('elements',[]))
+
+def install_native_runtime(document,course,enabled=None):
+    if enabled is None:enabled=uses_native_blocks(course)
+    if not enabled:return document
     source=(Path(__file__).parent/'export_assets/native-block-motion.js').read_text(encoding='utf-8')
     return document.replace('</head>','<script id="scormify-native-block-runtime">'+source+'\nScormifyNativeBlocks.install();</script></head>',1)
 
