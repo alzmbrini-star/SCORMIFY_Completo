@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import motion from '../../lib/timelineMotion';
 import usePreviewPlayback from '../../lib/usePreviewPlayback';
+import {syncLessonBlockMotion} from '../../utils/lessonBlockMotion';
 import {withEditorFontLink,readyTimelineFonts} from '../../lib/timelineFonts';
 import GuidedPathPreview from './GuidedPathPreview';
 import { imageShadowStyle } from '../../utils/imageShadow';
@@ -78,6 +79,7 @@ const SplitPreview = ({ course, projectId, currentSlideIndex, onSlideChange, onE
 
   const slides = course?.slides || [];
   const currentSlide = slides[currentSlideIndex];
+  useEffect(()=>syncLessonBlockMotion(slideWrapperRef.current,currentTime,isPlaying),[currentTime,isPlaying,currentSlideIndex]);
   useEffect(()=>{if(currentSlide)readyTimelineFonts([currentSlide]).catch(()=>{});},[currentSlide]);
   const slideDuration = currentSlide?.duration || 10;
   const hasVideoQuiz = currentSlide?.elements?.some(el => Boolean(videoQuizSnapshot(el)));
@@ -320,6 +322,8 @@ const SplitPreview = ({ course, projectId, currentSlideIndex, onSlideChange, onE
                   )}
                   {element.type === 'html' && (
                     <iframe
+                      data-lesson-block-motion={element.lessonBlockMotion?.version===1?'1':undefined}
+                      onLoad={()=>syncLessonBlockMotion(slideWrapperRef.current,currentTime,isPlaying)}
                       data-guided-id={element.guidedActivity?.id}
                       srcDoc={(() => {
                         if (element.assessmentConfig) return wrapInteractiveFullbleed(assessmentFrameDocument(element), element.htmlDisplayMode || 'fit');

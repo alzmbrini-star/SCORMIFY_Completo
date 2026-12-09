@@ -5,6 +5,8 @@ from fastapi import HTTPException
 from services.didactic_highlights import candidates,patch_plan,revision
 
 def requested(message):
+    from services.lesson_block_motion import requested as blocks_requested
+    if blocks_requested(message):return True
     text=str(message or '').lower()
     return bool(re.search(r'did[aá]tic|destaques? (?:nos? textos?|did[aá]ticos?)|leitura (?:mais )?leve',text)) and bool(re.search(r'sugira|prepare|crie|melhore|deixe|aplique|quero|sugerir|preparar',text))
 
@@ -37,6 +39,12 @@ async def handle(database,project,user,data,ask):
     scope=None if all_course else data.get('currentSlideId')
     selected=data.get('selectedElementId') if re.search(r'(?i)selecionad',message) else None
     if (not all_course and not scope) or (re.search(r'(?i)selecionad',message) and not selected):raise HTTPException(400,'Selecione um slide/elemento ou peça explicitamente em todo o curso.')
+    from services.lesson_block_motion import requested as blocks_requested, plan as blocks_plan
+    if blocks_requested(message):
+        plan=blocks_plan((project.get('course') or {}).get('slides',[]),scope,selected)
+        if not plan['patches']:return {'reply':'Não há lições compatíveis pendentes neste escopo. Atividades, efeitos personalizados e lições já configuradas foram preservados. Nenhuma chamada de IA.','ops':[]}
+        if len(plan['rows'])>40 or len(json.dumps(plan,ensure_ascii=False).encode())>2_000_000:raise HTTPException(413,'Peça por slide; a prévia excede o limite seguro.')
+        return await save_preview(database,project,owner,now,plan,free=True)
     items=candidates((project.get('course') or {}).get('slides',[]),scope,selected)
     if not items:return {'reply':'Não há texto editável compatível neste escopo. Textos dentro das imagens de PPT/Gamma e atividades foram preservados. Nada foi aplicado e não houve chamada de IA.','ops':[]}
     if len(items)>40:raise HTTPException(413,'Prepare a proposta por slide; o limite seguro é de 40 blocos por prévia.')
@@ -63,7 +71,12 @@ async def handle(database,project,user,data,ask):
         roles=[{**mapped.get(item['key'],{}),'key':item['key'],'entrance':'fade'} for item in items]
     plan=patch_plan(project['course']['slides'],items,roles)
     if len(json.dumps(plan,ensure_ascii=False).encode())>2_000_000:raise HTTPException(413,'Prévia muito grande. Peça por slide; nenhum conteúdo foi alterado.')
+    return await save_preview(database,project,owner,now,plan)
+
+async def save_preview(database,project,owner,now,plan,free=False):
+    pid=project['id']
     preview={**plan,'id':str(uuid.uuid4()),'kind':'didactic','userId':owner,'state':'pending','revision':revision(project.get('course')),'expiresAt':(now+timedelta(minutes=30)).isoformat()}
     saved=await database.projects.update_one({'id':pid,'course':project.get('course')},{'$set':{'editorDidacticPreview':preview}})
     if not saved.modified_count:raise HTTPException(409,'O curso mudou durante a proposta. Prepare outra prévia, sem confirmação automática.')
-    return {'reply':'Prévia dos destaques didáticos pronta. A consulta usou somente a IA de texto configurada. Revise e confirme; nada foi aplicado e nenhuma mídia foi gerada.','ops':[],'textPreview':{k:preview[k] for k in ('id','kind','rows','warnings','expiresAt')}}
+    reply='Prévia das animações em pequenos blocos pronta, sem IA ou créditos. Revise e confirme; nada foi aplicado.' if free else 'Prévia dos destaques didáticos pronta. A consulta usou somente a IA de texto configurada. Revise e confirme; nada foi aplicado e nenhuma mídia foi gerada.'
+    return {'reply':reply,'ops':[],'textPreview':{k:preview[k] for k in ('id','kind','rows','warnings','expiresAt')}}

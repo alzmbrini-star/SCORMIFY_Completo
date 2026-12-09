@@ -32,6 +32,7 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
   }, [messages]);
 
   const suggestions = [
+    'Prepare animações em pequenos blocos em todo o curso, sem IA',
     'Sugira destaques didáticos com animações suaves no slide atual',
     'Substitua "SCPRMIFY" e "SCOPRMIFY" por "SCORMIFY" em todo o curso',
     'Mude o titulo do slide 1 para "Introducao"',
