@@ -15,6 +15,22 @@ DIRECTIONS={'up':'Subir suavemente','down':'Descer suavemente','left':'Entrar pe
 CONFIG_ID='scormify-lesson-block-motion-config-v1'
 KNOWN_RUNTIMES={hashlib.sha256(RUNTIME.encode()).hexdigest(),'d6ccd604e063c81a85b37785ed77aa2294e204e0c605b2b0409cedcab3c1b39b','74142227c2303ce685355fcb9b1395cc080e4527ebeb9de9c8299e6d3b50aff0','d1062dc5dcc2660ddc339fb2d4a09e77025dab5255bdb35d6e2bb41118280264'}
 
+def replaceable_didactic_entry(element):
+    """Preview a known simple didactic entrance, never arbitrary custom motion.
+
+    The original stays in the course until the revision-bound confirmation;
+    the proposed element keeps a copy and disables only its outer entrance.
+    """
+    m=element.get('timelineMotion') or {}
+    duration=m.get('duration')
+    return bool(element.get('astryxDesign') and element.get('didacticRichText') is True
+        and 'id="scormify-didactic-highlights"' in (element.get('htmlContent') or '')
+        and m.get('version')==1 and m.get('entrance') in ('up','left')
+        and m.get('emphasis','none')=='none' and m.get('exit','none')=='none'
+        and not set(m)-{'version','entrance','emphasis','exit','duration','intensity'}
+        and not isinstance(duration,bool) and isinstance(duration,(int,float))
+        and math.isfinite(duration) and .2<=duration<=3)
+
 def timing(value, name, low, high):
     if value is None:return None
     if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or not low<=value<=high:
@@ -51,7 +67,7 @@ def changed(slide, element, direction=None, duration=None, stagger=None):
     if element.get('visible') is False or element.get('animations'):return None
     if slide.get('type') in ('quiz','assessment','interactive_assessment','scenario','case_study','game','simulator') or slide.get('quizQuestions') or slide.get('quizQuestionIds') or slide.get('guidedActivity') or slide.get('assessmentActivity'):return None
     old_motion=element.get('timelineMotion') or {}
-    if old_motion and (old_motion.get('entrance','none') not in ('none','fade') or old_motion.get('emphasis','none')!='none' or old_motion.get('exit','none')!='none'):return None
+    if old_motion and (old_motion.get('entrance','none') not in ('none','fade') or old_motion.get('emphasis','none')!='none' or old_motion.get('exit','none')!='none') and not replaceable_didactic_entry(element):return None
     if element.get('type')=='text':
         if not native_eligible(element) or not eligible(slide,element):return None
         previous=element.get('lessonBlockMotion') or {}
@@ -98,7 +114,7 @@ def changed(slide, element, direction=None, duration=None, stagger=None):
     elif not eligible(slide,{**element,'htmlContent':str(soup)}):return None
     old_motion=element.get('timelineMotion')
     # Do not silently overwrite author-configured exit/emphasis/custom motion.
-    if old_motion and (old_motion.get('entrance') not in ('none','fade') or old_motion.get('emphasis','none')!='none' or old_motion.get('exit','none')!='none'):
+    if old_motion and (old_motion.get('entrance') not in ('none','fade') or old_motion.get('emphasis','none')!='none' or old_motion.get('exit','none')!='none') and not replaceable_didactic_entry(element):
         return None
     if not generic and (not soup.head or not soup.body or not soup.select_one('.ax-copy')):return None
     visible=lambda doc:' '.join((doc.body or doc).get_text(' ',strip=True).split())
@@ -154,6 +170,8 @@ def plan(slides, scope=None, selected=None, direction=None, duration=None, stagg
             rows.append({'field':f'Slide {i+1} · pequenos blocos · elemento {j+1}','count':1,'before':slide.get('title',''),
                          'after':DIRECTIONS[out['lessonBlockMotion']['direction']]+f" · mesmo texto e imagem · entrada {out['lessonBlockMotion']['duration']:g} s · intervalo {out['lessonBlockMotion']['stagger']:g} s · ao rolar",
                          'previewHtml':preview_html,'blockMotion':True})
+            if replaceable_didactic_entry(element):
+                rows[-1]['after']+=' · substitui a entrada externa '+DIRECTIONS[element['timelineMotion']['entrance']]+' somente após confirmar; efeito original guardado'
     return {'patches':patches,'rows':rows,'warnings':[
         'Preparação local sem IA ou créditos. Nada é aplicado antes de Confirmar destaques.',
         'Lições Astryx, textos nativos com quebras e HTML editável sem scripts/controles compatíveis. Mantém estilos, imagens, URLs e geometria. Não divide palavras de imagens, tabelas ou códigos. Perguntas, cenários e efeitos personalizados são protegidos.',
