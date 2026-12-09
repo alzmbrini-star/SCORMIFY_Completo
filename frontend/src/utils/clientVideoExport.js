@@ -11,6 +11,7 @@ import { fitVideoRect, fitExportImage } from './videoGeometry';
 import motion from '../lib/timelineMotion';
 import {drawAnnotationShapes} from './annotationVideoShapes';
 import {readyTimelineFonts} from '../lib/timelineFonts';
+import {lessonBlockSettings,captureLessonBitmap,blockFrame} from './lessonBlockVideo';
 
 function absoluteMediaUrl(apiUrl, src) {
   if (!src) return '';
@@ -138,7 +139,9 @@ function firstFlipbookPage(el) {
  * Build slide DOM and capture with html2canvas.
  * Replicates the SlideCanvas rendering for WYSIWYG fidelity.
  */
-async function renderSlideToImage(slide, apiUrl, canvasW, canvasH, transparent = false) {
+export async function renderSlideToImage(slide, apiUrl, canvasW, canvasH, transparent = false, blockCapture = null, imageCache = new Map()) {
+  const imageSource=src=>{if(!imageCache.has(src))imageCache.set(src,embeddableImageUrl(apiUrl,src));return imageCache.get(src);};
+  if(blockCapture!==null)return captureLessonBitmap(slide.elements[0],blockCapture,canvasW,canvasH,imageSource);
   const slideW = slide.width || 1920;
   const slideH = slide.height || 1080;
 
@@ -167,7 +170,7 @@ async function renderSlideToImage(slide, apiUrl, canvasW, canvasH, transparent =
 
   // Background image
   if (slide.backgroundImage) {
-    const bgUrl = await embeddableImageUrl(apiUrl, slide.backgroundImage);
+    const bgUrl = await imageSource(slide.backgroundImage);
     const bgImg = document.createElement('img');
     bgImg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;';
     if (slide.backgroundImageOpacity != null) {
@@ -216,7 +219,7 @@ async function renderSlideToImage(slide, apiUrl, canvasW, canvasH, transparent =
       textDiv.textContent = el.content || '';
       wrapper.appendChild(textDiv);
     } else if (el.type === 'image') {
-      const imgSrc = await embeddableImageUrl(apiUrl, el.src);
+      const imgSrc = await imageSource(el.src);
       const img = document.createElement('img');
       img.style.cssText = `width:100%;height:100%;object-fit:${el.objectFit || 'contain'};`;
       wrapper.appendChild(img);
@@ -260,7 +263,7 @@ async function renderSlideToImage(slide, apiUrl, canvasW, canvasH, transparent =
       // strips all event handlers and unsafe tags but keeps formatting.
       htmlDiv.innerHTML = DOMPurify.sanitize(content);
       for (const image of htmlDiv.querySelectorAll('img[src]')) {
-        const embedded = await embeddableImageUrl(apiUrl, image.getAttribute('src'));
+        const embedded = await imageSource(image.getAttribute('src'));
         image.removeAttribute('srcset');
         const ready = waitForImage(image);
         image.src = embedded;
@@ -294,7 +297,7 @@ async function renderSlideToImage(slide, apiUrl, canvasW, canvasH, transparent =
         img.style.cssText = 'width:100%;height:100%;object-fit:contain;background:#f8fafc;';
         wrapper.appendChild(img);
         const imgReady = waitForImage(img);
-        img.src = await embeddableImageUrl(apiUrl, pageSrc);
+        img.src = await imageSource(pageSrc);
         await imgReady;
         fitExportImage(img, w, h);
       } else {
@@ -392,6 +395,7 @@ export async function generateVideoClientSide({ apiUrl, projectId, defaultDurati
   if (audioCtx.state === 'suspended') await audioCtx.resume();
   const mixDest = audioCtx.createMediaStreamDestination();
   const images = [], slideVideos = [], motionLayers = [];
+  const imageCache=new Map();
   let recordingCanvas;
   try {
 
@@ -400,8 +404,8 @@ export async function generateVideoClientSide({ apiUrl, projectId, defaultDurati
   // Render each slide to canvas using html2canvas (WYSIWYG)
   for (let i = 0; i < slides.length; i++) {
     try {
-      const animated=slides[i].elements?.some(motion.enabled);
-      const img = await renderSlideToImage(animated?{...slides[i],elements:[]}:slides[i], apiUrl, canvasW, canvasH);
+      const animated=slides[i].elements?.some(e=>motion.enabled(e)||lessonBlockSettings(e));
+      const img = await renderSlideToImage(animated?{...slides[i],elements:[]}:slides[i], apiUrl, canvasW, canvasH,false,null,imageCache);
       images.push(img);
       if (animated) {
         const frame=fitVideoRect(slides[i].width||1920,slides[i].height||1080,canvasW,canvasH);
@@ -409,8 +413,17 @@ export async function generateVideoClientSide({ apiUrl, projectId, defaultDurati
         const elements=(slides[i].elements||[]).filter(e=>e.visible!==false&&!['audio','video'].includes(e.type)).slice().sort((a,b)=>(a.zIndex||0)-(b.zIndex||0));
         for (const element of elements) {
           const w=Math.max(1,Number(element.width)||100),h=Math.max(1,Number(element.height)||100);
-          const bitmap=await renderSlideToImage({width:w,height:h,elements:[{...element,x:0,y:0,rotation:0,style:{...element.style,opacity:1}}]},apiUrl,Math.max(1,Math.ceil(w*frame.scale)),Math.max(1,Math.ceil(h*frame.scale)),true);
-          layers.push({element,bitmap,frame});
+          const isolated={width:w,height:h,elements:[{...element,x:0,y:0,rotation:0,style:{...element.style,opacity:1}}]};
+          const settings=lessonBlockSettings(element);
+          const bitmap=await renderSlideToImage(isolated,apiUrl,Math.max(1,Math.ceil(w*frame.scale)),Math.max(1,Math.ceil(h*frame.scale)),true,settings?'base':null,imageCache);
+          layers.push({element,bitmap,frame,settings});
+          if(settings){
+            const count=bitmap.lessonBlockRecord.count;
+            for(let block=0;block<count;block++){
+              const part=await renderSlideToImage(isolated,apiUrl,Math.max(1,Math.ceil(w*frame.scale)),Math.max(1,Math.ceil(h*frame.scale)),true,block,imageCache);
+              layers.push({element,bitmap:part,frame,settings,blockRecord:part.lessonBlockRecord});
+            }
+          }
         }
       }
       console.log(`[VideoExport] Slide ${i + 1}: rendered OK`);
@@ -600,6 +613,7 @@ export async function generateVideoClientSide({ apiUrl, projectId, defaultDurati
     slideVideos.flat().forEach(({video}) => { video.pause(); video.removeAttribute('src'); video.load(); });
     images.forEach(image => { image.width = 0; image.height = 0; });
     motionLayers.flat().forEach(layer=>{layer.bitmap.width=0;layer.bitmap.height=0;});
+    imageCache.clear();
     mixDest.stream.getTracks().forEach(track => track.stop());
     if (audioCtx.state !== 'closed') await audioCtx.close().catch(() => {});
   }
@@ -607,8 +621,21 @@ export async function generateVideoClientSide({ apiUrl, projectId, defaultDurati
 
 // Capture each element once, then animate its bitmap at recording frame rate.
 // No per-frame DOM captures, provider requests or repeated image downloads.
-export function drawTimelineLayer(ctx,{element,bitmap,frame},time,duration) {
+export function drawTimelineLayer(ctx,{element,bitmap,frame,settings,blockRecord},time,duration) {
   const f=motion.frame(element,time,duration,false);
+  if(settings&&(time<Math.max(0,Number(element.startTime)||0)||time>=(element.endTime??duration)))return;
+  if(settings&&blockRecord){
+    const start=Math.max(0,Number(element.startTime)||0),end=element.endTime??duration;
+    if(time<start||time>=end)return;
+    const b=blockFrame(settings,blockRecord,time-start,!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    f.opacity*=b.opacity;
+    const r=blockRecord.rect,w=Number(element.width)||100,h=Number(element.height)||100;
+    if(f.opacity<=0)return;
+    ctx.save();ctx.globalAlpha=f.opacity;
+    ctx.translate(frame.x+((Number(element.x)||0)+w/2+f.x)*frame.scale,frame.y+((Number(element.y)||0)+h/2+f.y)*frame.scale);
+    ctx.rotate(f.rotation*Math.PI/180);ctx.scale(f.scale,f.scale);
+    ctx.drawImage(bitmap,(r.x-w/2+b.x)*frame.scale,(r.y-h/2+b.y)*frame.scale,r.width*frame.scale,r.height*frame.scale);ctx.restore();return;
+  }
   if (f.opacity<=0) return;
   const width=(Number(element.width)||100)*frame.scale,height=(Number(element.height)||100)*frame.scale;
   const x=frame.x+((Number(element.x)||0)+f.x)*frame.scale,y=frame.y+((Number(element.y)||0)+f.y)*frame.scale;

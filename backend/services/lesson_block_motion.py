@@ -25,6 +25,23 @@ def requested(message):
     value=''.join(c for c in unicodedata.normalize('NFKD',str(message or '').lower()) if not unicodedata.combining(c))
     return bool(re.search(r'pequenos blocos|blocos pequenos|animacao em blocos|animacoes em blocos',value)) and bool(re.search(r'anim|entrad|movimento',value))
 
+def single_page_document(raw):
+    """Upgrade only a recognized owned runtime in an export copy; never saved HTML."""
+    if MARKER not in raw:return raw,False
+    soup=BeautifulSoup(raw,'html.parser');script=soup.find('script',id=MARKER)
+    if not script or hashlib.sha256(script.get_text().encode()).hexdigest() not in KNOWN_RUNTIMES:return raw,False
+    config=soup.find('script',id=CONFIG_ID)
+    if config:
+        try:
+            cfg=json.loads(config.get_text())
+            if not isinstance(cfg,dict) or cfg.get('direction') not in DIRECTIONS:return raw,False
+            for key in ('duration','titleDuration','imageDuration'):
+                if key in cfg:timing(cfg[key],key,.2,3)
+            if 'stagger' in cfg:timing(cfg['stagger'],'stagger',0,1.5)
+        except (ValueError,TypeError):return raw,False
+    script.string=RUNTIME.replace('var initialClock = null;','var initialClock = {time:0,playing:false};',1)
+    return str(soup),True
+
 def changed(slide, element, direction=None, duration=None, stagger=None):
     if direction is not None and direction not in DIRECTIONS:raise ValueError('Escolha uma direção válida para os pequenos blocos.')
     duration=timing(duration,'Duração da entrada',.2,3)
@@ -110,4 +127,4 @@ def plan(slides, scope=None, selected=None, direction=None, duration=None, stagg
     return {'patches':patches,'rows':rows,'warnings':[
         'Preparação local sem IA ou créditos. Nada é aplicado antes de Confirmar destaques.',
         'Somente lições HTML Astryx compatíveis; preserva quizzes, avaliações, cenários, imagens, URLs, geometria e efeitos personalizados.',
-        'Prévia e novas exportações HTML/SCORM em Slides reproduzem a sequência. Reexporte pacotes antigos. Página Única e vídeo não fazem parte desta alteração. Movimento reduzido é respeitado.']}
+        'Prévia e novas exportações HTML/SCORM em Slides ou Página Única reproduzem a sequência salva. Vídeo grava os blocos visíveis, sem interatividade ou rolagem automática; confira a duração do slide/clipe. Reexporte pacotes antigos. Movimento reduzido é respeitado.']}

@@ -1107,6 +1107,8 @@ window.addEventListener('resize',gameFit);[0,80,360,1100,1900].forEach(function(
 def _render_html_element_inner(el: dict, project_id: str, assets_dir: str, base_url: str,
                                  slide_idx: int, el_idx: int) -> str:
     raw = el.get("htmlContent") or el.get("content") or ""
+    from services.lesson_block_motion import single_page_document
+    raw, lesson_clock = single_page_document(raw)
     hosted_video = False
     snapshot = re.search(r'<script\b[^>]*\bid=["\']video-quiz-data["\'][^>]*>([\s\S]*?)</script>', raw, re.I)
     if snapshot:
@@ -1227,9 +1229,10 @@ def _render_html_element_inner(el: dict, project_id: str, assets_dir: str, base_
                     video_quiz_key += f' data-video-quiz-graded="{"true" if config.get("graded") is True else "false"}" data-video-quiz-total="{len(config.get("checkpoints",[]))}"'
                 except (ValueError,TypeError): pass
         frame_source = ('srcdoc="' + html.escape(raw_with_meta, quote=True) + '"') if use_srcdoc else f'src="data:text/html;charset=utf-8;base64,{b64}"'
+        lesson_marker = ' data-lesson-block-clock onload="this.dataset.lessonClockLoaded=1"' if lesson_clock else ''
         return (
             f'<div class="sp-html sp-interactive" data-interactive="html" data-required="true">'
-            f'<iframe{video_quiz_key}{assessment_marker} sandbox="{sandbox}" loading="lazy" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen '
+            f'<iframe{video_quiz_key}{assessment_marker}{lesson_marker} sandbox="{sandbox}" loading="lazy" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen '
             f'{frame_source} '
             f'style="width:100%;{iframe_height_css};border:0;border-radius:8px;background:#fff;display:block"></iframe>'
             f'<button type="button" class="sp-btn sp-btn-primary sp-iframe-done" '
@@ -1602,6 +1605,8 @@ def generate_single_page_html(*args,preview_mode=False,output_path=None,document
         from services.timeline_effects import install_fonts, install_motion
         project_doc = args[0] if args else kwargs.get('project_doc',{})
         document = install_fonts(document,project_doc.get('course',{}))
+        if 'data-lesson-block-clock' in document:
+            document = document.replace('</body>','<script id="scormify-lesson-block-single-page">'+(Path(__file__).parent/'export_assets/lesson-block-single-page.js').read_text(encoding='utf-8')+'</script></body>',1)
         if 'class="sp-drawing-shapes"' in document:
             document = install_motion(document)
             document = document.replace('</head>','<style id="sp-drawing-shape-styles">'+SHAPE_STYLES+'</style></head>',1)
