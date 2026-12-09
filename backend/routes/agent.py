@@ -2737,6 +2737,10 @@ async def _generate_improvement_suggestions(session_id: str, project_id: str):
         session = await _db.agent_sessions.find_one({"id": session_id}, {"_id": 0})
         if not session:
             return
+        if session.get('generationBudgetApproval'):
+            await _db.agent_sessions.update_one({'id': session_id}, {'$set': {
+                'suggestionsError': 'Sugestões automáticas não estão no plano aprovado. Nenhuma chamada adicional de IA foi enviada.'}})
+            return
 
         # Build analysis context
         config = session.get("config", {})

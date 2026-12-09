@@ -39,3 +39,14 @@ def test_structured_schema_has_three_genuine_levels_without_relabeling():
     assert questions['required'] == ['easy', 'intermediate', 'advanced']
     for name, level in zip(questions['required'], [1, 2, 3]):
         assert questions['properties'][name]['properties']['difficulty']['enum'] == [level]
+
+
+@pytest.mark.asyncio
+async def test_approved_production_blocks_unplanned_automatic_suggestions(monkeypatch):
+    from routes import agent
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    collection = SimpleNamespace(find_one=AsyncMock(return_value={'generationBudgetApproval': {'id': 'approved'}}), update_one=AsyncMock())
+    monkeypatch.setattr(agent, '_get_bg_motor_db', AsyncMock(return_value=SimpleNamespace(agent_sessions=collection)))
+    await agent._generate_improvement_suggestions('session', 'project')
+    assert 'Nenhuma chamada adicional' in str(collection.update_one.call_args)
