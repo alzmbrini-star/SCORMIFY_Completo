@@ -5,7 +5,7 @@ import io
 import re
 from html.parser import HTMLParser
 
-VERSION = 'v3'
+VERSION = 'v4'
 MAX_COVER = 12 * 1024 * 1024
 _VOID = {'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
 _BLOCKED = {'script','iframe','object','embed','form','input','textarea','select','audio','video','link','meta','base'}
@@ -97,6 +97,8 @@ class FirstSlide(HTMLParser):
 
 
 def build_cover(path):
+    from services.ancora_logo import compatible_file as approved_logo
+    path = approved_logo(path)
     parser=FirstSlide()
     with open(path,encoding='utf-8') as source:
         while block:=source.read(64*1024):
