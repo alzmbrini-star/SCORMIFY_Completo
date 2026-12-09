@@ -99,7 +99,7 @@ async def apply_media_assessments(project_slides, storyboard_slides, media, ask)
             continue
         existing = source.get('assessmentActivity')
         if existing or options['enabled']:
-            if existing and options['enabled'] and len(existing['questions']) == options['questionCount']:
+            if existing and options['enabled'] and reusable_assessment(existing, options):
                 spec = copy.deepcopy(existing)
                 spec['imagesEnabled'] = options['images']
             elif options['enabled']:
@@ -126,3 +126,17 @@ async def apply_media_assessments(project_slides, storyboard_slides, media, ask)
     for index,slide in enumerate(result):
         slide['order']=index
     return result
+
+
+def reusable_assessment(spec, options):
+    """Never label a saved uniform-difficulty bank as a varied adaptive bank."""
+    questions = spec.get('questions') or []
+    if len(questions) != options['questionCount']:
+        return False
+    if options.get('adaptiveMode') is True:
+        from services.adaptive_assessment import validate_generated_levels
+        try:
+            validate_generated_levels(questions, True)
+        except ValueError:
+            return False
+    return True

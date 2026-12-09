@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import MediaAssessmentOptions, {assessmentMediaSummary} from './MediaAssessmentOptions';
+import RemainingCostCard from './RemainingCostCard';
 import {AstryxAppearanceButton} from '../../../components/AstryxAppearanceDialog';
 import { getApiUrl } from '../../../utils/apiUrl';
 import { authHeaders } from '../../../contexts/AuthContext';
@@ -1936,7 +1937,7 @@ export default function MediaConfigPanel({ storyboard, mediaConfig, setMediaConf
       </div>
 
       {/* Summary & Cost Estimate */}
-      <CostEstimateCard sessionId={sessionId} aiCount={aiCount} leonardoCount={leonardoCount} videoCount={videoCount} heygenCount={heygenCount} klingCount={klingCount} bgConfig={bgConfig} isEditMode={isEditMode} changedSlideCount={changedSlideCount} />
+      <RemainingCostCard sessionId={sessionId} mediaConfig={mediaConfig} isEditMode={isEditMode} />
 
       {(!heygenReady || !heygemReady || !klingReady || !narrationReady) && !loading && (
         <p className="text-xs text-amber-400/80 text-center">

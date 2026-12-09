@@ -1,0 +1,78 @@
+"""Optional revision-bound, single-run paid plan for approved Agent budgets.
+
+Reserves planned reference amounts before sending; never retries or falls back.
+This is not an invoice/FX/tax guarantee. Ambiguous sends stay consumed.
+"""
+import contextvars
+import hashlib
+import json
+from decimal import Decimal
+
+active_budget = contextvars.ContextVar('agent_generation_budget', default=None)
+
+
+def revision(session, media=None):
+    config = session.get('config') or {}
+    value = {'storyboard': session.get('storyboard'),
+             'media': media if media is not None else session.get('mediaConfig') or {},
+             'paidConfig': {k: config.get(k) for k in ('narrationEnabled', 'narrationSlides', 'narrativeMode', 'storyContext')}}
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+class PaidPlan:
+    def __init__(self, approval, record):
+        quote = approval['quote']
+        self.limits = {i['kind']: i['quantity'] for i in quote['items']}
+        self.limits['image'] = sum(self.limits.get(k, 0) for k in ('content_image', 'assessment_image', 'scenario_image'))
+        self.rates = {'image': Decimal(str(quote['pricing']['contextual_image']['unitUsd'])),
+                      **{k: Decimal(str(quote['pricing'][k]['unitUsd'])) for k in ('scenario_text', 'assessment_text') if k in quote['pricing']}}
+        self.ceiling = Decimal(str(approval['ceilingBrl'])) / Decimal(str(quote['exchange']['rate']))
+        self.counts = {}
+        self.reserved = Decimal(0)
+        self.record = record
+        self.blocked = False
+
+    def reserve(self, kind):
+        count = self.counts.get(kind, 0)
+        price = self.rates.get(kind)
+        if self.blocked or price is None or count >= self.limits.get(kind, 0) or self.reserved + price > self.ceiling:
+            raise ValueError('Plano pago esgotado ou fora do orçamento aprovado; nenhuma nova chamada foi enviada.')
+        # Synchronous pre-send persistence serializes event-loop reservations.
+        # Failure to persist aborts the request. Never release uncertain sends.
+        self.record({'kind': kind, 'ordinal': count + 1, 'reservedUsd': float(price), 'status': 'reserved_before_send'})
+        self.counts[kind] = count + 1
+        self.reserved += price
+
+    def image(self, payload):
+        if (payload.get('model'), payload.get('size'), payload.get('quality'), payload.get('n')) != ('gpt-image-2', '1536x1024', 'medium', 1):
+            raise ValueError('O modelo ou qualidade da imagem mudou; revise o orçamento.')
+        import tiktoken
+        if len(tiktoken.get_encoding('o200k_base').encode(payload['prompt'])) > 2000:
+            raise ValueError('O pedido de imagem excede a provisão aprovada; revise antes de enviar.')
+        self.reserve('image')
+
+    async def chat(self, kind, system, prompt):
+        import os
+        import httpx
+        import tiktoken
+        if kind not in ('scenario_text', 'assessment_text'):
+            raise ValueError('Chamada de texto não aprovada.')
+        model = (os.environ.get('OPENAI_SCENARIO_MODEL') or os.environ.get('OPENAI_TEXT_MODEL') or 'gpt-4o') if kind == 'scenario_text' else os.environ.get('OPENAI_TEXT_MODEL', 'gpt-4o')
+        if model != 'gpt-4o': raise ValueError('O modelo de texto mudou; revise o orçamento.')
+        if len(tiktoken.get_encoding('o200k_base').encode(system + '\n' + prompt)) + 32 > 4000:
+            raise ValueError('O pedido de texto excede a provisão aprovada; revise antes de enviar.')
+        self.reserve(kind)
+        try:
+            async with httpx.AsyncClient(timeout=150) as client:
+                response = await client.post('https://api.openai.com/v1/chat/completions',
+                    headers={'Authorization': 'Bearer ' + os.environ['OPENAI_API_KEY']},
+                    json={'model': model, 'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': prompt}],
+                          'max_tokens': 8000 if kind == 'scenario_text' else 6000,
+                          'temperature': .4, 'response_format': {'type': 'json_object'}})
+            response.raise_for_status()
+        except Exception:
+            self.blocked = True
+            raise
+        result = response.json()['choices'][0]
+        if result.get('finish_reason') != 'stop': raise ValueError('Resposta de texto incompleta; não haverá reenvio automático.')
+        return result['message']['content']

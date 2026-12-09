@@ -2154,101 +2154,58 @@ async def agent_save_type_overrides(session_id: str, data: dict):
     return {"status": "ok", "overrides": len(type_overrides)}
 
 
-@router.post("/agent/sessions/{session_id}/cost-estimate")
-async def agent_cost_estimate(session_id: str):
-    """Estimate the cost of generating the course before committing."""
-    s = await db.agent_sessions.find_one({"id": session_id}, {"_id": 0})
+@router.post("/agent/sessions/{session_id}/remaining-cost-estimate")
+@router.post("/agent/sessions/{session_id}/cost-estimate", deprecated=True)
+async def agent_remaining_cost_estimate(session_id: str, request: Request, user: dict = Depends(require_agent_access)):
+    """Read-only quote of the actual saved storyboard plus unsaved media choices."""
+    from services.agent_remaining_cost import quote, configured_rates
+    from services.film_exchange import usd_brl_reference
+    s = await _owned_diagnostic_session(session_id, user)
     if not s:
-        raise HTTPException(404, "Session not found")
+        raise HTTPException(404, 'Session not found')
+    raw = await request.body()
+    if len(raw) > 250000: raise HTTPException(413, 'Configuração de mídia muito grande.')
+    try:
+        body = json.loads(raw) if raw else {}
+        if not isinstance(body, dict): raise ValueError('Configuração inválida.')
+        media = body.get('mediaConfig')
+        if media is not None and (not isinstance(media, dict) or len(media) > 1000 or
+                                  any(not isinstance(v, dict) for v in media.values())):
+            raise ValueError('Configuração de mídia inválida.')
+        proposal = body.get('includeAssessmentImages', False)
+        if type(proposal) is not bool: raise ValueError('Escolha se deseja orçar imagens das avaliações.')
+        result = quote(s, await usd_brl_reference(), configured_rates(os.environ), media, proposal)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(400, str(exc))
+    return {'estimate': result}
 
-    structure = s.get("structure", {})
-    config = s.get("config", {})
-    media_config = s.get("mediaConfig", {})
 
-    # Count slides by type
-    total_slides = 0
-    content_slides = 0
-    for mod in structure.get("modules", []):
-        for sl in mod.get("slides", []):
-            total_slides += 1
-            if sl.get("type") == "content":
-                content_slides += 1
-
-    # Count AI images needed
-    ai_images = sum(1 for v in media_config.values() if v.get("type") == "ai_image")
-    leonardo_images = sum(1 for v in media_config.values() if v.get("type") == "leonardo")
-    if ai_images == 0 and leonardo_images == 0:
-        ai_images = content_slides  # Default: all content slides get AI images
-
-    # Storyboard batches (4 slides per batch)
-    storyboard_batches = (total_slides + 3) // 4
-
-    # Cost estimates (approximate, in USD)
-    # Gemini 3 Flash: ~$0.001 per 1K input tokens, ~$0.004 per 1K output tokens
-    # ~2K input + ~1K output per batch = ~$0.006 per batch
-    text_cost_per_batch = 0.006
-    # Gemini Nano Banana: ~$0.02 per image
-    image_cost_per_image = 0.02
-    # Leonardo AI Phoenix 1.0: ~$0.036 per image (based on API credit cost)
-    leonardo_cost_per_image = 0.036
-
-    text_cost = (storyboard_batches + 2) * text_cost_per_batch  # +2 for analysis & structure
-    image_cost = ai_images * image_cost_per_image
-    leonardo_cost = leonardo_images * leonardo_cost_per_image
-
-    # ElevenLabs narration cost based on per-slide config
-    narration_cost = 0.0
-    narration_slides = config.get("narrationSlides", {})
-    if config.get("narrationEnabled"):
-        storyboard = s.get("storyboard", {})
-        sb_slides = storyboard.get("slides", [])
-        # ElevenLabs Starter: $5/30,000 chars = $0.000167/char
-        cost_per_char = 5.0 / 30000.0
-        for i, sb_slide in enumerate(sb_slides):
-            # If narrationSlides configured, use it; otherwise default to all
-            if narration_slides:
-                if not narration_slides.get(str(i), False):
-                    continue
-            script = sb_slide.get("narrationScript", "")
-            if script:
-                narration_cost += len(script) * cost_per_char
-
-    total_cost = text_cost + image_cost + leonardo_cost + narration_cost
-
-    # Compare with old GPT-5.2 + GPT Image 1 costs
-    old_text_cost = (storyboard_batches + 2) * 0.06  # GPT-5.2 ~10x more expensive
-    old_image_cost = (ai_images + leonardo_images) * 0.08  # GPT Image 1 ~4x more expensive
-    old_total = old_text_cost + old_image_cost + narration_cost
-    savings_pct = round((1 - total_cost / old_total) * 100) if old_total > 0 else 0
-
-    return {
-        "estimate": {
-            "totalSlides": total_slides,
-            "contentSlides": content_slides,
-            "aiImages": ai_images,
-            "leonardoImages": leonardo_images,
-            "storyboardBatches": storyboard_batches,
-            "narrationEnabled": config.get("narrationEnabled", False),
-            "costs": {
-                "text": round(text_cost, 3),
-                "images": round(image_cost, 3),
-                "leonardo": round(leonardo_cost, 3),
-                "narration": round(narration_cost, 3),
-                "total": round(total_cost, 3),
-            },
-            "comparison": {
-                "oldTotal": round(old_total, 3),
-                "newTotal": round(total_cost, 3),
-                "savingsPercent": savings_pct,
-            },
-            "models": {
-                "text": "Gemini 3 Flash",
-                "images": "Gemini Nano Banana",
-                "leonardo": "Leonardo Phoenix 1.0" if leonardo_images > 0 else "N/A",
-                "narration": "ElevenLabs" if config.get("narrationEnabled") else "N/A",
-            }
-        }
-    }
+@router.post('/agent/sessions/{session_id}/approve-generation-budget')
+async def approve_generation_budget(session_id: str, request: Request, user: dict = Depends(require_agent_access)):
+    from services.agent_remaining_cost import quote, configured_rates, money
+    from services.agent_generation_budget import revision
+    from services.film_exchange import usd_brl_reference
+    s = await _owned_diagnostic_session(session_id, user)
+    if not s: raise HTTPException(404, 'Session not found')
+    if s.get('projectId') or s.get('step') == 'generating_course':
+        raise HTTPException(409, 'Já há um projeto ou geração nesta sessão. Confira o resultado salvo; não repita a produção.')
+    body = await request.json()
+    media = body.get('mediaConfig')
+    if not isinstance(media, dict) or any(not isinstance(v, dict) for v in media.values()):
+        raise HTTPException(400, 'Configuração de mídia inválida.')
+    current = quote(s, await usd_brl_reference(), configured_rates(os.environ), media)
+    ceiling = money(body.get('ceilingBrl'))
+    if not current['complete'] or current['id'] != body.get('quoteId'):
+        raise HTTPException(409, 'O orçamento mudou ou está incompleto. Confira os valores novamente.')
+    if ceiling is None or ceiling < money(current['estimatedBrl']):
+        raise HTTPException(400, 'O limite autorizado não cobre a estimativa atual.')
+    approval = {'id': str(uuid.uuid4()), 'revision': revision(s, media), 'quote': current,
+                'ceilingBrl': float(ceiling), 'approvedAt': datetime.now(timezone.utc).isoformat(),
+                'approvedBy': user.get('user_id') or user.get('id')}
+    result = await db.agent_sessions.update_one({'id': session_id, 'projectId': None, 'step': s.get('step')},
+                                                {'$set': {'generationBudgetApproval': approval}})
+    if not result.modified_count: raise HTTPException(409, 'A sessão mudou; confira antes de aprovar.')
+    return {'approved': True, 'approvalId': approval['id'], 'ceilingBrl': approval['ceilingBrl']}
 
 
 @router.post("/agent/sessions/{session_id}/generate-course")
@@ -2285,17 +2242,26 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
     # regeneration. Always taken from the session, never from the client.
     replace_project_id = s.get("projectId") if mode == "replace" else None
 
-    # Mark as processing
-    await db.agent_sessions.update_one(
-        {"id": session_id},
-        {"$set": {"step": "generating_course", "courseProgress": {"message": "Iniciando geração..."}, "updatedAt": datetime.now(timezone.utc).isoformat()}}
-    )
+    approval = s.get('generationBudgetApproval')
+    if approval:
+        from services.agent_generation_budget import revision
+        if approval.get('consumedAt') or approval.get('revision') != revision(s) or mode == 'replace':
+            raise HTTPException(409, 'Orçamento já utilizado ou configuração alterada. Confira o resultado salvo antes de qualquer nova aprovação.')
+    claim = {'id': session_id, 'step': s.get('step')}
+    update = {'step': 'generating_course', 'courseProgress': {'message': 'Iniciando geração...'}, 'updatedAt': datetime.now(timezone.utc).isoformat()}
+    if approval:
+        claim.update({'generationBudgetApproval.id': approval['id'], 'generationBudgetApproval.consumedAt': {'$exists': False}})
+        update['generationBudgetApproval.consumedAt'] = update['updatedAt']
+    claimed = await db.agent_sessions.update_one(claim, {'$set': update})
+    if not claimed.modified_count:
+        return {'status': 'processing', 'message': 'A geração já foi iniciada; acompanhe a tarefa existente.'}
 
     def _sync_generate_course():
         import asyncio as _asyncio
         loop = _asyncio.new_event_loop()
         _asyncio.set_event_loop(loop)
         project = None
+        budget_token = None
         try:
             from services.ai_agent import generate_course_from_storyboard
             from motor.motor_asyncio import AsyncIOMotorClient as _MotorClient
@@ -2311,6 +2277,15 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
             _db = _client[os.environ.get("DB_NAME")]
 
             _s = loop.run_until_complete(_db.agent_sessions.find_one({"id": session_id}, {"_id": 0}))
+            if _s.get('generationBudgetApproval'):
+                from services.agent_generation_budget import active_budget, PaidPlan
+                def record_paid(event):
+                    event['at'] = datetime.now(timezone.utc).isoformat()
+                    outcome = _get_bg_db().agent_sessions.update_one(
+                        {'id': session_id, 'generationBudgetApproval.id': _s['generationBudgetApproval']['id']},
+                        {'$push': {'generationPaidOperations': event}})
+                    if not outcome.modified_count: raise ValueError('Não foi possível registrar a operação paga; envio bloqueado.')
+                budget_token = active_budget.set(PaidPlan(_s['generationBudgetApproval'], record_paid))
             config = _s.get("config", {})
             if config.get('didacticHighlights') is True:
                 from services.didactic_highlights import approved,config_revision
@@ -2671,6 +2646,9 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
             except Exception:
                 pass
         finally:
+            if budget_token is not None:
+                from services.agent_generation_budget import active_budget
+                active_budget.reset(budget_token)
             loop.close()
 
     import threading

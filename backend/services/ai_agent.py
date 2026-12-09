@@ -1943,13 +1943,21 @@ async def _openai_image_bytes(prompt: str) -> Optional[bytes]:
         "n": 1,
     }
     timeout = float(os.environ.get("OPENAI_IMAGE_TIMEOUT_SECONDS", "180"))
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await client.post(
-            "https://api.openai.com/v1/images/generations",
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            json=payload,
-        )
-    response.raise_for_status()
+    from services.agent_generation_budget import active_budget
+    if active_budget.get() is not None:
+        active_budget.get().image(payload)
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            response = await client.post(
+                "https://api.openai.com/v1/images/generations",
+                headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                json=payload,
+            )
+        response.raise_for_status()
+    except Exception:
+        if active_budget.get() is not None:
+            active_budget.get().blocked = True
+        raise
     item = (response.json().get("data") or [{}])[0]
     if item.get("b64_json"):
         return base64.b64decode(item["b64_json"])
@@ -2014,6 +2022,9 @@ async def _fetch_stock_image(
         ("gemini", _legacy_gemini_image_bytes),
         ("leonardo", _leonardo_image_bytes),
     ]
+    from services.agent_generation_budget import active_budget
+    if active_budget.get() is not None:
+        providers = providers[:1]  # Approved one-attempt plan: no paid fallback.
     for provider, generate in providers:
         try:
             image_bytes = await generate(prompt)
@@ -4008,6 +4019,7 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
                         "theme": el.get("scenarioTheme", sb_slide.get("title", module_name)),
                         "objectives": el.get("scenarioObjectives", config.get("objectives", "")),
                         "audience": el.get("scenarioAudience", config.get("audience", "")),
+                        "reviewScript": str(el.get('content') or ''),
                     }
                     break
             if not scenario_config:
@@ -4029,7 +4041,7 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
                     "industry": "",
                     "duration_minutes": 10,
                     "language": "pt-BR",
-                    "narrativeGuidance": storytelling_instructions(config,storyboard.get('storytellingPlan'),[sb_slide]),
+                    "narrativeGuidance": storytelling_instructions(config,storyboard.get('storytellingPlan'),[sb_slide]) + '\nROTEIRO REVISADO PELO AUTOR: ' + scenario_config.get('reviewScript', ''),
                 })
                 # Save scenario to DB using pymongo (sync) to avoid event loop issues
                 scenario_id = generate_id()
@@ -4405,6 +4417,10 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
     async def ask_media_assessment(attempt, prompt):
         from services.storytelling import instructions as storytelling_instructions
         prompt += storytelling_instructions(config,storyboard.get('storytellingPlan'))
+        from services.agent_generation_budget import active_budget
+        if active_budget.get() is not None:
+            if attempt: raise ValueError('Não haverá nova tentativa paga automática para a avaliação.')
+            return _extract_json(await active_budget.get().chat('assessment_text', 'Gere somente JSON válido para a avaliação solicitada.', prompt))
         provider,model=(PRIMARY_MODEL,FALLBACK_MODEL)[attempt]
         chat=_new_chat(f'{session_id}_media_assessment_{uuid.uuid4().hex}_{attempt}',provider=provider,model=model)
         return _extract_json(await asyncio.wait_for(chat.send_message(UserMessage(text=prompt)),timeout=150))

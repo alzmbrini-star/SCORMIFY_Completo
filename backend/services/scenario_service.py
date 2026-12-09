@@ -165,7 +165,11 @@ IMPORTANTE:
             )
 
         user_message = UserMessage(text=prompt)
-        response = await chat.send_message(user_message)
+        from services.agent_generation_budget import active_budget
+        if active_budget.get() is not None:
+            response = await active_budget.get().chat('scenario_text', system_message, prompt)
+        else:
+            response = await chat.send_message(user_message)
 
         # Clean response - remove markdown code fences if present
         cleaned = response.strip()

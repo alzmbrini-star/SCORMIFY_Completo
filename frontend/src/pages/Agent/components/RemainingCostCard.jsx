@@ -1,0 +1,75 @@
+import React, { useEffect, useState } from 'react';
+import { getApiUrl } from '../../../utils/apiUrl';
+import { authHeaders } from '../../../contexts/AuthContext';
+
+const API = getApiUrl();
+
+const brl = value => value == null ? 'A confirmar' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
+
+export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode }) {
+  const [estimate, setEstimate] = useState(null);
+  const [error, setError] = useState('');
+  const [includeAssessmentImages, setIncludeAssessmentImages] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [ceiling, setCeiling] = useState('');
+  const [approval, setApproval] = useState('');
+  const [approving, setApproving] = useState(false);
+  useEffect(() => {
+    const abort = new AbortController();
+    setEstimate(null); setError(''); setApproval(''); setLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`${API}/api/agent/sessions/${sessionId}/remaining-cost-estimate`, {
+          method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), signal: abort.signal,
+          body: JSON.stringify({ mediaConfig, includeAssessmentImages }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Não foi possível consultar o orçamento.');
+        if (!abort.signal.aborted) setEstimate(data.estimate);
+      } catch (e) { if (!abort.signal.aborted) setError(e.message); }
+      finally { if (!abort.signal.aborted) setLoading(false); }
+    }, 300);
+    return () => { clearTimeout(timer); abort.abort(); };
+  }, [sessionId, mediaConfig, includeAssessmentImages]);
+  const approve = async () => {
+    setApproving(true); setError('');
+    try {
+      const res = await fetch(`${API}/api/agent/sessions/${sessionId}/approve-generation-budget`, {
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ quoteId: estimate.id, mediaConfig, ceilingBrl: Number(ceiling.replace(',', '.')) }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Não foi possível registrar a aprovação.');
+      setApproval(`Orçamento registrado até ${brl(data.ceilingBrl)} para uma única produção. Nenhuma mídia foi gerada. Use Confirmar Mídia e Gerar Curso para iniciar.`);
+    } catch (e) { setError(e.message); }
+    finally { setApproving(false); }
+  };
+  return <section className="rounded-lg border border-emerald-800/40 bg-slate-900/50 p-4 space-y-3" data-testid="remaining-cost-estimate">
+    <h4 className="text-emerald-300 font-semibold">Orçamento do trabalho restante — reais</h4>
+    <label className="flex gap-2 text-sm"><input type="checkbox" checked={includeAssessmentImages} onChange={e => setIncludeAssessmentImages(e.target.checked)} />
+      Orçar também uma imagem por questão das avaliações habilitadas (somente simulação)</label>
+    <p className="text-xs text-slate-400">Esta consulta não habilita imagens, aprova despesas ou inicia geração. Não inclui novamente análise, estrutura ou storyboard já preparados.</p>
+    {loading && <p role="status">Calculando sem IA…</p>}
+    {error && <p role="alert" className="text-amber-300">{error}</p>}
+    {estimate && <>
+      {estimate.items.filter(item => item.quantity > 0).map(item => <div key={item.kind} className="flex justify-between gap-3 text-sm">
+        <span>{item.label} · {item.quantity}</span><span>{brl(item.brl)}</span>
+      </div>)}
+      <p className="font-semibold text-emerald-300">Total estimado: {isEditMode ? 'Requer orçamento específico das alterações' : brl(estimate.estimatedBrl)}</p>
+      {estimate.complete && !isEditMode && <p className="text-sm">Reserva opcional de 20%: {brl(estimate.suggestedReserveBrl)}. Não é aprovação nem limite técnico de cobrança.</p>}
+      {!estimate.complete && <p role="alert" className="text-amber-300 text-sm">Orçamento incompleto: confira as tarifas dos modelos e a cotação. Valores ausentes não significam custo zero.</p>}
+      {estimate.exchange?.available && <p className="text-xs">Cotação: {estimate.exchange.rate} R$/US$ · {estimate.exchange.asOfDate} · {estimate.exchange.source}</p>}
+      <details className="text-xs text-slate-400"><summary>Bases e provisões da estimativa</summary>
+        {Object.entries(estimate.pricing || {}).map(([key, rate]) => <p key={key}>{rate.model} · {rate.checkedAt} · {rate.basis || rate.source}</p>)}
+      </details>
+      <p className="text-xs text-slate-400">{estimate.notice}</p>
+      {estimate.complete && !isEditMode && !includeAssessmentImages && <div className="space-y-2 text-sm">
+        <label className="block">Limite de referência autorizado (R$)
+          <input aria-label="Limite de referência autorizado em reais" type="text" inputMode="decimal" value={ceiling} onChange={e => setCeiling(e.target.value)} className="ml-2 w-24 bg-slate-800 border border-slate-500 rounded p-1" />
+        </label>
+        <button type="button" onClick={approve} disabled={approving || !ceiling || !!approval} className="border border-emerald-500 rounded px-3 py-2 disabled:opacity-50">Registrar aprovação deste orçamento — sem gerar</button>
+        {approval && <p role="status" className="text-emerald-300">{approval}</p>}
+      </div>}
+    </>}
+  </section>;
+}
