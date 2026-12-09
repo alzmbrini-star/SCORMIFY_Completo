@@ -17,11 +17,12 @@ MANIFEST = Path(__file__).with_name('ancora_logo_approved.json')
 MARKER = ('<meta name="scormify-approved-logo" content="'+ID+';occurrences=15">').encode()
 
 
-def compatible_file(path):
+def compatible_file(path, project_id=None):
     path = Path(path)
     # The exact course/asset scope prevents applying this customer's logo to
     # other imports or other projects, even if they share an image fingerprint.
-    if path.name != ASSET or path.parent.name != 'assets' or path.parent.parent.name != PROJECT:
+    owner = project_id if project_id is not None else path.parent.parent.name
+    if path.name != ASSET or path.parent.name != 'assets' or owner != PROJECT:
         return path
     manifest = json.loads(MANIFEST.read_text(encoding='utf-8'))
     new = manifest['replacement'].encode('ascii')

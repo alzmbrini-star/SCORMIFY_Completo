@@ -270,7 +270,7 @@ def inline_module_assets(html, assets_dir):
         stream = CURRENT.get()
         if stream and streamed_document(path):
             from services.slidekiln_typography import compatible_file
-            path = compatible_file(path)
+            path = compatible_file(path, project_id=match[2])
             return 'data-sk-src="data:text/html;base64,' + stream.add('file', str(path)) + '"'
         document = runtime_document(path.read_text(encoding='utf-8'))
         # Keep large nested packages compact through escaping and rendering.

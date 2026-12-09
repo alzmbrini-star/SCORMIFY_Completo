@@ -56,6 +56,13 @@ def test_changed_package_fails_closed_without_overwriting_it(tmp_path):
     assert not list(path.parent.rglob('*.partial'))
 
 
+def test_scorm_temporary_assets_use_explicit_module_owner(tmp_path):
+    path = source(tmp_path, project='temporary-scorm-package')
+    assert logo.compatible_file(path, project_id='other') == path
+    result = logo.compatible_file(path, project_id=logo.PROJECT)
+    assert result.read_bytes().count(manifest()['replacement'].encode()) == 15
+
+
 def test_approved_image_bytes_match_the_user_supplied_original():
     from PIL import Image
     import io

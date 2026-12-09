@@ -59,10 +59,10 @@ def install(document):
     return re.sub(r'(<head\b[^>]*>)', lambda m: m[0]+SCRIPT, document, count=1, flags=re.I)
 
 
-def compatible_file(path):
+def compatible_file(path, project_id=None):
     """Cache a streamed display derivative; never rewrite the persisted asset."""
     from services.ancora_logo import compatible_file as approved_logo
-    path = approved_logo(path)
+    path = approved_logo(path, project_id=project_id)
     from services.slidekiln_audio import compatible_file as audio_file
     path = audio_file(path)
     with path.open('rb') as source:
