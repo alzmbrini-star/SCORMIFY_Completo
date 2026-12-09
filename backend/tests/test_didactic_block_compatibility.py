@@ -23,7 +23,7 @@ def test_managed_entrance_is_only_replaced_in_proposed_copy():
     assert 'somente após confirmar' in proposal['rows'][0]['after']
     assert all(p['path'].startswith('course.slides.0.elements.0.') for p in proposal['patches'])
 
-@pytest.mark.parametrize('change',[{'didacticRichText':False},{'astryxDesign':False},{'timelineMotion':{'version':1,'entrance':'up','emphasis':'pulse','exit':'none','duration':.45}},{'timelineMotion':{'version':1,'entrance':'up','emphasis':'none','exit':'right','duration':.45}},{'animations':[{'name':'custom'}]}])
+@pytest.mark.parametrize('change',[{'htmlContent':'<h2>No managed styles</h2><p>Body</p>'},{'astryxDesign':False},{'timelineMotion':{'version':1,'entrance':'up','emphasis':'pulse','exit':'none','duration':.45}},{'timelineMotion':{'version':1,'entrance':'up','emphasis':'none','exit':'right','duration':.45}},{'animations':[{'name':'custom'}]}])
 def test_unknown_or_custom_effects_still_protected(change):
     s=lesson();s['elements'][0].update(change)
     assert not plan([s],duration=1.2)['patches']
@@ -46,3 +46,12 @@ def test_tutor_explains_confirmation_boundary():
     from services.creator_guide import GUIDE
     t=next(t for t in GUIDE if t['id']=='lesson-block-motion')
     assert 'somente após confirmar' in ' '.join(t['steps'])
+
+def test_legacy_managed_style_is_provenance_and_other_motion_fields_are_retained():
+    s=lesson();e=s['elements'][0];e.pop('didacticRichText')
+    e['timelineMotion']['legacyPresentation']='unchanged'
+    e['htmlContent']=e['htmlContent'].replace('id="scormify-didactic-highlights"',"id='scormify-didactic-highlights'")
+    before=copy.deepcopy(e);out=changed(s,e,duration=1.2,stagger=.3)
+    assert out and e==before
+    assert out['timelineMotion']=={**e['timelineMotion'],'entrance':'none'}
+    assert out['lessonBlockMotion']['previousTimelineMotion']==e['timelineMotion']

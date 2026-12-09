@@ -23,11 +23,10 @@ def replaceable_didactic_entry(element):
     """
     m=element.get('timelineMotion') or {}
     duration=m.get('duration')
-    return bool(element.get('astryxDesign') and element.get('didacticRichText') is True
-        and 'id="scormify-didactic-highlights"' in (element.get('htmlContent') or '')
+    return bool(element.get('astryxDesign')
+        and re.search(r'<style\b[^>]*\bid=["\']scormify-didactic-highlights["\']',element.get('htmlContent') or '',re.I)
         and m.get('version')==1 and m.get('entrance') in ('up','left')
         and m.get('emphasis','none')=='none' and m.get('exit','none')=='none'
-        and not set(m)-{'version','entrance','emphasis','exit','duration','intensity'}
         and not isinstance(duration,bool) and isinstance(duration,(int,float))
         and math.isfinite(duration) and .2<=duration<=3)
 
