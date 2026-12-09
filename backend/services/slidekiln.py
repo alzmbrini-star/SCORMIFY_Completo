@@ -38,6 +38,8 @@ def runtime_document(html):
     from services.slidekiln_text import TEXT_FLIP_CSS, TEXT_FLIP_ID, readable_text_markup, remove_legacy_text_css
     from services.slidekiln_audio import install
     html = install(html)
+    from services.slidekiln_typography import install as typography
+    html = typography(html)
     html = readable_text_markup(remove_legacy_text_css(html))
     additions=''
     from services.reading_scrollbars import SCROLLBAR_ID, scrollbar_style
@@ -266,7 +268,7 @@ def inline_module_assets(html, assets_dir):
         from services.export_media_stream import CURRENT, encode_document
         stream = CURRENT.get()
         if stream and streamed_document(path):
-            from services.slidekiln_audio import compatible_file
+            from services.slidekiln_typography import compatible_file
             path = compatible_file(path)
             return 'data-sk-src="data:text/html;base64,' + stream.add('file', str(path)) + '"'
         document = runtime_document(path.read_text(encoding='utf-8'))

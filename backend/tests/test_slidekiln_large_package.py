@@ -119,7 +119,8 @@ async def test_html_and_scorm_export_expand_tokens_without_changing_course(tmp_p
     wrapper=payload['slides'][0]['elements'][0]['htmlContent']
     if wrapper.startswith('__B64__:'):wrapper=base64.b64decode(wrapper[8:]).decode()
     encoded=re.search(r'data-sk-src="data:text/html;base64,([^"]+)"',wrapper)[1]
-    assert base64.b64decode(encoded).decode()==document
+    from services.slidekiln_typography import install as typography
+    assert base64.b64decode(encoded).decode()==typography(document)
     exported=export_scorm_package(project,str(tmp_path),str(tmp_path/'scorm'))
     with zipfile.ZipFile(exported) as archive:
         course=archive.read('course.json').decode()
@@ -127,5 +128,6 @@ async def test_html_and_scorm_export_expand_tokens_without_changing_course(tmp_p
         wrapper=json.loads(course)['slides'][0]['elements'][0]['htmlContent']
         if wrapper.startswith('__B64__:'):wrapper=base64.b64decode(wrapper[8:]).decode()
         encoded=re.search(r'data-sk-src="data:text/html;base64,([^"]+)"',wrapper)[1]
-        assert base64.b64decode(encoded).decode()==document
+        assert base64.b64decode(encoded).decode()==typography(document)
+    assert (assets/filename).read_text(encoding='utf-8')==document
     assert project.model_dump(mode='json')==original

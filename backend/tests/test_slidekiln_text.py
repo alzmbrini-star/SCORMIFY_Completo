@@ -3,6 +3,8 @@ import re
 from services.slidekiln import runtime_document,inline_module_assets,module_html,MEDIA_KEYS
 from services.slidekiln_text import TEXT_FLIP_CSS, readable_text_markup
 from services.slidekiln_cover import build_cover
+from services.slidekiln_typography import SCRIPT as TYPOGRAPHY
+from services.reading_scrollbars import scrollbar_style
 
 
 def sample():
@@ -15,7 +17,7 @@ def test_legacy_keyboard_patched_document_receives_text_fix_once():
     assert fixed.count('id="sk-media-keyboard-v1"')==1
     assert runtime_document(fixed)==fixed
     # Every shape, rotation, text run, media payload and animation remains exact.
-    assert fixed.replace(TEXT_FLIP_CSS,'').replace(' data-sk-text-flip="x"','')==source
+    assert fixed.replace(TEXT_FLIP_CSS,'').replace(TYPOGRAPHY,'').replace(scrollbar_style('*'),'').replace(' data-sk-text-flip="x"','')==source
     assert 'scale:-1 1!important' in TEXT_FLIP_CSS
     assert 'scale:1 -1!important' in TEXT_FLIP_CSS
     assert 'scale:-1 -1!important' in TEXT_FLIP_CSS
