@@ -2184,6 +2184,29 @@ async def agent_remaining_cost_estimate(session_id: str, request: Request, user:
     return {'estimate': result, 'generationRecovery': recovery}
 
 
+@router.post('/agent/sessions/{session_id}/approve-additional-assessment-attempt')
+async def approve_additional_assessment_attempt(session_id: str, request: Request, user: dict = Depends(require_agent_access)):
+    from services.agent_generation_recovery import prepare_checkpoint
+    s = await _owned_diagnostic_session(session_id, user)
+    if not s: raise HTTPException(404, 'Session not found')
+    body = await request.json()
+    current = await prepare_checkpoint(s, db)
+    if not current.get('requiresAdditionalApproval') or current.get('id') != body.get('recoveryId'):
+        raise HTTPException(409, 'A recuperação mudou ou a tentativa adicional já foi autorizada.')
+    if body.get('confirmSingleAdditionalAttempt') is not True:
+        raise HTTPException(400, 'Confirme uma única tentativa adicional, incluindo os envios anteriores no limite original.')
+    approval = s['generationBudgetApproval']
+    extra = {'count': 1, 'revision': approval['revision'], 'afterOperations': s['generationPaidOperations'],
+             'approvedAt': datetime.now(timezone.utc).isoformat(), 'approvedBy': user.get('user_id') or user.get('id')}
+    result = await db.agent_sessions.update_one({'id': session_id, 'step': s.get('step'),
+        'generationBudgetApproval.id': approval['id'], 'generationPaidOperations': s['generationPaidOperations'],
+        'generationBudgetApproval.additionalAssessmentAttempt': {'$exists': False}},
+        {'$set': {'generationBudgetApproval.additionalAssessmentAttempt': extra}})
+    if not result.modified_count: raise HTTPException(409, 'A sessão mudou; nenhuma geração foi iniciada.')
+    approval['additionalAssessmentAttempt'] = extra
+    return {'approved': True, 'generationRecovery': await prepare_checkpoint(s, db)}
+
+
 @router.post('/agent/sessions/{session_id}/approve-generation-budget')
 async def approve_generation_budget(session_id: str, request: Request, user: dict = Depends(require_agent_access)):
     from services.agent_remaining_cost import quote, configured_rates, money

@@ -45,6 +45,19 @@ export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode, 
     } catch (e) { setError(e.message); }
     finally { setApproving(false); }
   };
+  const approveAdditional = async () => {
+    setApproving(true); setError('');
+    try {
+      const res = await fetch(`${API}/api/agent/sessions/${sessionId}/approve-additional-assessment-attempt`, {
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ recoveryId: recovery.id, confirmSingleAdditionalAttempt: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Não foi possível registrar a autorização.');
+      setRecovery(data.generationRecovery);
+    } catch (e) { setError(e.message); }
+    finally { setApproving(false); }
+  };
   return <section className="rounded-lg border border-emerald-800/40 bg-slate-900/50 p-4 space-y-3" data-testid="remaining-cost-estimate">
     <h4 className="text-emerald-300 font-semibold">Orçamento do trabalho restante — reais</h4>
     <label className="flex gap-2 text-sm"><input type="checkbox" checked={includeAssessmentImages} onChange={e => setIncludeAssessmentImages(e.target.checked)} />
@@ -55,6 +68,10 @@ export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode, 
     {recovery && <div className="space-y-2 text-sm" data-testid="generation-recovery">
       <p className="text-amber-300">Produção interrompida. Não use uma nova geração completa.</p>
       <p>{recovery.reason}</p>
+      {recovery.requiresAdditionalApproval && <>
+        <p>Reutilizar {recovery.reusedImages} imagens e {recovery.reusedScenarios} cenários; gerar somente {recovery.pendingImages} imagens pendentes. Nova tentativa textual: 1. Restante estimado {brl(recovery.remainingEstimatedBrl)}; limite total original {brl(recovery.ceilingBrl)}, incluindo envios anteriores. Não inicia geração ao autorizar.</p>
+        <button type="button" onClick={approveAdditional} disabled={approving || loading || isEditMode} className="border border-amber-500 rounded px-3 py-2">Autorizar uma única tentativa adicional — manter limite original</button>
+      </>}
       {recovery.available && <>
         <p>Reutilizar: {recovery.reusedImages} imagens e {recovery.reusedScenarios} cenários.</p>
         <p>Pendentes: {recovery.pendingImages} imagens das avaliações e {recovery.pendingAssessmentCalls} adaptação(ões) textual(is).</p>

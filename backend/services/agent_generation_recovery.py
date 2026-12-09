@@ -18,7 +18,7 @@ def scenario_request(slide, config, module_name=''):
             'audience': config.get('audience', '')}
 
 
-def verify_checkpoint(session, project, assets, scenarios, prompt_builder, media=None):
+def verify_checkpoint(session, project, assets, scenarios, prompt_builder, media=None, authorize_additional=False):
     """Pure proof: every already reserved operation must have compatible output."""
     approval = session.get('generationBudgetApproval') or {}
     blocked = lambda reason: {'available': False, 'reason': reason}
@@ -32,7 +32,7 @@ def verify_checkpoint(session, project, assets, scenarios, prompt_builder, media
     counts = Counter()
     for op in operations:
         kind = op.get('kind')
-        if kind not in ('image', 'scenario_text') or op.get('ordinal') != counts[kind] + 1:
+        if kind not in ('image', 'scenario_text', 'assessment_text') or op.get('ordinal') != counts[kind] + 1:
             return blocked('Há uma operação desconhecida ou adaptação já enviada; não será repetida.')
         counts[kind] += 1
     slides = (session.get('storyboard') or {}).get('slides') or []
@@ -66,6 +66,14 @@ def verify_checkpoint(session, project, assets, scenarios, prompt_builder, media
         return blocked('Falta um arquivo já gerado no armazenamento; recuperação bloqueada sem reconversão.')
     q = approval['quote']
     quantities = {i['kind']: i['quantity'] for i in q['items']}
+    extra = approval.get('additionalAssessmentAttempt') or {}
+    extra_valid = (extra.get('afterOperations') == operations and extra.get('revision') == approval['revision']
+                   and extra.get('count') == 1)
+    needs_approval = counts['assessment_text'] > 0 and not extra_valid
+    # Only the first extra adaptation is supported. Prior sends stay charged in
+    # the reference ledger, even when their outcome is uncertain.
+    if counts['assessment_text'] and (counts['assessment_text'] != 1 or quantities.get('assessment_text') != 1):
+        return blocked('Outra tentativa já foi enviada; não haverá repetição automática.')
     pending_images = quantities.get('assessment_image', 0)
     pending_text = quantities.get('assessment_text', 0)
     planned = sum(Decimal(str(op['reservedUsd'])) for op in operations)
@@ -79,15 +87,18 @@ def verify_checkpoint(session, project, assets, scenarios, prompt_builder, media
              'pendingImages': pending_images, 'pendingAssessmentCalls': pending_text,
              'remainingEstimatedBrl': round(float(remaining * fx), 2), 'ceilingBrl': approval['ceilingBrl'],
              'reason': 'Reutiliza arquivos e cenários confirmados. Não repete envios pagos ou altera cursos existentes.'}
+    if needs_approval and not authorize_additional:
+        value.update(available=False, requiresAdditionalApproval=True,
+                     reason='Uma adaptação já foi enviada. Autorize explicitamente uma única tentativa adicional; o envio anterior continua incluído no limite original.')
     value['id'] = hashlib.sha256(json.dumps({'plan': approval['id'], 'revision': approval['revision'], 'operations': operations, 'recovery': value}, sort_keys=True).encode()).hexdigest()
     return value
 
 
-async def prepare_checkpoint(session, database, media=None):
+async def prepare_checkpoint(session, database, media=None, authorize_additional=False):
     from services.ai_agent import _build_contextual_image_prompt
     project_id = session.get('projectId')
     project = await database.projects.find_one({'id': project_id}, {'_id': 0, 'course': 0})
     names = [a['filename'] async for a in database.project_assets.find(
         {'project_id': project_id, 'data': {'$exists': True, '$ne': ''}}, {'_id': 0, 'filename': 1})]
     scenarios = [s async for s in database.scenarios.find({'project_id': project_id}, {'_id': 0})]
-    return verify_checkpoint(session, project, names, scenarios, _build_contextual_image_prompt, media)
+    return verify_checkpoint(session, project, names, scenarios, _build_contextual_image_prompt, media, authorize_additional)

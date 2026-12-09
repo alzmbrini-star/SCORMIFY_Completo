@@ -11,6 +11,21 @@ from decimal import Decimal
 active_budget = contextvars.ContextVar('agent_generation_budget', default=None)
 
 
+def adaptive_response_format():
+    """Exact three-level structure; substantive validation still runs afterwards."""
+    fields = {k: {'type': 'string'} for k in ('title', 'prompt', 'explanation', 'learningObjective', 'reinforcement')}
+    fields.update(options={'type': 'array', 'items': {'type': 'string'}, 'minItems': 2, 'maxItems': 6},
+                  correct={'type': 'integer'}, difficulty={'type': 'integer'})
+    levels = {}
+    for name, level in (('easy', 1), ('intermediate', 2), ('advanced', 3)):
+        properties = {**fields, 'difficulty': {'type': 'integer', 'enum': [level]}}
+        levels[name] = {'type': 'object', 'properties': properties, 'required': list(properties), 'additionalProperties': False}
+    schema = {'type': 'object', 'properties': {'title': {'type': 'string'}, 'instructions': {'type': 'string'},
+        'questions': {'type': 'object', 'properties': levels, 'required': list(levels), 'additionalProperties': False}},
+        'required': ['title', 'instructions', 'questions'], 'additionalProperties': False}
+    return {'type': 'json_schema', 'json_schema': {'name': 'adaptive_three_levels', 'strict': True, 'schema': schema}}
+
+
 def revision(session, media=None):
     config = session.get('config') or {}
     value = {'storyboard': session.get('storyboard'),
@@ -23,6 +38,10 @@ class PaidPlan:
     def __init__(self, approval, record, previous=None, recovery=None):
         quote = approval['quote']
         self.limits = {i['kind']: i['quantity'] for i in quote['items']}
+        extra = approval.get('additionalAssessmentAttempt') or {}
+        if (recovery and extra.get('count') == 1 and extra.get('revision') == approval.get('revision')
+                and extra.get('afterOperations') == previous):
+            self.limits['assessment_text'] = self.limits.get('assessment_text', 0) + 1
         self.limits['image'] = sum(self.limits.get(k, 0) for k in ('content_image', 'assessment_image', 'scenario_image'))
         self.rates = {'image': Decimal(str(quote['pricing']['contextual_image']['unitUsd'])),
                       **{k: Decimal(str(quote['pricing'][k]['unitUsd'])) for k in ('scenario_text', 'assessment_text') if k in quote['pricing']}}
@@ -68,7 +87,9 @@ class PaidPlan:
             raise ValueError('Chamada de texto não aprovada.')
         model = (os.environ.get('OPENAI_SCENARIO_MODEL') or os.environ.get('OPENAI_TEXT_MODEL') or 'gpt-4o') if kind == 'scenario_text' else os.environ.get('OPENAI_TEXT_MODEL', 'gpt-4o')
         if model != 'gpt-4o': raise ValueError('O modelo de texto mudou; revise o orçamento.')
-        if len(tiktoken.get_encoding('o200k_base').encode(system + '\n' + prompt)) + 32 > 4000:
+        structured = kind == 'assessment_text' and '[ADAPTIVE_THREE_LEVEL_SCHEMA]' in prompt
+        response_format = adaptive_response_format() if structured else {'type': 'json_object'}
+        if len(tiktoken.get_encoding('o200k_base').encode(system + '\n' + prompt + json.dumps(response_format))) + 32 > 4000:
             raise ValueError('O pedido de texto excede a provisão aprovada; revise antes de enviar.')
         self.reserve(kind)
         try:
@@ -77,11 +98,16 @@ class PaidPlan:
                     headers={'Authorization': 'Bearer ' + os.environ['OPENAI_API_KEY']},
                     json={'model': model, 'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': prompt}],
                           'max_tokens': 8000 if kind == 'scenario_text' else 6000,
-                          'temperature': .4, 'response_format': {'type': 'json_object'}})
+                          'temperature': .4, 'response_format': response_format})
             response.raise_for_status()
         except Exception:
             self.blocked = True
             raise
         result = response.json()['choices'][0]
         if result.get('finish_reason') != 'stop': raise ValueError('Resposta de texto incompleta; não haverá reenvio automático.')
-        return result['message']['content']
+        content = result['message'].get('content')
+        if structured:
+            parsed = json.loads(content)
+            parsed['questions'] = [parsed['questions'][key] for key in ('easy', 'intermediate', 'advanced')]
+            return json.dumps(parsed, ensure_ascii=False)
+        return content

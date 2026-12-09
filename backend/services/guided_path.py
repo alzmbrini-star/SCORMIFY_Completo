@@ -213,6 +213,8 @@ As avaliações usarão o player de Avaliações interativas, não Quiz tradicio
     from services.adaptive_assessment import generation_instructions
     if request['guidedRequest'] in ('assessment','final'):
         prompt += '\n'+generation_instructions(path.get('adaptiveMode') is True)
+    if request['guidedRequest'] == 'assessment' and path.get('adaptiveMode') is True and count == 3:
+        prompt += '\n[ADAPTIVE_THREE_LEVEL_SCHEMA] Gere questões genuinamente distintas: reconhecer (nível 1), aplicar em uma situação (nível 2) e analisar/decidir em situação complexa (nível 3). O formato estruturado usa questions como objeto com easy, intermediate e advanced, em vez de lista; cada objeto mantém todos os campos da questão.'
     error='';previous=None
     from services.agent_generation_budget import active_budget
     for attempt in range(1 if active_budget.get() is not None else 2):
