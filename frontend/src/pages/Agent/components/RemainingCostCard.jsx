@@ -6,7 +6,7 @@ const API = getApiUrl();
 
 const brl = value => value == null ? 'A confirmar' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
 
-export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode }) {
+export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode, onResumeBudget }) {
   const [estimate, setEstimate] = useState(null);
   const [error, setError] = useState('');
   const [includeAssessmentImages, setIncludeAssessmentImages] = useState(false);
@@ -14,9 +14,10 @@ export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode }
   const [ceiling, setCeiling] = useState('');
   const [approval, setApproval] = useState('');
   const [approving, setApproving] = useState(false);
+  const [recovery, setRecovery] = useState(null);
   useEffect(() => {
     const abort = new AbortController();
-    setEstimate(null); setError(''); setApproval(''); setLoading(true);
+    setEstimate(null); setError(''); setApproval(''); setRecovery(null); setLoading(true);
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(`${API}/api/agent/sessions/${sessionId}/remaining-cost-estimate`, {
@@ -25,7 +26,7 @@ export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode }
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Não foi possível consultar o orçamento.');
-        if (!abort.signal.aborted) setEstimate(data.estimate);
+        if (!abort.signal.aborted) { setEstimate(data.estimate); setRecovery(data.generationRecovery); }
       } catch (e) { if (!abort.signal.aborted) setError(e.message); }
       finally { if (!abort.signal.aborted) setLoading(false); }
     }, 300);
@@ -51,7 +52,17 @@ export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode }
     <p className="text-xs text-slate-400">Esta consulta não habilita imagens, aprova despesas ou inicia geração. Não inclui novamente análise, estrutura ou storyboard já preparados.</p>
     {loading && <p role="status">Calculando sem IA…</p>}
     {error && <p role="alert" className="text-amber-300">{error}</p>}
-    {estimate && <>
+    {recovery && <div className="space-y-2 text-sm" data-testid="generation-recovery">
+      <p className="text-amber-300">Produção interrompida. Não use uma nova geração completa.</p>
+      <p>{recovery.reason}</p>
+      {recovery.available && <>
+        <p>Reutilizar: {recovery.reusedImages} imagens e {recovery.reusedScenarios} cenários.</p>
+        <p>Pendentes: {recovery.pendingImages} imagens das avaliações e {recovery.pendingAssessmentCalls} adaptação(ões) textual(is).</p>
+        <p>Restante estimado: {brl(recovery.remainingEstimatedBrl)}. Mantém o limite original de {brl(recovery.ceilingBrl)}, incluindo o trabalho já enviado.</p>
+        <button type="button" onClick={() => onResumeBudget?.(recovery.id)} disabled={!onResumeBudget || loading || isEditMode} className="border border-emerald-500 rounded px-3 py-2">Retomar apenas itens pendentes — mesmo projeto</button>
+      </>}
+    </div>}
+    {estimate && !recovery && <>
       {estimate.items.filter(item => item.quantity > 0).map(item => <div key={item.kind} className="flex justify-between gap-3 text-sm">
         <span>{item.label} · {item.quantity}</span><span>{brl(item.brl)}</span>
       </div>)}

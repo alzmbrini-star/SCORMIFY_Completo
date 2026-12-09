@@ -214,7 +214,8 @@ As avaliações usarão o player de Avaliações interativas, não Quiz tradicio
     if request['guidedRequest'] in ('assessment','final'):
         prompt += '\n'+generation_instructions(path.get('adaptiveMode') is True)
     error='';previous=None
-    for attempt in range(2):
+    from services.agent_generation_budget import active_budget
+    for attempt in range(1 if active_budget.get() is not None else 2):
         try:
             correction='\nCorreção necessária: '+error
             if previous is not None:

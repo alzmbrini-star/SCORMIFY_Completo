@@ -2177,7 +2177,11 @@ async def agent_remaining_cost_estimate(session_id: str, request: Request, user:
         result = quote(s, await usd_brl_reference(), configured_rates(os.environ), media, proposal)
     except (ValueError, TypeError) as exc:
         raise HTTPException(400, str(exc))
-    return {'estimate': result}
+    recovery = None
+    if s.get('projectId') and (s.get('generationBudgetApproval') or {}).get('consumedAt') and s.get('step') != 'generated':
+        from services.agent_generation_recovery import prepare_checkpoint
+        recovery = await prepare_checkpoint(s, db, media)
+    return {'estimate': result, 'generationRecovery': recovery}
 
 
 @router.post('/agent/sessions/{session_id}/approve-generation-budget')
@@ -2228,9 +2232,13 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
     # course from a resumed session. "new" keeps the old project intact;
     # "replace" deletes the old project after the new one is generated.
     mode = None
+    resume_plan = False
+    recovery_id = None
     try:
         body = await request.json()
         mode = (body.get("mode") or "").lower() or None
+        resume_plan = body.get('resumePaidPlan') is True
+        recovery_id = body.get('recoveryId')
     except Exception:
         pass
 
@@ -2243,15 +2251,26 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
     replace_project_id = s.get("projectId") if mode == "replace" else None
 
     approval = s.get('generationBudgetApproval')
+    recovery = None
+    if resume_plan:
+        from services.agent_generation_recovery import prepare_checkpoint
+        recovery = await prepare_checkpoint(s, db)
+        if not recovery.get('available') or recovery.get('id') != recovery_id:
+            raise HTTPException(409, recovery.get('reason') or 'A recuperação mudou; confira os arquivos prontos antes de retomar.')
     if approval:
         from services.agent_generation_budget import revision
-        if approval.get('consumedAt') or approval.get('revision') != revision(s) or mode == 'replace':
+        if (approval.get('consumedAt') and not recovery) or approval.get('revision') != revision(s) or mode == 'replace':
             raise HTTPException(409, 'Orçamento já utilizado ou configuração alterada. Confira o resultado salvo antes de qualquer nova aprovação.')
     claim = {'id': session_id, 'step': s.get('step')}
     update = {'step': 'generating_course', 'courseProgress': {'message': 'Iniciando geração...'}, 'updatedAt': datetime.now(timezone.utc).isoformat()}
     if approval:
-        claim.update({'generationBudgetApproval.id': approval['id'], 'generationBudgetApproval.consumedAt': {'$exists': False}})
-        update['generationBudgetApproval.consumedAt'] = update['updatedAt']
+        claim['generationBudgetApproval.id'] = approval['id']
+        if recovery:
+            claim['generationPaidOperations'] = s.get('generationPaidOperations') or []
+            update['generationRecoveryManifest'] = recovery
+        else:
+            claim['generationBudgetApproval.consumedAt'] = {'$exists': False}
+            update['generationBudgetApproval.consumedAt'] = update['updatedAt']
     claimed = await db.agent_sessions.update_one(claim, {'$set': update})
     if not claimed.modified_count:
         return {'status': 'processing', 'message': 'A geração já foi iniciada; acompanhe a tarefa existente.'}
@@ -2285,7 +2304,9 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
                         {'id': session_id, 'generationBudgetApproval.id': _s['generationBudgetApproval']['id']},
                         {'$push': {'generationPaidOperations': event}})
                     if not outcome.modified_count: raise ValueError('Não foi possível registrar a operação paga; envio bloqueado.')
-                budget_token = active_budget.set(PaidPlan(_s['generationBudgetApproval'], record_paid))
+                budget_token = active_budget.set(PaidPlan(_s['generationBudgetApproval'], record_paid,
+                    previous=_s.get('generationPaidOperations') if recovery else None,
+                    recovery=_s.get('generationRecoveryManifest') if recovery else None))
             config = _s.get("config", {})
             if config.get('didacticHighlights') is True:
                 from services.didactic_highlights import approved,config_revision
@@ -2299,7 +2320,7 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
             desc = config.get("description", _s.get("analysis", {}).get("summary", ""))
 
             from models import Project
-            project = Project(name=title, description=desc)
+            project = Project(**({'id': recovery['projectId']} if recovery else {}), name=title, description=desc)
             project_dir = PROJECTS_DIR / project.id
             (project_dir / "assets").mkdir(parents=True, exist_ok=True)
 
@@ -2319,7 +2340,12 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
             project_dict["status"] = "generating"
             project_dict["userId"] = _s.get("userId")
             project_dict["companyId"] = _s.get("companyId")
-            loop.run_until_complete(_db.projects.insert_one(project_dict))
+            if recovery:
+                project_dict = loop.run_until_complete(_db.projects.find_one({'id': project.id, 'agentSessionId': session_id}, {'_id': 0}))
+                if not project_dict: raise ValueError('Projeto parcial original indisponível; retomada cancelada.')
+                loop.run_until_complete(_db.projects.update_one({'id': project.id, 'agentSessionId': session_id}, {'$set': {'status': 'generating'}, '$unset': {'error': ''}}))
+            else:
+                loop.run_until_complete(_db.projects.insert_one(project_dict))
             logger.info(f"Early project save: {project.id} (status=generating)")
 
             # Update progress

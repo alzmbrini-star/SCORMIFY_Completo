@@ -103,10 +103,7 @@ async def apply_media_assessments(project_slides, storyboard_slides, media, ask)
                 spec = copy.deepcopy(existing)
                 spec['imagesEnabled'] = options['images']
             elif options['enabled']:
-                context = '\n\n'.join([str(source.get(k) or '') for k in ('sourceExcerpt', 'notes', 'purpose')])
-                # Include existing questions / authored text, not a topic-only placeholder.
-                import json
-                context += '\n' + json.dumps({'elements': source.get('elements', []), 'quizQuestions': source.get('quizQuestions', [])}, ensure_ascii=False)
+                context = assessment_context(source)
                 request = assessment_request(source, options['questionCount'], options['images'])
                 request['moduleName'] = source.get('moduleName', '')
                 spec = await generate_assessment(request, context, ask, options)
@@ -140,3 +137,18 @@ def reusable_assessment(spec, options):
         except ValueError:
             return False
     return True
+
+
+def assessment_context(source):
+    """Send teaching semantics and saved questions, never the executable player."""
+    import json
+    from services.teaching_copy import visible_teaching_text
+    parts = [str(source.get(k) or '') for k in ('sourceExcerpt', 'notes', 'purpose')]
+    existing = (source.get('assessmentActivity') or {}).get('questions') or source.get('quizQuestions') or []
+    if existing:
+        parts.append(json.dumps({'existingQuestions': existing}, ensure_ascii=False))
+    else:
+        for element in source.get('elements') or []:
+            if element.get('type') in ('text', 'html'):
+                parts.append(visible_teaching_text(str(element.get('htmlContent') or element.get('content') or element.get('text') or '')))
+    return '\n\n'.join(part for part in parts if part.strip())

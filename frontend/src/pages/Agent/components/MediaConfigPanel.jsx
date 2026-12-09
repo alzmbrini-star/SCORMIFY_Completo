@@ -639,7 +639,7 @@ function SuggestionsCategory({ icon: Icon, title, color, items }) {
 }
 
 
-export default function MediaConfigPanel({ storyboard, mediaConfig, setMediaConfig, loading, onConfirm, heygenConfig, setHeygenConfig, bgConfig, setBgConfig, sessionId, globalTextColor, setGlobalTextColor, globalFontSize, setGlobalFontSize, globalAnimation, setGlobalAnimation, isEditMode, originalMediaConfig, originalBgConfig, projectId, selectedDesignTemplate, setSelectedDesignTemplate, useBrandLibrary, setUseBrandLibrary, brandLibraryMode, setBrandLibraryMode, brandLibraryCount, brandLibraryCompanyId, astryxAppearance, onAstryxAppearance }) {
+export default function MediaConfigPanel({ storyboard, mediaConfig, setMediaConfig, loading, onConfirm, heygenConfig, setHeygenConfig, bgConfig, setBgConfig, sessionId, globalTextColor, setGlobalTextColor, globalFontSize, setGlobalFontSize, globalAnimation, setGlobalAnimation, isEditMode, originalMediaConfig, originalBgConfig, projectId, selectedDesignTemplate, setSelectedDesignTemplate, useBrandLibrary, setUseBrandLibrary, brandLibraryMode, setBrandLibraryMode, brandLibraryCount, brandLibraryCompanyId, astryxAppearance, onAstryxAppearance, onResumeBudget }) {
   const [avatars, setAvatars] = useState([]);
   const [voices, setVoices] = useState([]);
   const [loadingAvatars, setLoadingAvatars] = useState(false);
@@ -1937,7 +1937,7 @@ export default function MediaConfigPanel({ storyboard, mediaConfig, setMediaConf
       </div>
 
       {/* Summary & Cost Estimate */}
-      <RemainingCostCard sessionId={sessionId} mediaConfig={mediaConfig} isEditMode={isEditMode} />
+      <RemainingCostCard sessionId={sessionId} mediaConfig={mediaConfig} isEditMode={isEditMode} onResumeBudget={onResumeBudget} />
 
       {(!heygenReady || !heygemReady || !klingReady || !narrationReady) && !loading && (
         <p className="text-xs text-amber-400/80 text-center">

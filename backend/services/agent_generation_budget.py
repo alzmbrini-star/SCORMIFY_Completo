@@ -20,7 +20,7 @@ def revision(session, media=None):
 
 
 class PaidPlan:
-    def __init__(self, approval, record):
+    def __init__(self, approval, record, previous=None, recovery=None):
         quote = approval['quote']
         self.limits = {i['kind']: i['quantity'] for i in quote['items']}
         self.limits['image'] = sum(self.limits.get(k, 0) for k in ('content_image', 'assessment_image', 'scenario_image'))
@@ -31,6 +31,15 @@ class PaidPlan:
         self.reserved = Decimal(0)
         self.record = record
         self.blocked = False
+        self.recovering = bool(recovery)
+        self.ready_images = set((recovery or {}).get('readyImages') or [])
+        self.project_id = (recovery or {}).get('projectId')
+        for event in previous or []:
+            kind = event['kind']
+            if event['ordinal'] != self.counts.get(kind, 0) + 1:
+                raise ValueError('Registro pago inconsistente; retomada bloqueada.')
+            self.counts[kind] = event['ordinal']
+            self.reserved += Decimal(str(event['reservedUsd']))
 
     def reserve(self, kind):
         count = self.counts.get(kind, 0)

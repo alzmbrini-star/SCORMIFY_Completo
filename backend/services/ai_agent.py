@@ -2023,6 +2023,14 @@ async def _fetch_stock_image(
         ("leonardo", _leonardo_image_bytes),
     ]
     from services.agent_generation_budget import active_budget
+    plan = active_budget.get()
+    if plan is not None and plan.recovering:
+        import hashlib
+        filename = 'ai_img_' + hashlib.md5(prompt.encode(), usedforsecurity=False).hexdigest()[:12] + '.png'
+        if project_id != plan.project_id or filename not in plan.ready_images:
+            raise ValueError('Arquivo pronto não confirmado; não será gerado novamente.')
+        logger.info('Reused confirmed contextual image: %s/%s', project_id, filename)
+        return f'/api/projects/{project_id}/assets/{filename}'
     if active_budget.get() is not None:
         providers = providers[:1]  # Approved one-attempt plan: no paid fallback.
     for provider, generate in providers:
@@ -4012,27 +4020,24 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
         elif stype == "scenario":
             bg = palette.get("coverBg", palette["primary"])
             # Generate scenario via AI - extract config from storyboard
-            scenario_config = {}
-            for el in sb_slide.get("elements", []):
-                if el.get("type") == "scenario" or el.get("scenarioTheme"):
-                    scenario_config = {
-                        "theme": el.get("scenarioTheme", sb_slide.get("title", module_name)),
-                        "objectives": el.get("scenarioObjectives", config.get("objectives", "")),
-                        "audience": el.get("scenarioAudience", config.get("audience", "")),
-                        "reviewScript": str(el.get('content') or ''),
-                    }
-                    break
-            if not scenario_config:
-                scenario_config = {
-                    "theme": sb_slide.get("title", module_name),
-                    "objectives": config.get("objectives", ""),
-                    "audience": config.get("audience", ""),
-                }
+            from services.agent_generation_recovery import scenario_request
+            scenario_config = scenario_request(sb_slide, config, module_name)
             # Generate the scenario
             try:
                 from services.scenario_service import generate_scenario_with_ai
                 from services.storytelling import instructions as storytelling_instructions
-                scenario_ai_data = await generate_scenario_with_ai({
+                from services.agent_generation_budget import active_budget
+                from routes.agent import _get_bg_db
+                plan = active_budget.get()
+                recovered_scenario = None
+                if plan is not None and plan.recovering:
+                    candidates = list(_get_bg_db().scenarios.find({'project_id': project_id}, {'_id': 0}))
+                    matches = [doc for doc in candidates if doc.get('config') == scenario_config]
+                    if len(matches) != 1: raise ValueError('Cenário pronto não confirmado; não será gerado novamente.')
+                    recovered_scenario = matches[0]
+                    scenario_ai_data = recovered_scenario
+                else:
+                    scenario_ai_data = await generate_scenario_with_ai({
                     "project_id": project_id,
                     "theme": scenario_config["theme"],
                     "objectives": scenario_config["objectives"],
@@ -4042,9 +4047,9 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
                     "duration_minutes": 10,
                     "language": "pt-BR",
                     "narrativeGuidance": storytelling_instructions(config,storyboard.get('storytellingPlan'),[sb_slide]) + '\nROTEIRO REVISADO PELO AUTOR: ' + scenario_config.get('reviewScript', ''),
-                })
+                    })
                 # Save scenario to DB using pymongo (sync) to avoid event loop issues
-                scenario_id = generate_id()
+                scenario_id = recovered_scenario['id'] if recovered_scenario else generate_id()
                 now_str = datetime.now(timezone.utc).isoformat()
                 scenario_doc = {
                     "id": scenario_id,
@@ -4064,7 +4069,10 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
                 # Use shared sync client from agent module
                 from routes.agent import _get_bg_db
                 _bgdb = _get_bg_db()
-                _bgdb.scenarios.insert_one(scenario_doc)
+                if recovered_scenario:
+                    scenario_doc = recovered_scenario
+                else:
+                    _bgdb.scenarios.insert_one(scenario_doc)
                 scenario_doc.pop("_id", None)
                 slide_elements = _build_scenario_slide(sb_slide, palette, module_name, scenario_doc)
                 logger.info(f"Scenario generated for course slide {i}: {scenario_doc['title']}")

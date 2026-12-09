@@ -1006,7 +1006,7 @@ export default function Agent() {
       const res = await fetchRetry(`${API}/api/agent/sessions/${sessionId}/generate-course`, {
         method: 'POST',
         headers: authHeaders(genMode ? { 'Content-Type': 'application/json' } : undefined),
-        ...(genMode ? { body: JSON.stringify({ mode: genMode }) } : {}),
+        ...(genMode ? { body: JSON.stringify(typeof genMode === 'object' ? genMode : { mode: genMode }) } : {}),
       });
       if (!res.ok) throw new Error('Falha ao iniciar geração');
       const initData = await res.json();
@@ -1579,6 +1579,7 @@ export default function Agent() {
               {mode === 'create' && currentStep === 3 && <StructurePanel structure={structure} loading={loading} onApprove={handleGenerateStoryboard} progressMsg={storyboardProgressMsg} />}
               {mode === 'create' && currentStep === 4 && <StoryboardPanel storyboard={storyboard} loading={loading} onApprove={handleApproveStoryboard} onSubmitForApproval={handleSubmitForApproval} config={config} setConfig={setConfig} sessionId={sessionId} companies={companiesList} onDidacticPrepared={setStoryboard} />}
               {mode === 'create' && currentStep === 5 && <MediaConfigPanel storyboard={storyboard} mediaConfig={mediaConfig} setMediaConfig={setMediaConfig} loading={loading} onConfirm={handleSaveMediaConfig} heygenConfig={heygenConfig} setHeygenConfig={setHeygenConfig} bgConfig={bgConfig} setBgConfig={setBgConfig} sessionId={sessionId} globalTextColor={globalTextColor} setGlobalTextColor={setGlobalTextColor} globalFontSize={globalFontSize} setGlobalFontSize={setGlobalFontSize} globalAnimation={globalAnimation} setGlobalAnimation={setGlobalAnimation} isEditMode={!!editMediaProjectId} originalMediaConfig={originalMediaConfig} originalBgConfig={originalBgConfig} projectId={editMediaProjectId} selectedDesignTemplate={selectedDesignTemplate} setSelectedDesignTemplate={setSelectedDesignTemplate} useBrandLibrary={useBrandLibrary} setUseBrandLibrary={setUseBrandLibrary} brandLibraryMode={brandLibraryMode} setBrandLibraryMode={setBrandLibraryMode} brandLibraryCount={brandLibraryCount} brandLibraryCompanyId={agentCompanyId || authUser?.companyId}
+                onResumeBudget={recoveryId=>{setCurrentStep(6);handleGenerateCourse({resumePaidPlan:true,recoveryId});}}
                 astryxAppearance={config.astryxAppearance} onAstryxAppearance={v=>setConfig(previous=>({...previous,astryxAppearance:v}))} />}
               {mode === 'create' && generationPhases.length > 0 && !generatedProject && (
                 <GeneratingProgressPanel phases={generationPhases} startTime={generationStartTime} config={config} storyboard={storyboard} mediaConfig={mediaConfig} />
