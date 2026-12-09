@@ -11,8 +11,10 @@
     main.dataset.lessonBlockMotion = '1';
     var blocks = Array.from(main.querySelectorAll('.ax-grid>section>h1,.ax-grid>section>h2,.ax-copy>h1,.ax-copy>h2,.ax-copy>h3,.ax-copy>h4,.ax-copy>p:not(.scormify-split-paragraph),.scormify-lesson-chunk,.ax-copy>ul>li,.ax-copy>ol>li'));
     var picture = main.querySelector('.ax-grid>.astryx-card');
-    var direction='up';
-    try {direction=JSON.parse(document.getElementById('scormify-lesson-block-motion-config-v1').textContent).direction;} catch (_) {}
+    var direction='up', config={};
+    try {config=JSON.parse(document.getElementById('scormify-lesson-block-motion-config-v1').textContent);direction=config.direction;} catch (_) {}
+    function seconds(value,fallback,min,max){return typeof value==='number'&&Number.isFinite(value)&&value>=min&&value<=max?value*1000:fallback;}
+    var duration=seconds(config.duration,850,.2,3), titleDuration=seconds(config.titleDuration,900,.2,3), imageDuration=seconds(config.imageDuration,1000,.2,3), stagger=seconds(config.stagger,220,0,1.5);
     var vector=({up:[0,1],down:[0,-1],left:[-1,0],right:[1,0],fade:[0,0]})[direction]||[0,1];
     var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches;
     var animations = [], observer, external = Boolean(initialClock), clock = initialClock?initialClock.time:0;
@@ -33,7 +35,7 @@
       observer=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(function(entries){
         entries.forEach(function(entry){
           if(!entry.isIntersecting)return;
-          entry.target.style.opacity='';add(entry.target,850,0,20,external?clock:0);observer.unobserve(entry.target);
+          entry.target.style.opacity='';add(entry.target,duration,0,20,external?clock:0);observer.unobserve(entry.target);
         });
       },{root:reading,threshold:.12});
       blocks.forEach(function(el,i){
@@ -41,10 +43,10 @@
         if(observer&&area&&reading.contains(el)&&(rect.top>=area.bottom||rect.bottom<=area.top)){
           el.style.opacity='0';observer.observe(el);
         }else{
-          add(el,i===0?900:850,shown===0?0:350+(shown-1)*220,i===0?14:20,0);shown++;
+          add(el,i===0?titleDuration:duration,shown*stagger,i===0?14:20,0);shown++;
         }
       });
-      add(picture,1000,400,14,0);
+      add(picture,imageDuration,400,14,0);
     }
     window.addEventListener('message',function(event){
       var msg=event.data;

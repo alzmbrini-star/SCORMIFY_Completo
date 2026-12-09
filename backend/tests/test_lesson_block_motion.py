@@ -72,7 +72,7 @@ def test_each_direction_is_embedded_and_configured_without_rewriting_copy(direct
     s=lesson();out=changed(s,s['elements'][0],direction=direction)
     assert out['lessonBlockMotion']['direction']==direction
     doc=BeautifulSoup(out['htmlContent'],'html.parser')
-    assert json.loads(doc.find('script',id=CONFIG_ID).get_text())=={'direction':direction}
+    assert json.loads(doc.find('script',id=CONFIG_ID).get_text())=={'direction':direction,'duration':.85,'titleDuration':.9,'imageDuration':1,'stagger':.22}
     s['elements'][0]=out
     assert plan([s],direction=direction)['patches']==[]
     other='left' if direction!='left' else 'right'
@@ -104,4 +104,39 @@ async def test_direction_choice_and_confirmation_use_no_ai_and_reject_invalid_di
     assert 'course' in database.projects.update_one.call_args.args[0]
     with pytest.raises(HTTPException) as err:
         await handle(database,p,user,{'message':'Prepare animações em pequenos blocos em todo o curso','lessonBlockDirection':'unknown'},ask)
+    assert err.value.status_code==400;ask.assert_not_awaited()
+
+def test_timing_only_changes_are_idempotent_and_preserve_direction_and_original_motion():
+    s=lesson();initial=changed(s,s['elements'][0],direction='right')
+    out=changed(s,initial,duration=2,stagger=.6)
+    assert out['lessonBlockMotion']['direction']=='right'
+    assert out['lessonBlockMotion']['duration']==out['lessonBlockMotion']['titleDuration']==out['lessonBlockMotion']['imageDuration']==2
+    assert out['lessonBlockMotion']['stagger']==.6
+    assert out['lessonBlockMotion']['previousTimelineMotion']==initial['lessonBlockMotion']['previousTimelineMotion']
+    text=lambda h:' '.join(BeautifulSoup(h,'html.parser').body.get_text(' ',strip=True).split())
+    assert text(out['htmlContent'])==text(initial['htmlContent'])
+    assert changed(s,out,duration=2,stagger=.6) is None
+    assert changed(s,out,direction='left')['lessonBlockMotion']['duration']==2
+    s['elements']=[out];other=copy.deepcopy(s);other['id']='other'
+    assert len(plan([s,other],scope='s',duration=1.5,stagger=0)['rows'])==1
+    assert len(plan([s,other],duration=1.5,stagger=0)['rows'])==2
+
+@pytest.mark.parametrize('kwargs',[{'duration':0},{'duration':3.1},{'duration':True},{'duration':'2'},{'duration':float('nan')},{'stagger':-1},{'stagger':1.51},{'stagger':float('inf')},{'stagger':False}])
+def test_invalid_timing_is_rejected_before_planning(kwargs):
+    with pytest.raises(ValueError):plan([lesson()],**kwargs)
+
+@pytest.mark.asyncio
+async def test_timing_only_request_is_free_preview_then_explicit_confirmation():
+    s=lesson();s['elements'][0]=changed(s,s['elements'][0]);p={'id':'p','course':{'slides':[s]}}
+    database=SimpleNamespace(projects=SimpleNamespace(update_one=AsyncMock(return_value=SimpleNamespace(modified_count=1))))
+    ask=AsyncMock(side_effect=AssertionError('No AI'))
+    user={'user_id':'u','roles':['editor']}
+    result=await handle(database,p,user,{'message':'slide atual','currentSlideId':'s','lessonBlockDuration':2,'lessonBlockStagger':.6},ask)
+    assert 'entrada 2 s' in result['textPreview']['rows'][0]['after']
+    assert set(database.projects.update_one.call_args.args[1]['$set'])=={'editorDidacticPreview'}
+    p.update(database.projects.update_one.call_args.args[1]['$set'])
+    await handle(database,p,user,{'didacticAction':'confirm','previewId':p['editorDidacticPreview']['id'],'confirm':True},ask)
+    assert database.projects.update_one.call_args.args[1]['$set']['course.slides.0.elements.0.lessonBlockMotion']['duration']==2
+    with pytest.raises(HTTPException) as err:
+        await handle(database,p,user,{'message':'slide atual','currentSlideId':'s','lessonBlockDuration':True},ask)
     assert err.value.status_code==400;ask.assert_not_awaited()

@@ -1025,7 +1025,7 @@ async def editor_chat(project_id: str, data: dict, user: dict = Depends(require_
     if not slides:
         raise HTTPException(400, "Curso sem slides para editar")
     from services.editor_didactic_chat import requested as didactic_requested,handle as didactic_handle
-    if data.get('didacticAction') or data.get('lessonBlockDirection') is not None or didactic_requested(message):
+    if data.get('didacticAction') or any(data.get(k) is not None for k in ('lessonBlockDirection','lessonBlockDuration','lessonBlockStagger')) or didactic_requested(message):
         from routes.projects_common import can_access_project
         raw=await db.projects.find_one({'id':project_id},{'_id':0})
         if not raw or not can_access_project(user,raw):raise HTTPException(404,'Project not found')

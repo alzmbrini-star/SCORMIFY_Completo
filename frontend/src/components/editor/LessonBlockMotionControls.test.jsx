@@ -46,3 +46,17 @@ test('save failure aborts preview before sending and does not apply anything',as
  await act(async()=>button('Prévia somente neste slide').click());
  expect(host.textContent).toContain('Falha ao salvar');expect(fetch).not.toHaveBeenCalled();expect(applied).not.toHaveBeenCalled();
 });
+
+test('sliders load stored timing and changes only prepare an explicit preview',async()=>{
+ const save=jest.fn().mockResolvedValue(),applied=jest.fn();
+ fetch.mockResolvedValue({ok:true,json:async()=>({textPreview:proposal})});
+ await act(async()=>root.render(<Controls slide={{...slide,elements:[{astryxDesign:true,lessonBlockMotion:{version:1,direction:'left',duration:1.5,stagger:.4}}]}} projectId="p" onBeforePreview={save} onApplied={applied}/>));
+ const sliders=host.querySelectorAll('input[type="range"]');
+ expect(sliders).toHaveLength(2);expect(sliders[0].value).toBe('1.5');expect(sliders[1].value).toBe('0.4');
+ const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+ await act(async()=>{setter.call(sliders[0],'2');sliders[0].dispatchEvent(new Event('input',{bubbles:true}));setter.call(sliders[1],'0.6');sliders[1].dispatchEvent(new Event('input',{bubbles:true}));});
+ expect(fetch).not.toHaveBeenCalled();expect(save).not.toHaveBeenCalled();
+ await act(async()=>button('Prévia em TODOS os slides de conteúdo').click());
+ expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({lessonBlockDuration:2,lessonBlockStagger:.6,lessonBlockDirection:'left'});
+ expect(applied).not.toHaveBeenCalled();expect(host.textContent).toContain('entrada 2 s');
+});

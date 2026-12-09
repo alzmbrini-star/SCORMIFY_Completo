@@ -7,10 +7,12 @@ import DidacticPreview from './DidacticPreview';
 
 export const lessonDirections=[['up','Subir suavemente'],['down','Descer suavemente'],['left','Entrar pela esquerda'],['right','Entrar pela direita'],['fade','Apenas aparecer (fade)']];
 export default function LessonBlockMotionControls({slide,projectId,onBeforePreview,onApplied}) {
- const stored=(slide?.elements||[]).find(e=>e.lessonBlockMotion?.version===1)?.lessonBlockMotion?.direction||'up';
+ const saved=(slide?.elements||[]).find(e=>e.lessonBlockMotion?.version===1)?.lessonBlockMotion||{};
+ const stored=saved.direction||'up',storedDuration=saved.duration??.85,storedStagger=saved.stagger??.22;
+ const [duration,setDuration]=useState(storedDuration),[stagger,setStagger]=useState(storedStagger);
  const [direction,setDirection]=useState(stored),[preview,setPreview]=useState(null),[scope,setScope]=useState('selected'),[index,setIndex]=useState(0),[busy,setBusy]=useState(false),[status,setStatus]=useState(''),[error,setError]=useState('');
  const flight=useRef(false);
- useEffect(()=>{setDirection(stored);setPreview(null);setStatus('');setError('');},[slide?.id,stored]);
+ useEffect(()=>{setDirection(stored);setDuration(storedDuration);setStagger(storedStagger);setPreview(null);setStatus('');setError('');},[slide?.id,stored,storedDuration,storedStagger]);
  const eligible=(slide?.elements||[]).some(e=>e.astryxDesign||e.lessonBlockMotion?.version===1);
  const protectedSlide=(slide?.elements||[]).some(e=>['quiz','scenario','game','simulator','video'].includes(e.type)||e.assessmentConfig||e.agentAssessment||e.quizConfig||e.scenarioData||e.gameConfig||e.videoQuizConfig);
  const request=async body=>{
@@ -21,7 +23,7 @@ export default function LessonBlockMotionControls({slide,projectId,onBeforePrevi
    if(flight.current)return;flight.current=true;setBusy(true);setError('');setStatus('');
    try{
      await onBeforePreview();
-     const data=await request({message:target==='all'?'Prepare animações em pequenos blocos em todo o curso, sem IA':'Prepare animações em pequenos blocos no slide atual, sem IA',currentSlideId:slide.id,lessonBlockDirection:direction});
+     const data=await request({message:target==='all'?'Prepare animações em pequenos blocos em todo o curso, sem IA':'Prepare animações em pequenos blocos no slide atual, sem IA',currentSlideId:slide.id,lessonBlockDirection:direction,lessonBlockDuration:duration,lessonBlockStagger:stagger});
      setScope(target);setIndex(0);setPreview(data.textPreview||null);if(!data.textPreview)setStatus(data.reply);
    }catch(e){setError(e.message);}finally{flight.current=false;setBusy(false);}
  };
@@ -29,7 +31,7 @@ export default function LessonBlockMotionControls({slide,projectId,onBeforePrevi
    if(flight.current||!preview)return;flight.current=true;setBusy(true);setError('');
    try{
      const data=await request({message:action==='confirm'?'Confirmar direção dos pequenos blocos':'Cancelar direção dos pequenos blocos',didacticAction:action,previewId:preview.id,confirm:action==='confirm'});
-     setPreview(null);setStatus(action==='confirm'?'Direção aplicada. Reexporte HTML/SCORM para distribuir esta versão.':'Prévia cancelada; nenhuma direção foi alterada.');
+     setPreview(null);setStatus(action==='confirm'?'Direção e tempos aplicados. Reexporte HTML/SCORM para distribuir esta versão.':'Prévia cancelada; nenhuma direção ou tempo foi alterado.');
      if(data.refreshRequired)await onApplied?.();
    }catch(e){setError(e.message);}finally{flight.current=false;setBusy(false);}
  };
@@ -42,7 +44,14 @@ export default function LessonBlockMotionControls({slide,projectId,onBeforePrevi
     {lessonDirections.map(([value,label])=><option key={value} value={value}>{label}</option>)}
    </select>
   </label>
-  <p className="text-xs text-muted-foreground">Prepara uma prévia, sem IA ou créditos. Salva primeiro suas edições atuais; a direção só muda após confirmar.</p>
+  <label className="block text-xs">Duração da entrada: <output>{duration.toLocaleString('pt-BR')} s</output>
+   <input type="range" aria-label="Duração da entrada dos pequenos blocos" min="0.2" max="3" step="0.05" value={duration} disabled={busy} className="block w-full" onChange={e=>{setDuration(Number(e.target.value));setStatus('');}}/>
+  </label>
+  <label className="block text-xs">Intervalo entre blocos: <output>{stagger.toLocaleString('pt-BR')} s</output>
+   <input type="range" aria-label="Intervalo entre pequenos blocos" min="0" max="1.5" step="0.01" value={stagger} disabled={busy} className="block w-full" onChange={e=>{setStagger(Number(e.target.value));setStatus('');}}/>
+  </label>
+  <p className="text-xs text-muted-foreground">Entrada: 0,2–3 s por bloco e imagem. Intervalo: 0–1,5 s entre inícios; entradas podem se sobrepor. Não muda a duração do slide. Se a sequência for longa, aumente a duração do slide para vê-la inteira.</p>
+  <p className="text-xs text-muted-foreground">Prepara uma prévia, sem IA ou créditos. Salva primeiro suas edições atuais; direção e tempos só mudam após confirmar. TODOS usa estas mesmas configurações nos slides compatíveis.</p>
   {protectedSlide&&<p className="text-xs text-muted-foreground">Este slide tem uma atividade protegida. A opção TODOS alcança somente as lições compatíveis do curso.</p>}
   <Button type="button" variant="outline" className="w-full min-w-0 h-auto whitespace-normal" disabled={disabled||!eligible||protectedSlide} onClick={()=>prepare('selected')}>Prévia somente neste slide</Button>
   <Button type="button" variant="outline" className="w-full min-w-0 h-auto whitespace-normal" disabled={disabled} onClick={()=>prepare('all')}>Prévia em TODOS os slides de conteúdo</Button>
@@ -50,7 +59,7 @@ export default function LessonBlockMotionControls({slide,projectId,onBeforePrevi
   {error&&<p role="alert" className="text-xs text-red-400">{error}</p>}
   <Dialog open={Boolean(preview)} onOpenChange={open=>{if(!open&&!busy)finish('cancel');}}>
    <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
-    <DialogHeader><DialogTitle>Prévia da direção dos pequenos blocos</DialogTitle><DialogDescription>{scope==='all'?'TODOS os slides de conteúdo compatíveis':'Somente o slide selecionado'} · {lessonDirections.find(([key])=>key===direction)?.[1]}. Nada foi aplicado ainda.</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle>Prévia da direção dos pequenos blocos</DialogTitle><DialogDescription>{scope==='all'?'TODOS os slides de conteúdo compatíveis':'Somente o slide selecionado'} · {lessonDirections.find(([key])=>key===direction)?.[1]} · entrada {duration.toLocaleString('pt-BR')} s · intervalo {stagger.toLocaleString('pt-BR')} s. Nada foi aplicado ainda.</DialogDescription></DialogHeader>
     {preview&&<>
      <ul className="text-sm">{preview.rows.map((row,i)=><li key={i}>{row.field} · {row.after}</li>)}</ul>
      <label className="text-sm">Slide da prévia<select aria-label="Slide da prévia de movimento" className="block w-full rounded border bg-background p-2" value={index} disabled={busy} onChange={e=>setIndex(Number(e.target.value))}>{preview.rows.map((row,i)=><option key={i} value={i}>{row.field}</option>)}</select></label>
