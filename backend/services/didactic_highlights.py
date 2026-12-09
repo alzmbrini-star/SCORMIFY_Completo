@@ -1,5 +1,6 @@
 """Bounded, reversible presentation proposals. Never edits teaching copy or activities."""
 import copy,hashlib,html,json,re,math
+from services.didactic_visuals import profile
 
 BLOCK=re.compile(r'<style id="scormify-didactic-highlights">[\s\S]*?</style>',re.I)
 PROTECTED={'quiz','scenario','game','simulator','interactive_assessment','assessment','avatar_scene'}
@@ -36,6 +37,7 @@ def config_revision(config):
     # a reviewed text presentation merely when the author advances the wizard.
     from services.astryx_appearance import Appearance
     return revision({'enabled':config.get('didacticHighlights') is True,'title':config.get('title',''),
+        **({'visualProfile':'expressive'} if profile(config)=='expressive' else {}),
         'design':config.get('designTemplateId',''),'appearance':Appearance.model_validate(config.get('astryxAppearance') or {}).model_dump()})
 
 def eligible(slide,element):
@@ -54,7 +56,7 @@ def text_of(element):
     raw=re.sub(r'<(?:head|script|style)\b[^>]*>[\s\S]*?</(?:head|script|style)>',' ',raw,flags=re.I)
     return re.sub(r'\s+',' ',html.unescape(re.sub('<[^>]+>',' ',raw))).strip()
 
-def changed_element(element,role='body',entrance='fade'):
+def changed_element(element,role='body',entrance='fade',visual='classic'):
     result=copy.deepcopy(element)
     if element.get('type')=='text':
         style=copy.deepcopy(element.get('style') or {})
@@ -74,6 +76,9 @@ def changed_element(element,role='body',entrance='fade'):
         # A badge highlight inherits the existing ink: no unreadable color swap.
         if role in ('title','callout'):style['fontWeight']='700'
         if role=='callout':style['backgroundColor']='#fff3cd';style['fontColor']='#342600';style['transparentBackground']=False
+        if visual=='expressive':
+            from services.didactic_visuals import native_style
+            style.update(native_style(role))
         result['style']=style
     else:
         raw=BLOCK.sub('',str(element.get('htmlContent') or ''))
@@ -85,6 +90,9 @@ body :is(h1,h2,h3,h4,p,li) :is(span,strong,b,em){font-size:inherit!important;lin
 body :is(strong,b){font-weight:700;text-decoration:underline;text-decoration-color:#d69e2e;text-underline-offset:.18em}
 @media(max-width:600px){body :is(h1,h2){font-size:26px!important}body :is(p,li){font-size:18px!important}}
 </style>'''
+        if visual=='expressive':
+            from services.didactic_visuals import CSS
+            css=css.replace('</style>',CSS+'</style>')
         result['htmlContent']=re.sub(r'</head\s*>',lambda m:css+m[0],raw,count=1,flags=re.I) if re.search(r'</head\s*>',raw,re.I) else css+raw
         result['didacticRichText']=True
     result['timelineMotion']={'version':1,'entrance':entrance if entrance in ('none','fade','left','up') else 'fade','emphasis':'none','exit':'none','duration':.45}
@@ -102,7 +110,7 @@ def candidates(slides,scope=None,selected=None):
             if eligible(slide,element):values.append({'key':f'{i}:{j}','slide':i,'element':j,'text':text_of(element)[:800],'title':str(slide.get('title') or '')[:160]})
     return values
 
-def patch_plan(slides,items,roles):
+def patch_plan(slides,items,roles,visual='classic'):
     patches=[];rows=[]
     mapped={str(p.get('key')):p for p in roles if isinstance(p,dict)}
     callouts=set()
@@ -113,24 +121,44 @@ def patch_plan(slides,items,roles):
         if role=='callout':
             if i in callouts:role='body'
             else:callouts.add(i)
-        changed=changed_element(element,role,proposal.get('entrance','fade'))
+        changed=changed_element(element,role,proposal.get('entrance','fade'),visual=visual)
         for field in ('style','htmlContent','didacticRichText','timelineMotion'):
             if field in changed and changed.get(field)!=element.get(field):patches.append({'path':f'course.slides.{i}.elements.{j}.{field}','before':element.get(field),'after':changed[field]})
         row={'field':f'Slide {i+1} · {role}','count':1,'before':item['text'],'after':'Mesmo conteúdo · '+('tipografia responsiva e destaques em negrito' if element['type']=='html' else f'fonte {changed["style"]["fontSize"]}px')+' · entrada '+changed['timelineMotion']['entrance']}
         if element['type']=='html':row['previewHtml']=changed['htmlContent']
         else:row.update({'sampleText':element.get('content'),'sampleStyle':changed.get('style',{}),'previewBackground':slides[i].get('background') if re.fullmatch(r'#[0-9a-fA-F]{3,8}',str(slides[i].get('background') or '')) else '#ffffff'})
         rows.append(row)
+        if visual=='expressive':row['after']+=' · fontes Georgia/Arial e cores/fundos de destaque nos títulos e termos importantes'
         row['motion']=changed['timelineMotion']
     return {'patches':patches,'rows':rows,'warnings':['Nenhuma palavra, imagem, posição, dimensão, questão ou interação será recriada. Salve edições pendentes antes de confirmar.','PPT/Gamma em imagem única não permite destacar letras separadamente. HTML interativo, Banco, simuladores e perguntas são preservados.','HTML didático anima como um bloco; não anima palavras individualmente. Página Única mantém leitura estática.']}
 
 def prepare_storyboard(storyboard,config):
     if config.get('didacticHighlights') is not True:return storyboard
+    visual=profile(config)
     result=copy.deepcopy(storyboard)
     for slide in result.get('slides',[]):
         for j,e in enumerate(slide.get('elements',[])):
-            if eligible(slide,e):slide['elements'][j]=changed_element(e,default_role(e))
+            e.pop('didacticPreviewHtml',None)  # Derived, never trust a submitted preview.
+            if eligible(slide,e):slide['elements'][j]=changed_element(e,default_role(e),visual=visual)
+            elif visual=='expressive' and e.get('type')=='text' and '<' in str(e.get('content') or ''):
+                # Storyboards commonly store rich lesson fragments in `content`.
+                # Preview them without changing their type/source for the builder.
+                proxy={**e,'type':'html','htmlContent':e['content']}
+                if eligible(slide,proxy):e['didacticPreviewHtml']=changed_element(proxy,visual=visual)['htmlContent']
+            if visual!='expressive':e.pop('didacticPreviewHtml',None)
     result['didacticPlan']={'version':1,'summary':'Hierarquia responsiva, destaques discretos e entrada suave. Conteúdos e atividades preservados.','revision':revision({k:v for k,v in result.items() if k!='didacticPlan'})}
+    if visual=='expressive':result['didacticPlan'].update(version=2,visualProfile=visual,summary='Fontes Georgia/Arial, títulos com fundo azul-claro, termos importantes em destaque âmbar e entrada suave. Revise contraste, leitura e todas as telas antes de confirmar.')
     return result
+
+
+def storyboard_review_plan(storyboard,config):
+    slides=copy.deepcopy(storyboard['slides'])
+    for slide in slides:
+        for element in slide.get('elements',[]):
+            if profile(config)=='expressive' and element.get('didacticPreviewHtml'):
+                element.update(type='html',htmlContent=element['didacticPreviewHtml'])
+    items=candidates(slides)
+    return items,patch_plan(slides,items,[],visual=profile(config))
 
 def approved(storyboard,approval):
     return approval and approval.get('revision')==revision({k:v for k,v in storyboard.items() if k!='didacticPlan'})

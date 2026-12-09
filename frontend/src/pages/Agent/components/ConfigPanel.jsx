@@ -247,6 +247,14 @@ export default function ConfigPanel({ config, setConfig, analysis, loading, onGe
               <label className="block rounded border border-slate-700 p-3 text-sm"><input type="checkbox" aria-label="Destaques didáticos com IA" checked={config.didacticHighlights===true} onChange={e=>update('didacticHighlights',e.target.checked)}/> Destaques didáticos com IA
                 <span className="block text-xs text-slate-400 mt-1">Propõe hierarquia de fontes, marcações discretas e entradas suaves. Revise a prévia no Storyboard e confirme antes de gerar o curso. Não gera mídias extras nem substitui avaliações. Texto dentro de imagens não é separado.</span>
               </label>
+              {config.didacticHighlights===true&&<div className="mt-2 space-y-1">
+                <label htmlFor="didactic-visual-style" className="block text-sm">Apresentação dos destaques</label>
+                <select id="didactic-visual-style" className="w-full rounded border border-slate-600 bg-slate-800 p-2 text-sm" value={config.didacticVisualStyle||'classic'} onChange={e=>update('didacticVisualStyle',e.target.value)}>
+                  <option value="classic">Discreta — modo atual</option>
+                  <option value="expressive">Fontes, cores e fundos — novo</option>
+                </select>
+                <p className="text-xs text-slate-400">O novo modo combina Georgia/Arial com tamanhos hierárquicos, títulos com fundo azul-claro, termos importantes em âmbar e entrada suave. Revise e confirme no Storyboard. Não altera cursos existentes; Storytelling e avaliações continuam independentes.</p>
+              </div>}
               <label className="text-xs text-slate-400 mb-1 block mt-4" htmlFor="agent-duration">Duração alvo em minutos</label>
               <Input id="agent-duration" type="number" min={5} max={10080} step={5} value={config.duration} onChange={e=>update('duration',Number(e.target.value))} />
               <p className="text-xs text-slate-400 mt-1">Inclua oficinas e atividades práticas na estimativa. A duração não autoriza omitir assuntos nem corresponde ao tempo automático do player.</p>

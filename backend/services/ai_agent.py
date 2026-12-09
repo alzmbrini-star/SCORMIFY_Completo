@@ -1464,6 +1464,8 @@ PARA TODOS OS SLIDES:
         prompt = teaching_prompt(batch, config, batch_source(content_text, batch), story_bible) or prompt
         if config.get('didacticHighlights') is True:
             prompt += '\nDIREÇÃO DIDÁTICA: preserve todo o conteúdo e os desafios. Use títulos claros, parágrafos curtos e listas quando fizer sentido; marque somente termos realmente importantes com strong (no máximo três destaques por bloco). Não reescreva fatos para caber. Não use excesso de cores, letras gigantes, animações em loop ou texto piscando. A apresentação será validada e revisada antes de gerar o curso.'
+            if config.get('didacticVisualStyle')=='expressive':
+                prompt += '\nVISUAL COM ÊNFASE: use títulos semânticos h1/h2, subtítulos h3/h4 e strong apenas nos conceitos prioritários, não em parágrafos inteiros. A camada visual aplicará fontes Georgia/Arial, tamanhos hierárquicos, cores contrastantes, fundos azul-claro nos títulos e âmbar nos termos-chave e uma entrada suave do bloco. Não gere imagens de texto, scripts de animação, fontes remotas ou estilos arbitrários. Preserve avaliações e exemplos reais; o autor revisará e confirmará a proposta.'
         prompt += storytelling_instructions(config, structure.get('storytellingPlan'), batch)
         retries = 0
         max_retries = 2
@@ -4459,9 +4461,10 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
     project_slides, quiz_questions = prepare_new_course(project_slides, quiz_questions)
     if config.get('didacticHighlights') is True:
         from services.didactic_highlights import eligible,changed_element,default_role
+        from services.didactic_visuals import profile
         for slide in project_slides:
             for index,element in enumerate(slide.get('elements',[])):
-                if eligible(slide,element):slide['elements'][index]=changed_element(element,default_role(element))
+                if eligible(slide,element):slide['elements'][index]=changed_element(element,default_role(element),visual=profile(config))
     return {
         "slides": project_slides,
         "quizQuestions": quiz_questions,

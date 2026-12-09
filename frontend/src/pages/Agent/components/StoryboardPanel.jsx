@@ -277,7 +277,7 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
       <h2 className="text-lg font-semibold flex items-center gap-2">
         <BookOpen className="w-5 h-5 text-emerald-400" /> Storyboard
       </h2>
-      <DidacticReview sessionId={sessionId} enabled={config?.didacticHighlights===true} disabled={loading||savingEdits||hasEdits} onPrepared={value=>{setDidacticConfirmed(false);onDidacticPrepared?.(value);}} onConfirmed={()=>setDidacticConfirmed(true)}/>
+      <DidacticReview key={config?.didacticVisualStyle||'classic'} sessionId={sessionId} enabled={config?.didacticHighlights===true} disabled={loading||savingEdits||hasEdits} onPrepared={value=>{setDidacticConfirmed(false);onDidacticPrepared?.(value);}} onConfirmed={()=>setDidacticConfirmed(true)}/>
 
       {storyboard?.storytellingPlan&&<div className="rounded-lg border border-emerald-700 bg-emerald-950/30 p-3 text-sm" data-testid="storytelling-review">
         <p className="font-medium">Storyboard com Storytelling — situações ilustrativas</p>
@@ -382,6 +382,7 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
         const originalInteractiveHtml = interactiveElement?.htmlContent || interactiveElement?.content || '';
         const visualKey = `${activeSlide}:${originalInteractiveHtml}`;
         const interactiveHtml = visualPreviews[visualKey] || originalInteractiveHtml;
+        const didacticBlocks=config?.didacticHighlights===true&&config?.didacticVisualStyle==='expressive'&&!hasEdits?(slide.elements||[]).filter(el=>el.didacticPreviewHtml):[];
         const typeBadgeClass = effectiveType === 'avatar_scene' ? 'bg-violet-600/20 text-violet-300'
           : effectiveType === 'quiz' ? 'bg-amber-600/20 text-amber-300'
           : effectiveType === 'title' ? 'bg-blue-600/20 text-blue-300'
@@ -464,7 +465,9 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
             {(!isAvatarScene || wasConverted) && (
               <div className="space-y-2">
                 {previewMode ? (
-                  interactiveHtml ? (
+                  didacticBlocks.length>0 ? (
+                    <div className="space-y-2">{didacticBlocks.map((el,index)=><iframe key={el.id||index} title={`Destaques propostos: ${slide.title||activeSlide+1} · ${index+1}`} srcDoc={el.didacticPreviewHtml} sandbox="allow-scripts" className="block w-full h-[420px] rounded border border-cyan-700 bg-white"/>)}</div>
+                  ) : interactiveHtml ? (
                     <div className="overflow-hidden rounded-lg border border-orange-500/30 bg-white shadow-inner" data-testid={`storyboard-preview-${activeSlide}`}>
                       <iframe
                         title={`Prévia interativa: ${slide.title || effectiveType}`}

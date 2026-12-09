@@ -14,6 +14,21 @@ jest.mock('../../../components/SimulatorExperienceOptions',()=>()=>null);
 jest.mock('../../../components/AstryxAppearanceDialog',()=>({AstryxAppearanceButton:()=>null}));
 jest.mock('../../../contexts/AuthContext',()=>({authHeaders:()=>({}),useAuth:()=>({canCreateSimulators:false})}));
 
+test('expressive didactic visuals are an explicit new-course choice preserving all resources',async()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const config={title:'Empatia',didacticHighlights:true,enabledResources:{quiz:true,interactive_assessment:true,scenario:true}};
+ const before=JSON.stringify(config),setConfig=jest.fn();
+ await act(async()=>root.render(<ConfigPanel config={config} setConfig={setConfig} loading={false} templates={[]} designTemplates={[]}/>));
+ const select=host.querySelector('#didactic-visual-style');
+ expect(select.value).toBe('classic');expect(select.textContent).toContain('Fontes, cores e fundos');
+ await act(async()=>{select.value='expressive';select.dispatchEvent(new Event('change',{bubbles:true}));});
+ const next=setConfig.mock.calls.at(-1)[0](config);
+ expect(next.didacticVisualStyle).toBe('expressive');expect(next.enabledResources).toEqual(config.enabledResources);
+ expect(JSON.stringify(config)).toBe(before);
+ await act(async()=>root.unmount());host.remove();
+});
+
 test.each(['standard','illustrated_journey','guided_practice_project'])('initial adaptive choice in %s is off by default, updates only new configuration',async mode=>{
  global.IS_REACT_ACT_ENVIRONMENT=true;
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);

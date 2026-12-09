@@ -112,6 +112,7 @@ class AgentConfigUpdate(BaseModel):
     visualCourseMode: Optional[str] = "standard"
     narrativeMode: Literal['standard','storytelling'] = 'standard'
     didacticHighlights: bool = Field(default=False,strict=True)
+    didacticVisualStyle: Literal['classic','expressive'] = 'classic'
     storytellingContext: str = Field(default='', max_length=1500)
     guidedUnitPassingScore: int = Field(default=100, ge=0, le=100)
     guidedPassingScore: int = Field(default=80, ge=0, le=100)
@@ -1018,7 +1019,8 @@ async def approve_didactic_highlights(session_id:str,data:dict,user:dict=Depends
     if data.get('action')=='prepare':
         saved=await db.agent_sessions.update_one({'id':session_id,'storyboard':current,'config':s['config']},{'$set':{'storyboard':prepared,'didacticApproval':None}})
         if not saved.matched_count:raise HTTPException(409,'O Storyboard mudou. Atualize a prévia.')
-        items=candidates(prepared['slides']);plan=patch_plan(prepared['slides'],items,[])
+        from services.didactic_highlights import storyboard_review_plan
+        items,plan=storyboard_review_plan(prepared,s['config'])
         return {'revision':rev,'rows':plan['rows'][:4],'count':len(items),'storyboard':prepared,'message':'Prévia atualizada sem IA adicional, mídias ou alterações em cursos. Confira todas as telas do Storyboard.'}
     if data.get('action')!='confirm' or data.get('confirm') is not True:raise HTTPException(400,'Confirme explicitamente a prévia.')
     if data.get('revision')!=rev or current!=prepared:raise HTTPException(409,'Salve suas edições e prepare novamente a prévia dos destaques.')
