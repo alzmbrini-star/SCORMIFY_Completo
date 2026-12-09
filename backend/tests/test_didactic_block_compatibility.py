@@ -23,7 +23,7 @@ def test_managed_entrance_is_only_replaced_in_proposed_copy():
     assert 'somente após confirmar' in proposal['rows'][0]['after']
     assert all(p['path'].startswith('course.slides.0.elements.0.') for p in proposal['patches'])
 
-@pytest.mark.parametrize('change',[{'htmlContent':'<h2>No managed styles</h2><p>Body</p>'},{'astryxDesign':False},{'timelineMotion':{'version':1,'entrance':'up','emphasis':'pulse','exit':'none','duration':.45}},{'timelineMotion':{'version':1,'entrance':'up','emphasis':'none','exit':'right','duration':.45}},{'animations':[{'name':'custom'}]}])
+@pytest.mark.parametrize('change',[{'htmlContent':'<h2>No managed styles</h2><p>Body</p>'},{'astryxDesign':False},{'timelineMotion':{'version':1,'entrance':'up','emphasis':'pulse','exit':'none','duration':.45}},{'timelineMotion':{'version':1,'entrance':'up','emphasis':'none','exit':'right','duration':.45}},{'animations':[{'name':'custom'}],'timelineMotion':None}])
 def test_unknown_or_custom_effects_still_protected(change):
     s=lesson();s['elements'][0].update(change)
     assert not plan([s],duration=1.2)['patches']
@@ -62,3 +62,21 @@ def test_empty_preview_reports_only_safe_script_identifiers():
     assert not p['patches'] and s==before
     assert 'unrecognized-helper' in ' '.join(p['skipReasons'])
     assert 'privateTeachingContent' not in ' '.join(p['skipReasons'])
+
+def test_dormant_legacy_animation_is_retained_when_managed_timeline_owns_playback():
+    s=lesson();e=s['elements'][0]
+    e['animations']=[{'type':'entrance','effect':'fade','duration':.5,'startTime':0,'easing':'ease'}]
+    e['animation']={'type':'entrance','effect':'fade','duration':.5,'delay':0}
+    before=copy.deepcopy(s);out=changed(s,e,duration=1.2,stagger=.3)
+    assert out and s==before
+    assert out['animations']==e['animations'] and out['animation']==e['animation']
+    assert out['timelineMotion']=={**e['timelineMotion'],'entrance':'none'}
+    assert out['timelineMotion']['version']==1
+    assert out['lessonBlockMotion']['previousTimelineMotion']==e['timelineMotion']
+    assert not any(p['path'].endswith(('.animations','.animation')) for p in plan([s],duration=1.2)['patches'])
+    assert changed(s,out,duration=1.2,stagger=.3) is None
+    next_out=changed(s,out,direction='right',duration=1.5)
+    assert next_out['animations']==e['animations']
+    assert next_out['lessonBlockMotion']['previousTimelineMotion']==e['timelineMotion']
+    e.pop('didacticRichText')
+    assert changed(s,e,duration=1.2) is None

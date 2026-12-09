@@ -91,7 +91,12 @@ def changed(slide, element, direction=None, duration=None, stagger=None):
     stagger=timing(stagger,'Intervalo entre blocos',0,1.5)
     from services.editable_block_motion import MODE_HTML,MODE_TEXT,ATTRIBUTE,native_eligible,eligible as editable_eligible,mark_blocks,protected_slide
     if protected_slide(slide):return None
-    if element.get('visible') is False or element.get('animations'):return None
+    if element.get('visible') is False:return None
+    # A supported version-1 timeline already suppresses the legacy array in
+    # preview and players. Retain that dormant array verbatim; never delete it.
+    owned_blocks=element.get('astryxDesign') and (element.get('lessonBlockMotion') or {}).get('version')==1 and MARKER in (element.get('htmlContent') or '')
+    dormant_legacy=element.get('didacticRichText') is True and (replaceable_didactic_entry(element) or owned_blocks)
+    if element.get('animations') and not dormant_legacy:return None
     if slide.get('type') in ('quiz','assessment','interactive_assessment','scenario','case_study','game','simulator') or slide.get('quizQuestions') or slide.get('quizQuestionIds') or slide.get('guidedActivity') or slide.get('assessmentActivity'):return None
     old_motion=element.get('timelineMotion') or {}
     if old_motion and (old_motion.get('entrance','none') not in ('none','fade') or old_motion.get('emphasis','none')!='none' or old_motion.get('exit','none')!='none') and not replaceable_didactic_entry(element):return None
