@@ -119,7 +119,8 @@
     // Export-owned HTML blocks use a shared clock only after the child is ready
     // and the initial loading cover has actually disappeared (including its fade).
     function mountBlocks(node,element,duration) {
-        var frameNode=node.querySelector('iframe'),ready=false,elapsed=0,last=null;
+        var frameNode=node.querySelector('iframe'),ready=false,elapsed=0,last=null,presented=0;
+        node.style.transition='none'; // Do not hide the first blocks behind a second wrapper fade.
         var reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
         function send(type,time,playing){
             if(frameNode&&frameNode.contentWindow)frameNode.contentWindow.postMessage({type:type,time:time,playing:playing},'*');
@@ -141,7 +142,15 @@
         function tick(now){
             if(!node.isConnected){cleanup();return;}
             var running=ready&&!document.hidden&&!covered('scormify-loader')&&!covered('start-overlay');
-            if(running&&last!==null)elapsed+=Math.max(0,(now-last)/1000);
+            // Give the newly visible frame two paints at block time zero.
+            // Do not cap every delta: background iframe throttling must not
+            // stretch a one-second entrance into minutes.
+            var begin=number(element.startTime,0);
+            if(running&&last!==null){
+                if(elapsed>=begin&&presented<2)presented++;
+                else elapsed+=Math.max(0,(now-last)/1000);
+                if(elapsed>=begin&&presented<2)elapsed=begin;
+            }
             last=running?now:null;
             var s=style(element,elapsed,duration,reduced);
             node.style.opacity=String(s.opacity);node.style.transform=s.transform;
