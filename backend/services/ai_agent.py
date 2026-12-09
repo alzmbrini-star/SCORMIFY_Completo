@@ -3615,7 +3615,7 @@ def _palette_for_slide(base_palette: dict, custom_bg: dict, has_global_text: boo
     return adjusted
 
 
-async def generate_course_from_storyboard(session_id: str, storyboard: dict, config: dict, project_dir: str = "", project_id: str = "", media_config: dict = None, bg_config: dict = None, global_text_color: str = "", global_font_size: str = "", global_animation: str = "", design_template_id: str = "", company_id: str = "", use_brand_library: bool = False, brand_library_mode: str = "preferred") -> dict:
+async def generate_course_from_storyboard(session_id: str, storyboard: dict, config: dict, project_dir: str = "", project_id: str = "", media_config: dict = None, bg_config: dict = None, global_text_color: str = "", global_font_size: str = "", global_animation: str = "", design_template_id: str = "", company_id: str = "", use_brand_library: bool = False, brand_library_mode: str = "preferred", lesson_block_plan=None) -> dict:
     """Convert storyboard into Scormfy project data with professional visuals and configurable media.
 
     Brand Library:
@@ -3635,6 +3635,9 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
         bg_config = {}
 
     slides_data = storyboard.get("slides", [])
+    if config.get('lessonBlockSuggestions') is True and (not lesson_block_plan or design_template_id!='astryx'):
+        raise ValueError('Confirme a prévia dos pequenos blocos no tema Astryx antes de gerar. Nenhuma mídia foi solicitada.')
+    block_source_indices={}
     project_slides = []
     quiz_questions = []
     game_questions = []
@@ -4406,6 +4409,7 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
             ),
         }
         project_slides.append(slide)
+        block_source_indices[slide['id']]=i
 
     # Collect narration pending info from media config
     narration_pending = []
@@ -4489,6 +4493,9 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
         for slide in project_slides:
             for index,element in enumerate(slide.get('elements',[])):
                 if eligible(slide,element):slide['elements'][index]=changed_element(element,default_role(element),visual=profile(config))
+    if config.get('lessonBlockSuggestions') is True:
+        from services.agent_block_motion import apply_to_course
+        project_slides=apply_to_course(project_slides,block_source_indices,lesson_block_plan)
     return {
         "slides": project_slides,
         "quizQuestions": quiz_questions,

@@ -1,0 +1,37 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import Review from './LessonBlockReview';
+jest.mock('../../../contexts/AuthContext',()=>({authHeaders:h=>h}));
+jest.mock('../../../utils/apiUrl',()=>({getApiUrl:()=>''}));
+jest.mock('../../../components/editor/DidacticPreview',()=>({row})=><div>Prévia: {row.after}</div>);
+let host,root;
+const proposal={id:'p1',settings:[{index:0,direction:'left',duration:1.5,stagger:.6}],rows:[{field:'Slide 1',after:'Esquerda · 1.5 s'}]};
+const button=t=>[...host.querySelectorAll('button')].find(b=>b.textContent===t);
+beforeEach(()=>{globalThis.IS_REACT_ACT_ENVIRONMENT=true;host=document.createElement('div');document.body.append(host);root=createRoot(host);global.fetch=jest.fn().mockResolvedValue({ok:true,json:async()=>({...proposal,message:'Prévia pronta'})});});
+afterEach(async()=>{await act(async()=>root.unmount());host.remove();});
+test('suggestions are optional, preview-only and require explicit consent; edits require a new preview',async()=>{
+ const confirmed=jest.fn();
+ await act(async()=>root.render(<Review enabled sessionId="s" onConfirmed={confirmed}/>));
+ expect(fetch).not.toHaveBeenCalled();
+ await act(async()=>button('Sugerir animações automaticamente').click());
+ expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({action:'prepare'});expect(confirmed).not.toHaveBeenCalledWith(true);
+ expect(button('Confirmar animações do novo curso').disabled).toBe(true);
+ const select=host.querySelector('select[aria-label="Direção sugerida dos blocos"]');
+ await act(async()=>{select.value='right';select.dispatchEvent(new Event('change',{bubbles:true}));});
+ expect(button('Confirmar animações do novo curso').disabled).toBe(true);expect(host.textContent).toContain('ainda não estão na prévia');
+ await act(async()=>button('Atualizar prévia com meus ajustes').click());
+ expect(JSON.parse(fetch.mock.calls[1][1].body).settings[0].direction).toBe('right');
+ await act(async()=>host.querySelector('input[type="checkbox"]').click());
+ await act(async()=>button('Confirmar animações do novo curso').click());
+ expect(JSON.parse(fetch.mock.calls[2][1].body)).toMatchObject({action:'confirm',confirm:true,proposalId:'p1'});expect(confirmed).toHaveBeenCalledWith(true);
+});
+test('discard invalidates the approval and disabled pending edits never send requests',async()=>{
+ const confirmed=jest.fn();
+ await act(async()=>root.render(<Review enabled disabled sessionId="s" onConfirmed={confirmed}/>));
+ expect(button('Sugerir animações automaticamente').disabled).toBe(true);expect(fetch).not.toHaveBeenCalled();
+ await act(async()=>root.render(<Review enabled sessionId="s" onConfirmed={confirmed}/>));
+ await act(async()=>button('Sugerir animações automaticamente').click());
+ await act(async()=>button('Descartar prévia das animações').click());
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({action:'cancel',proposalId:'p1'});
+ expect(button('Confirmar animações do novo curso')).toBeUndefined();expect(confirmed).not.toHaveBeenCalledWith(true);
+});

@@ -29,6 +29,18 @@ test('expressive didactic visuals are an explicit new-course choice preserving a
  await act(async()=>root.unmount());host.remove();
 });
 
+test('block suggestions require Astryx and toggle without changing quizzes or scenarios',async()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host),setConfig=jest.fn();
+ const config={enabledResources:{quiz:true,scenario:true,interactive_assessment:true}},before=JSON.stringify(config);
+ await act(async()=>root.render(<ConfigPanel config={config} setConfig={setConfig} loading={false} templates={[]} designTemplates={[]}/>));
+ expect(host.querySelector('input[aria-label="Sugerir animações em pequenos blocos"]').disabled).toBe(true);
+ await act(async()=>root.render(<ConfigPanel config={config} setConfig={setConfig} loading={false} templates={[]} designTemplates={[]} selectedDesignTemplate={{id:'astryx',name:'Astryx',fonts:{}}}/>));
+ await act(async()=>host.querySelector('input[aria-label="Sugerir animações em pequenos blocos"]').click());
+ const next=setConfig.mock.calls.at(-1)[0](config);expect(next.lessonBlockSuggestions).toBe(true);expect(next.enabledResources).toEqual(config.enabledResources);expect(JSON.stringify(config)).toBe(before);
+ await act(async()=>root.unmount());host.remove();
+});
+
 test.each(['standard','illustrated_journey','guided_practice_project'])('initial adaptive choice in %s is off by default, updates only new configuration',async mode=>{
  global.IS_REACT_ACT_ENVIRONMENT=true;
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);

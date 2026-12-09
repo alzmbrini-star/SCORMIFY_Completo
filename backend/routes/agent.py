@@ -112,6 +112,8 @@ class AgentConfigUpdate(BaseModel):
     visualCourseMode: Optional[str] = "standard"
     narrativeMode: Literal['standard','storytelling'] = 'standard'
     didacticHighlights: bool = Field(default=False,strict=True)
+    lessonBlockSuggestions: bool = Field(default=False,strict=True)
+    designTemplateId: str = Field(default='',max_length=100)
     didacticVisualStyle: Literal['classic','expressive'] = 'classic'
     storytellingContext: str = Field(default='', max_length=1500)
     guidedUnitPassingScore: int = Field(default=100, ge=0, le=100)
@@ -1027,6 +1029,12 @@ async def approve_didactic_highlights(session_id:str,data:dict,user:dict=Depends
     saved=await db.agent_sessions.update_one({'id':session_id,'storyboard':current,'config':s['config']},{'$set':{'didacticApproval':{'revision':rev,'configRevision':config_revision(s['config']),'userId':user.get('user_id') or user.get('id')}}})
     if not saved.matched_count:raise HTTPException(409,'A versão mudou; atualize a prévia.')
     return {'message':'Destaques confirmados. A geração do curso continua sendo uma ação separada; nenhuma mídia foi gerada.'}
+
+@router.post('/agent/sessions/{session_id}/lesson-block-approval')
+async def approve_lesson_blocks(session_id:str,data:dict,user:dict=Depends(require_agent_access)):
+    from services.agent_block_motion import review
+    session=await _owned_diagnostic_session(session_id,user)
+    return await review(db,session,user,data)
 
 @router.post("/agent/sessions/{session_id}/generate-storyboard")
 async def agent_generate_storyboard(session_id: str, background_tasks: BackgroundTasks, force: bool = False, user: dict = Depends(require_agent_access)):
@@ -2243,6 +2251,9 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
         raise HTTPException(404, "Session not found")
     if not s.get("storyboard"):
         raise HTTPException(400, "Storyboard not generated yet")
+    from services.agent_block_motion import approved_settings
+    try:approved_settings(s)
+    except ValueError as exc:raise HTTPException(409,str(exc))
     if (s.get('config') or {}).get('didacticHighlights') is True:
         from services.didactic_highlights import approved,config_revision
         if not approved(s['storyboard'],s.get('didacticApproval')) or (s.get('didacticApproval') or {}).get('configRevision')!=config_revision(s.get('config')):raise HTTPException(409,'Revise e confirme os destaques didáticos no Storyboard antes de gerar o curso.')
@@ -2272,6 +2283,8 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
     # Server-side only: the project deleted after a successful "replace"
     # regeneration. Always taken from the session, never from the client.
     replace_project_id = s.get("projectId") if mode == "replace" else None
+    if replace_project_id and (s.get('config') or {}).get('lessonBlockSuggestions') is True:
+        raise HTTPException(409,'A sugestão de pequenos blocos não substitui cursos existentes; crie um novo curso.')
 
     approval = s.get('generationBudgetApproval')
     recovery = None
@@ -2331,6 +2344,8 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
                     previous=_s.get('generationPaidOperations') if recovery else None,
                     recovery=_s.get('generationRecoveryManifest') if recovery else None))
             config = _s.get("config", {})
+            from services.agent_block_motion import approved_settings
+            lesson_block_plan=approved_settings(_s)
             if config.get('didacticHighlights') is True:
                 from services.didactic_highlights import approved,config_revision
                 if not approved(_s.get('storyboard') or {},_s.get('didacticApproval')) or (_s.get('didacticApproval') or {}).get('configRevision')!=config_revision(config):raise ValueError('A versão aprovada dos destaques mudou; revise novamente antes de gerar.')
@@ -2391,6 +2406,7 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
                 company_id=_s.get("companyId") or "",
                 use_brand_library=bool(_s.get("useBrandLibrary") or config.get("useBrandLibrary")),
                 brand_library_mode=(_s.get("brandLibraryMode") or config.get("brandLibraryMode") or "preferred"),
+                lesson_block_plan=lesson_block_plan,
             ))
 
             if (course_data.get('metadata') or {}).get('guidedPath') or any(e.get('agentAssessment') for s in course_data.get('slides',[]) for e in s.get('elements',[])):

@@ -244,6 +244,9 @@ export default function ConfigPanel({ config, setConfig, analysis, loading, onGe
             </div>
             <div>
               <StorytellingOptions config={config} setConfig={setConfig} sessionId={sessionId} onReuseInFilm={onReuseInFilm}/>
+              <label className="block rounded border border-violet-800 p-3 text-sm"><input type="checkbox" aria-label="Sugerir animações em pequenos blocos" checked={config.lessonBlockSuggestions===true} disabled={selectedDesignTemplate?.id!=='astryx'&&config.lessonBlockSuggestions!==true} onChange={e=>update('lessonBlockSuggestions',e.target.checked)}/> Sugerir animações em pequenos blocos
+                <span className="block text-xs text-slate-400 mt-1">Para novos cursos com o tema Astryx. Propõe direção, duração e intervalo sem IA extra. Edite, veja a prévia e confirme no Storyboard antes de gerar. Quizzes, avaliações e cenários continuam protegidos. Selecione Astryx para habilitar.</span>
+              </label>
               <label className="block rounded border border-slate-700 p-3 text-sm"><input type="checkbox" aria-label="Destaques didáticos com IA" checked={config.didacticHighlights===true} onChange={e=>update('didacticHighlights',e.target.checked)}/> Destaques didáticos com IA
                 <span className="block text-xs text-slate-400 mt-1">Propõe hierarquia de fontes, marcações discretas e entradas suaves. Revise a prévia no Storyboard e confirme antes de gerar o curso. Não gera mídias extras nem substitui avaliações. Texto dentro de imagens não é separado.</span>
               </label>
