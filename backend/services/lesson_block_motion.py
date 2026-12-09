@@ -40,6 +40,34 @@ def requested(message):
     value=''.join(c for c in unicodedata.normalize('NFKD',str(message or '').lower()) if not unicodedata.combining(c))
     return bool(re.search(r'pequenos blocos|blocos pequenos|animacao em blocos|animacoes em blocos',value)) and bool(re.search(r'anim|entrad|movimento',value))
 
+def skip_reasons(slides,scope=None,selected=None):
+    """Bounded UI diagnostics, no teaching content or script bodies."""
+    from services.editable_block_motion import protected_slide
+    from services.didactic_highlights import lesson_markup
+    reasons=[]
+    for i,s in enumerate(slides):
+        if scope and s.get('id')!=scope:continue
+        if s.get('type') in ('quiz','assessment','interactive_assessment','scenario','case_study','game','simulator') or s.get('quizQuestions') or s.get('assessmentActivity'):continue
+        for e in s.get('elements',[]):
+            if selected and e.get('id')!=selected:continue
+            if e.get('type')!='html':continue
+            raw=e.get('htmlContent') or '';m=e.get('timelineMotion') or {}
+            if any(e.get(k) for k in ('quizConfig','assessmentConfig','scenarioData','gameConfig','simulatorConfig')):continue
+            prefix=f'Slide {i+1}: '
+            if not e.get('astryxDesign') and 'data-astryx-lesson' in raw:
+                reason='lição legada sem identificação Astryx no elemento.'
+            elif m.get('entrance','none') not in ('none','fade') and not replaceable_didactic_entry(e):
+                reason='entrada externa protegida (marcação didática '+('presente' if 'scormify-didactic-highlights' in raw else 'ausente')+', versão '+str(m.get('version','ausente'))[:8]+', duração '+str(m.get('duration','ausente'))[:16]+').'
+            else:
+                checked=lesson_markup(raw) if e.get('astryxDesign') else raw
+                scripts=[n.get('id') or 'sem identificação' for n in BeautifulSoup(checked,'html.parser').find_all('script') if n.get('id') not in (MARKER,CONFIG_ID)]
+                if scripts:reason='script não reconhecido: '+', '.join(re.sub(r'[^\w\- ]','',str(n))[:64] for n in scripts[:3])+'.'
+                elif protected_slide(s):continue
+                else:reason='estrutura HTML ou animação personalizada não compatível.'
+            reasons.append(prefix+reason)
+            if len(reasons)>=6:return reasons
+    return reasons
+
 def single_page_document(raw):
     """Upgrade only a recognized owned runtime in an export copy; never saved HTML."""
     if MARKER not in raw:return raw,False
@@ -171,7 +199,7 @@ def plan(slides, scope=None, selected=None, direction=None, duration=None, stagg
                          'previewHtml':preview_html,'blockMotion':True})
             if replaceable_didactic_entry(element):
                 rows[-1]['after']+=' · substitui a entrada externa '+DIRECTIONS[element['timelineMotion']['entrance']]+' somente após confirmar; efeito original guardado'
-    return {'patches':patches,'rows':rows,'warnings':[
+    return {'patches':patches,'rows':rows,'skipReasons':skip_reasons(slides,scope,selected) if not patches else [],'warnings':[
         'Preparação local sem IA ou créditos. Nada é aplicado antes de Confirmar destaques.',
         'Lições Astryx, textos nativos com quebras e HTML editável sem scripts/controles compatíveis. Mantém estilos, imagens, URLs e geometria. Não divide palavras de imagens, tabelas ou códigos. Perguntas, cenários e efeitos personalizados são protegidos.',
         'Prévia e novas exportações HTML/SCORM em Slides ou Página Única reproduzem a sequência salva. Vídeo grava os blocos visíveis, sem interatividade ou rolagem automática; confira a duração do slide/clipe. Reexporte pacotes antigos. Movimento reduzido é respeitado.']}

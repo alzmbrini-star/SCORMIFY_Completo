@@ -55,3 +55,10 @@ def test_legacy_managed_style_is_provenance_and_other_motion_fields_are_retained
     assert out and e==before
     assert out['timelineMotion']=={**e['timelineMotion'],'entrance':'none'}
     assert out['lessonBlockMotion']['previousTimelineMotion']==e['timelineMotion']
+
+def test_empty_preview_reports_only_safe_script_identifiers():
+    s=lesson();s['elements'][0]['htmlContent']+='<script id="unrecognized-helper">privateTeachingContent()</script>'
+    before=copy.deepcopy(s);p=plan([s],duration=1.2)
+    assert not p['patches'] and s==before
+    assert 'unrecognized-helper' in ' '.join(p['skipReasons'])
+    assert 'privateTeachingContent' not in ' '.join(p['skipReasons'])

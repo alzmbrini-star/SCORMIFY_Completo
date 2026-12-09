@@ -43,7 +43,7 @@ async def handle(database,project,user,data,ask):
     if blocks_requested(message) or any(data.get(k) is not None for k in ('lessonBlockDirection','lessonBlockDuration','lessonBlockStagger')):
         try:plan=blocks_plan((project.get('course') or {}).get('slides',[]),scope,selected,direction=data.get('lessonBlockDirection'),duration=data.get('lessonBlockDuration'),stagger=data.get('lessonBlockStagger'))
         except (ValueError,TypeError) as exc:raise HTTPException(400,str(exc))
-        if not plan['patches']:return {'reply':'Não há lições compatíveis pendentes neste escopo. Atividades, efeitos personalizados e lições já configuradas foram preservados. Nenhuma chamada de IA.','ops':[]}
+        if not plan['patches']:return {'reply':'Não há lições compatíveis pendentes neste escopo. Atividades, efeitos personalizados e lições já configuradas foram preservados. Nenhuma chamada de IA. '+ ' '.join(plan.get('skipReasons',[])),'ops':[]}
         if len(plan['rows'])>40 or len(json.dumps(plan,ensure_ascii=False).encode())>2_000_000:raise HTTPException(413,'Peça por slide; a prévia excede o limite seguro.')
         return await save_preview(database,project,owner,now,plan,free=True)
     items=candidates((project.get('course') or {}).get('slides',[]),scope,selected)
