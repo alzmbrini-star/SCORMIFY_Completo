@@ -6,6 +6,7 @@ export default function DidacticImportPanel({ensureSession,onReady}){
  const [files,setFiles]=useState([]),[busy,setBusy]=useState(false),[error,setError]=useState(''),[title,setTitle]=useState('');
  const [resources,setResources]=useState({quiz:true,interactive_assessment:true,scenario:true});
  const [count,setCount]=useState(3);
+ const [moduleEnds,setModuleEnds]=useState('');
  const [progress,setProgress]=useState(''),[canResume,setCanResume]=useState(false),poll=useRef(null);
  useEffect(()=>()=>poll.current?.abort(),[]);
  const select=list=>{setError('');setFiles(Array.from(list||[]));};
@@ -36,7 +37,8 @@ export default function DidacticImportPanel({ensureSession,onReady}){
    if(!files.length||files.length>4)throw new Error('Selecione de um a quatro arquivos.');
    const sid=await ensureSession();if(!sid)throw new Error('Não foi possível abrir o rascunho.');
    const form=new FormData();files.forEach(f=>form.append('files',f));
-   form.append('settings',JSON.stringify({title,contentMode:'didactic_structuring',assessmentQuestionCount:count,enabledResources:resources}));
+   if(moduleEnds.trim()&&!/^\d+(\s*,\s*\d+)*$/.test(moduleEnds.trim()))throw new Error('Informe os últimos slides de cada módulo separados por vírgula, como 3,6,8,10.');
+   form.append('settings',JSON.stringify({title,contentMode:'didactic_structuring',assessmentQuestionCount:count,enabledResources:resources,didacticModuleEnds:moduleEnds.trim()?moduleEnds.split(',').map(Number):[]}));
    const response=await fetch(API+'/api/agent/sessions/'+sid+'/didactic-import',{method:'POST',headers:authHeaders(),body:form});
    const data=await response.json();if(!response.ok)throw new Error(data.detail||'Falha ao preservar o material.');
    if(data.status==='processing')await watch(sid);else onReady(data);
@@ -55,6 +57,8 @@ export default function DidacticImportPanel({ensureSession,onReady}){
    </div>
    <fieldset className="flex flex-wrap gap-4"><legend>Atividades propostas por módulo</legend>{[['quiz','Quiz sem imagens'],['interactive_assessment','Avaliação com imagens'],['scenario','Cenário de decisão']].map(([key,label])=><label key={key}><input type="checkbox" checked={resources[key]} onChange={e=>setResources({...resources,[key]:e.target.checked})} /> {label}</label>)}</fieldset>
    <label>Questões por avaliação <input aria-label="Questões por avaliação didática" type="number" min="1" max="10" value={count} onChange={e=>setCount(Math.max(1,Math.min(10,Number(e.target.value)||1)))} className="bg-slate-800 border w-16 p-1 rounded" /></label>
+   <label className="block">Últimos slides dos módulos PPTX (opcional)<input aria-label="Limites de módulos PPTX" value={moduleEnds} onChange={e=>setModuleEnds(e.target.value)} placeholder="Ex.: 3,6,8,10" className="block bg-slate-800 border p-2 rounded" /></label>
+   <p className="text-xs text-slate-400">No PPTX, cada slide de origem permanece uma lição, com seus objetos juntos. Sem limites informados, a organização local propõe até três slides por módulo. Limites valem para cada PPTX enviado; revise antes de preparar o storyboard. Não usa IA.</p>
    {error&&<p role="alert" className="text-red-300">{error}</p>}
    {progress&&<p role="status">{progress}</p>}
    <button type="button" disabled={busy||!files.length} onClick={prepare} className="border border-cyan-500 px-3 py-2 rounded disabled:opacity-50">{busy?'Preservando e organizando os arquivos…':'Preparar estrutura — sem IA ou geração de mídias por IA'}</button>

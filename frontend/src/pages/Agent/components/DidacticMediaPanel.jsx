@@ -36,6 +36,11 @@ function Illustration({slide,index,media,onChange,sessionId}){
  </section>;
 }
 export default function DidacticMediaPanel({storyboard,mediaConfig,setMediaConfig,sessionId,onConfirm,loading,onResumeBudget}){
+ const [saving,setSaving]=useState(false),[saved,setSaved]=useState('');
+ async function savePreview(){setSaving(true);setSaved('');try{
+  const r=await fetch(API+'/api/agent/sessions/'+sessionId+'/didactic-media-preview',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({mediaConfig,slideIds:storyboard.slides.map(s=>s.id)})});
+  const data=await r.json();if(!r.ok)throw new Error(data.detail||'Não foi possível salvar.');setSaved('Escolhas da prévia salvas. Nenhum orçamento aprovado, mídia ou curso gerado.');
+ }catch(e){setSaved(e.message);}finally{setSaving(false);}}
  const change=(index,value)=>setMediaConfig(previous=>({...previous,[String(index)]:value}));
  function propose(){
   setMediaConfig(previous=>{const next={...previous};storyboard.slides.forEach((s,i)=>{
@@ -52,6 +57,8 @@ export default function DidacticMediaPanel({storyboard,mediaConfig,setMediaConfi
    {s.assessmentRequest?<MediaAssessmentOptions slide={s} media={mediaConfig[String(i)]||{}} defaultImages={s.assessmentRequest.images} onChange={interactiveAssessment=>change(i,{...mediaConfig[String(i)],interactiveAssessment})}/>:<label><input type="checkbox" checked={mediaConfig[String(i)]?.scenarioEnabled!==false} onChange={e=>change(i,{...mediaConfig[String(i)],scenarioEnabled:e.target.checked})}/> Incluir este cenário e sua ilustração após aprovar o orçamento</label>}
   </section>)}
   <RemainingCostCard sessionId={sessionId} mediaConfig={mediaConfig} isEditMode={false} onResumeBudget={onResumeBudget}/>
+  <button type="button" disabled={saving||loading} onClick={savePreview} className="border border-cyan-500 rounded p-3">{saving?'Salvando escolhas…':'Salvar escolhas da prévia — sem gerar ou aprovar custos'}</button>
+  {saved&&<p role="status" className="text-sm text-cyan-200">{saved}</p>}
   <p className="text-xs text-amber-200">Aprovar o orçamento registra um limite, não gera. Confirmar mídia e gerar usa o plano aprovado, sem repetição paga automática. Confira as atividades e imagens resultantes antes de exportar.</p>
   <button type="button" disabled={loading} onClick={onConfirm} className="border border-emerald-500 rounded p-3">Confirmar mídia e gerar o curso — usar plano aprovado</button>
  </div>;

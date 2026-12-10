@@ -22,9 +22,21 @@ def setup(monkeypatch):
 def test_every_route_requires_agent_access_and_owned_session(setup,monkeypatch):
     client,s,update=setup
     monkeypatch.setattr(routes,'owned',AsyncMock(side_effect=HTTPException(403,'Denied')))
-    for method,url,body in [('get','didactic-audit',None),('get','didactic-original/foreign',None),('get','didactic-structure-revision',None),('post','didactic-source-approval',{}),('post','didactic-organize',{})]:
+    for method,url,body in [('get','didactic-audit',None),('get','didactic-original/foreign',None),('get','didactic-structure-revision',None),('post','didactic-source-approval',{}),('post','didactic-organize',{}),('post','didactic-media-preview',{})]:
         response=getattr(client,method)('/agent/sessions/foreign/'+url,**({'json':body} if body is not None else {}))
         assert response.status_code==403
+    update.assert_not_awaited()
+
+def test_preview_choices_save_without_generation_or_cost_approval(setup):
+    client,s,update=setup;before=copy.deepcopy(s)
+    ids=[sl['id'] for sl in s['storyboard']['slides']]
+    assert client.post('/agent/sessions/draft/didactic-media-preview',json={'slideIds':ids[::-1],'mediaConfig':{}}).status_code==422
+    update.assert_not_awaited()
+    result=client.post('/agent/sessions/draft/didactic-media-preview',json={'slideIds':ids,'mediaConfig':{'0':{'type':'none'}}})
+    assert result.status_code==200 and result.json()=={'saved':True,'generated':False,'approved':False} and s==before
+    assert update.call_args.args[1]['$set']=={'mediaConfig':{'0':{'type':'none'}},'generationBudgetApproval':None}
+    s['projectId']='existing';update.reset_mock()
+    assert client.post('/agent/sessions/draft/didactic-media-preview',json={'slideIds':ids,'mediaConfig':{}}).status_code==409
     update.assert_not_awaited()
 
 def test_revision_approval_never_generates_or_updates_projects(setup):

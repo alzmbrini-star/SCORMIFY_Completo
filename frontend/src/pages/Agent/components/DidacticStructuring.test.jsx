@@ -56,6 +56,14 @@ test('client image upload is authenticated, selects only an additional resource 
  const next=set.mock.calls.at(-1)[0]({});expect(next['0'].type).toBe('didactic_upload');
  expect(next['0'].didacticImageUrl).toBe('/api/projects/temp/assets/client_123.png');
 });
+test('saving preview choices never approves costs or calls course generation',async()=>{
+ const confirm=jest.fn();fetch.mockResolvedValue({ok:true,json:async()=>({saved:true,generated:false,approved:false})});
+ await act(async()=>root.render(<DidacticMediaPanel storyboard={{slides}} mediaConfig={{'0':{type:'none'}}} setMediaConfig={jest.fn()} sessionId="draft" onConfirm={confirm}/>));
+ await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent.startsWith('Salvar escolhas da prévia')).click());
+ expect(fetch).toHaveBeenCalledTimes(1);expect(fetch.mock.calls[0][0]).toBe('/api/agent/sessions/draft/didactic-media-preview');
+ expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({mediaConfig:{'0':{type:'none'}},slideIds:slides.map(s=>s.id)});
+ expect(confirm).not.toHaveBeenCalled();expect(host.textContent).toContain('Nenhum orçamento aprovado');
+});
 test('unresolved extraction blocks source confirmation; auditing does not invoke generation',async()=>{
  const callback=jest.fn();fetch.mockResolvedValue({ok:true,json:async()=>({sources:[],blocking:['Gráfico pendente'],approved:false,revision:'r'})});
  await act(async()=>root.render(<DidacticSourceReview sessionId="draft" storyboard={{slides:[]}} onApproved={callback}/>));

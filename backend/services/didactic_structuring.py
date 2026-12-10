@@ -28,8 +28,8 @@ def extract(filename, raw):
     if ext not in ('.docx','.pptx','.pdf'):raise ValueError('Use DOCX, PPTX ou PDF.')
     source_id=hashlib.sha256(raw).hexdigest()[:24]
     result={'id':source_id,'filename':Path(filename.replace('\\','/')).name,'sha256':hashlib.sha256(raw).hexdigest(),'blocks':[],'images':[],'warnings':[],'blocking':[]}
-    def add(kind,text='',markup='',page=None,slide=None):
-        if kind in ('text','ocr','notes') and len(text)>1200 and '<a ' not in markup:
+    def add(kind,text='',markup='',page=None,slide=None,atomic=False):
+        if not atomic and kind in ('text','ocr','notes') and len(text)>1200 and '<a ' not in markup:
             start=0;first=None
             while start<len(text):
                 end=min(len(text),start+1200)
@@ -143,25 +143,9 @@ def extract(filename, raw):
             result['blocking'].append('Há caixas de texto no DOCX. Envie um PDF renderizado para preservar integralmente esse conteúdo.')
     elif ext=='.pptx':
         from pptx import Presentation
+        from services.didactic_pptx import extract_native
         presentation=Presentation(io.BytesIO(raw))
-        def shapes(items,slide):
-            for shape in items:
-                if shape.shape_type==6:shapes(shape.shapes,slide);continue
-                if getattr(shape,'has_text_frame',False) and shape.text:
-                    add('heading' if shape.is_placeholder and shape.placeholder_format.idx==0 else 'text',shape.text,slide=slide)
-                if getattr(shape,'has_table',False):
-                    rows=[[c.text for c in r.cells] for r in shape.table.rows]
-                    add('table','\n'.join('\t'.join(r) for r in rows),'<table>'+''.join('<tr>'+''.join('<td>'+html.escape(c)+'</td>' for c in r)+'</tr>' for r in rows)+'</table>',slide=slide)
-                if shape.shape_type==13:image(shape.image.blob,slide=slide)
-                elif shape.shape_type not in (1,6,14,17) and not getattr(shape,'has_text_frame',False):
-                    result['blocking'].append(f'Slide {slide}: elemento visual não renderizável localmente. Envie também PDF para conservar sua aparência.')
-                elif shape.shape_type==1:
-                    result['blocking'].append(f'Slide {slide}: forma/diagrama vetorial. Envie PDF para conservar o elemento visual, sem conversor pago.')
-        for n,slide in enumerate(presentation.slides,1):
-            shapes(slide.shapes,n)
-            if slide.has_notes_slide:
-                text=slide.notes_slide.notes_text_frame.text
-                if text.strip():add('notes',text,slide=n)
+        extract_native(presentation,result,add,image)
     else:
         import fitz
         with fitz.open(stream=raw,filetype='pdf') as doc:
@@ -205,8 +189,26 @@ def build_structure(sources,config,groups=None):
         for block in source['blocks']:
             asset=block.get('asset','').rsplit('_',1)[-1] if block.get('asset') else None
             key=digest([block['kind'],block['text'],asset])
-            if key in seen:duplicates.append({'first':seen[key],'duplicate':block['id']})
+            if key in seen and (block['text'] or asset):duplicates.append({'first':seen[key],'duplicate':block['id']})
             else:seen[key]=block['id']
+        if source.get('pptxLayoutVersion')==2:
+            units={}
+            for block in source['blocks']:units.setdefault(block['origin']['slide'],[]).append(block)
+            ends=config.get('didacticModuleEnds') or []
+            if not isinstance(ends,list) or any(type(v) is not int or v<1 or v>max(units) for v in ends) or ends!=sorted(set(ends)):
+                raise ValueError('Use limites de módulos crescentes dentro da quantidade de slides do PPTX.')
+            if not ends:ends=list(range(3,max(units)+1,3))
+            if not ends or ends[-1]!=max(units):ends=ends+[max(units)]
+            for number,blocks in units.items():
+                if current is None or number>ends[0]:
+                    while ends and number>ends[0]:ends=ends[1:]
+                    current={'id':'module_'+blocks[0]['id'],'title':blocks[0].get('pptxTitle',f'Slide {number}'),'objective':'','slides':[]};modules.append(current)
+                refs=[b['id'] for b in blocks];text='\n\n'.join(b['text'] for b in blocks if b['text'])
+                current['slides'].append({'id':'lesson_'+refs[0],'type':'content','title':blocks[0].get('pptxTitle',f'Slide {number}'),
+                    'purpose':text,'sourceExcerpt':text,'sourceRefs':refs,'didacticSourceBlocks':refs,'pptxLayout':True,'originalSlide':number,
+                    'estimatedDuration':max(15,len(text)//12)})
+            continue
+        for block in source['blocks']:
             if current is None or block['kind']=='heading' or size+len(block['text'])>4500:
                 current={'id':'module_'+block['id'],'title':block['text'] if block['kind']=='heading' else Path(source['filename']).stem,
                          'objective':'','slides':[]};modules.append(current);size=0
@@ -216,11 +218,18 @@ def build_structure(sources,config,groups=None):
                 'didacticSourceBlocks':[block['id']],'estimatedDuration':max(15,len(block['text'])//12)})
             size+=len(block['text'])
     if groups is not None:
-        teaching={s['didacticSourceBlocks'][0]:s for m in modules for s in m['slides']}
+        teaching={bid:s for m in modules for s in m['slides'] for bid in s['didacticSourceBlocks']}
         proposed=[b for g in groups for b in g['blockIds']]
         expected=[b['id'] for source in sources for b in source['blocks']]
         if proposed!=expected:raise ValueError('A proposta deve manter todos os blocos na ordem original, sem remover duplicatas.')
-        modules=[{'id':'organized_'+str(i)+'_'+digest(g)[:10],'title':g['title'],'objective':'','slides':[copy.deepcopy(teaching[b]) for b in g['blockIds']]} for i,g in enumerate(groups)]
+        modules=[]
+        for i,g in enumerate(groups):
+            lessons=[];seen_lessons=set()
+            for bid in g['blockIds']:
+                lesson=teaching[bid]
+                if not set(lesson['didacticSourceBlocks']).issubset(g['blockIds']):raise ValueError('Não separe os objetos de um slide PPTX entre módulos.')
+                if lesson['id'] not in seen_lessons:lessons.append(copy.deepcopy(lesson));seen_lessons.add(lesson['id'])
+            modules.append({'id':'organized_'+str(i)+'_'+digest(g)[:10],'title':g['title'],'objective':'','slides':lessons})
     resources=config.get('enabledResources') or {}
     for module in modules:
         refs=[r for s in module['slides'] for r in s['sourceRefs']]
@@ -233,15 +242,24 @@ def build_structure(sources,config,groups=None):
                   'purpose':'Atividade derivada do material — proposta para revisão; não integra o texto original.', 'estimatedDuration':120}
             if kind!='scenario':item['assessmentRequest']={'questionCount':config.get('assessmentQuestionCount',3),'images':kind=='image_assessment','enabled':True}
             module['slides'].append(item)
-    return {'title':config.get('title') or Path(sources[0]['filename']).stem,'modules':modules,'totalSlides':sum(len(m['slides']) for m in modules),
+    title=config.get('title') or Path(sources[0]['filename']).stem
+    return {'title':title,'courseTitle':title,'courseDescription':'Conteúdo original organizado, com atividades derivadas propostas separadamente.','modules':modules,'totalSlides':sum(len(m['slides']) for m in modules),
             'didacticMode':True,'duplicates':duplicates,'warnings':[w for s in sources for w in s['warnings']],
             'blocking':[w for s in sources for w in s['blocking']]}
 
 def source_html(blocks,asset_project):
-    parts=[]
+    from services.didactic_pptx import wrap
+    parts=[];canvas=[]
+    def flush():
+        if canvas:parts.append(wrap(canvas,asset_project));canvas.clear()
     for block in blocks:
+        if block.get('pptxCanvas'):
+            if canvas and canvas[-1]['origin']['slide']!=block['origin']['slide']:flush()
+            canvas.append(block);continue
+        flush()
         if block['kind']=='image':parts.append('<figure><img style="max-width:100%;height:auto" src="/api/projects/'+asset_project+'/assets/'+block['asset']+'"><figcaption>'+html.escape(block['origin']['filename'])+'</figcaption></figure>')
         else:parts.append(block['html'])
+    flush()
     return ''.join(parts)
 
 def build_storyboard(structure,sources,asset_project):
@@ -314,4 +332,6 @@ def content_elements(slide,project_id,asset_project,illustration=None):
         label='Ilustração adicional por IA — não integra o documento original.' if illustration.get('source')!='client_upload' else 'Imagem adicional enviada pelo cliente.'
         added='<figure class="additional"><img src="'+html.escape(url,quote=True)+'" alt="'+label+'"><figcaption>'+label+'</figcaption></figure>'
     document='<!doctype html><html lang="pt-BR"><meta charset="utf-8"><style>body{margin:0;padding:40px;background:#f4f7fc;color:#172744;font:34px/1.55 Arial}main{max-width:1700px;margin:auto}h1,h2{line-height:1.2;color:#2048a0}h1{font-size:52px}p{white-space:pre-wrap}table{border-collapse:collapse;width:100%;overflow-wrap:anywhere}td{border:1px solid #bfd0e5;padding:10px;white-space:pre-wrap}figure{margin:16px 0}img{max-width:100%;height:auto}figcaption{font-size:20px}.source-grid{display:flex;gap:36px;align-items:start}.source-grid>article{flex:1;min-width:0}.additional{width:40%;flex-shrink:0;border:1px solid #bfd0e5;padding:16px;border-radius:20px;background:white}@media(max-width:900px){body{font-size:22px;padding:20px}h1{font-size:32px}.source-grid{display:block}.additional{width:auto}}</style><main><h1>'+html.escape(slide['title'])+'</h1><section class="source-grid"><article>'+body+'</article>'+added+'</section></main></html>'
+    if slide.get('pptxLayout'):
+        document=document.replace('padding:40px','padding:16px').replace('<h1>'+html.escape(slide['title'])+'</h1>','')
     return [{'id':str(uuid.uuid4()),'type':'html','htmlContent':document,'x':0,'y':0,'width':1920,'height':1080,'startTime':0,'didacticSourceBlocks':slide['didacticSourceBlocks']}]

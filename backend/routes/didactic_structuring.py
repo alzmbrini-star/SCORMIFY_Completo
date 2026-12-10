@@ -14,6 +14,27 @@ async def owned(session_id,user):
     return await _owned_diagnostic_session(session_id,user)
 
 def register(router):
+    @router.post('/agent/sessions/{session_id}/didactic-media-preview')
+    async def save_media_preview(session_id:str,request:Request,user:dict=Depends(require_agent_access)):
+        session=await owned(session_id,user)
+        if session.get('projectId') or session.get('step')!='storyboarded' or (session.get('config') or {}).get('contentMode')!='didactic_structuring':raise HTTPException(409,'Salve somente escolhas da prévia de um novo rascunho.')
+        raw=await request.body()
+        if len(raw)>250000:raise HTTPException(413,'Prévia de mídia muito grande.')
+        try:
+            body=json.loads(raw);media=body['mediaConfig'];slides=session['storyboard']['slides']
+            if body.get('slideIds')!=[s['id'] for s in slides] or not isinstance(media,dict):raise ValueError('A ordem dos slides mudou; reabra a prévia.')
+            from services.didactic_structuring import validate_media
+            from services.agent_assessments import media_options
+            for key,value in media.items():
+                if not isinstance(key,str) or not key.isdigit() or str(int(key))!=key or int(key)>=len(slides) or not isinstance(value,dict):raise ValueError('Escolha de mídia inválida.')
+                media_options(slides[int(key)],value)
+            validate_media(session,media)
+        except (ValueError,KeyError,TypeError) as exc:raise HTTPException(422,str(exc)) from exc
+        result=await db.agent_sessions.update_one({'id':session_id,'projectId':None,'step':'storyboarded','storyboard':session['storyboard']},
+            {'$set':{'mediaConfig':media,'generationBudgetApproval':None}})
+        if not result.matched_count:raise HTTPException(409,'A prévia mudou durante o salvamento.')
+        return {'saved':True,'generated':False,'approved':False}
+
     @router.get('/agent/sessions/{session_id}/didactic-organization-quote')
     async def organization_quote(session_id:str,user:dict=Depends(require_agent_access)):
         session=await owned(session_id,user)

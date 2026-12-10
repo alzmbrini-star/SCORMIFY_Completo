@@ -33,6 +33,7 @@ import StoryboardLearningContext from './StoryboardLearningContext';
 import DidacticReview from './DidacticReview';
 import LessonBlockReview from './LessonBlockReview';
 import DidacticSourceReview from './DidacticSourceReview';
+import DidacticPptxPreview from './DidacticPptxPreview';
 
 const API = getApiUrl();
 
@@ -473,7 +474,7 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
             {(!isAvatarScene || wasConverted) && (
               <div className="space-y-2">
                 {previewMode ? (
-                  didacticBlocks.length>0 ? (
+                  slide.pptxLayout ? <DidacticPptxPreview slide={slide}/> : didacticBlocks.length>0 ? (
                     <div className="space-y-2">{didacticBlocks.map((el,index)=><iframe key={el.id||index} title={`Destaques propostos: ${slide.title||activeSlide+1} · ${index+1}`} srcDoc={el.didacticPreviewHtml} sandbox="allow-scripts" className="block w-full h-[420px] rounded border border-cyan-700 bg-white"/>)}</div>
                   ) : interactiveHtml ? (
                     <div className="overflow-hidden rounded-lg border border-orange-500/30 bg-white shadow-inner" data-testid={`storyboard-preview-${activeSlide}`}>
