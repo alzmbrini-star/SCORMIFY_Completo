@@ -489,6 +489,8 @@ async def _generate_standalone_html(
         processed_elements = []
         for element in slide.get('elements', []):
             processed_element = element.copy()
+            from services.didactic_pptx_viewport import pptx_geometry
+            processed_element.update(pptx_geometry(element,slide.get('width') or 1920,slide.get('height') or 820))
             if element.get('type') == 'scenario':
                 from services.scenario_assets import map_scenario_images, resolve_scenario_image
                 processed_element['scenarioData'] = map_scenario_images(element.get('scenarioData'), lambda url: resolve_scenario_image(url, assets_dir, base_url or backend_url))
@@ -567,9 +569,10 @@ async def _generate_standalone_html(
                 await report(35+int(40*slide_index/max(1,len(slides))),
                              f'Incorporando imagens e interações do slide {slide_index+1} de {len(slides)}')
                 from services.simulator_slide import upgrade_simulator_slide
+                from services.didactic_pptx_viewport import fit_pptx_document
                 # Process any images inside the HTML content (including AI-generated images)
                 processed_html = await process_html_content_images(
-                    upgrade_simulator_slide(element['htmlContent']),
+                    fit_pptx_document(upgrade_simulator_slide(element['htmlContent'])),
                     assets_dir,
                     base_url
                 )
@@ -2498,7 +2501,7 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
                                 }}
                                 // Full documents are page viewports by default. Fixed
                                 // 960x540 simulations may explicitly request fit mode.
-                                if (!elem.guidedActivity && wrappedHtml.indexOf('data-case-study-version="2"') === -1 && wrappedHtml.indexOf('__stage') === -1 && wrappedHtml.indexOf('video-quiz-data') === -1 && wrappedHtml.indexOf('data-sim-engine="didactic-visualization-v1"') === -1) {{
+                                if (!elem.guidedActivity && wrappedHtml.indexOf('scormify-pptx-viewport-v1') === -1 && wrappedHtml.indexOf('data-case-study-version="2"') === -1 && wrappedHtml.indexOf('__stage') === -1 && wrappedHtml.indexOf('video-quiz-data') === -1 && wrappedHtml.indexOf('data-sim-engine="didactic-visualization-v1"') === -1) {{
                                     var documentSnippet;
                                     var insertTag;
                                     if ((elem.htmlDisplayMode || 'page') === 'fit' && wrappedHtml.indexOf('data-sim-engine="finite-rules-v1"') === -1 && wrappedHtml.indexOf('data-sim-engine="entity-planning-v1"') === -1) {{

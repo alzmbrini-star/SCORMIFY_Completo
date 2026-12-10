@@ -793,6 +793,9 @@ def _export_scorm_package(project: Project, storage_dir: str, output_dir: str, q
                 html_content = inline_module_assets(html_content, str(package_assets))
                 from services.simulator_slide import upgrade_simulator_slide
                 html_content = upgrade_simulator_slide(html_content)
+                from services.didactic_pptx_viewport import fit_pptx_document,pptx_geometry
+                html_content = fit_pptx_document(html_content)
+                element.update(pptx_geometry(element,slide.get('width') or 1920,slide.get('height') or 820))
                 if html_content and isinstance(html_content, str):
                     # Normalize game geometry while building course.json. Some
                     # legacy Agent games have no interactiveType and may store

@@ -7,6 +7,7 @@ import { getApiUrl } from './apiUrl';
 import {withEditorFontLink,stripEditorFontLink} from '../lib/timelineFonts';
 import { upgradeAstryxViewport, isAgentAstryxLesson } from './astryxViewport';
 import { resolveHtmlAssetUrls } from './htmlAssetUrls';
+import { fitPptxElement } from './didacticPptxViewport';
 import { assessmentLayout } from '../components/assessment/assessmentLayout';
 import { upgradeGameHud } from './gameHud';
 import { upgradeCrosswordHtml } from './crosswordHtml';
@@ -183,6 +184,8 @@ export const isGeneratedGameHtml = (html) => {
 
 export const fitGameElementToSlide = (element, slideWidth = 960, slideHeight = 540) => {
   if (!element || element.type !== 'html') return element;
+  const pptx=fitPptxElement(element,slideWidth,slideHeight);
+  if(pptx!==element)return pptx;
   if (element.assessmentConfig || /id=["']assessment-data["']|data-case-study-version=["']2["']|data-human-simulator-version=["']1["']|data-sim-engine=["'](?:entity-planning-v1|finite-rules-v1|didactic-visualization-v1)["']/.test(element.htmlContent || '')) {
     return { ...element, x: 0, y: 0, width: slideWidth, height: slideHeight, objectFit: 'cover', htmlDisplayMode: 'fit' };
   }
@@ -204,6 +207,7 @@ export const fitGameElementToSlide = (element, slideWidth = 960, slideHeight = 5
 
 export const wrapInteractiveFullbleed = (html, mode = 'page') => {
   if (!html || typeof html !== 'string') return html;
+  if (html.includes('id="scormify-pptx-viewport-v1"')) return html;
   if (isAgentAstryxLesson(html)) return upgradeAstryxViewport(html);
   if (/id=["']guided-data["']/.test(html)) return html;
   // Recorded-video interactions own a responsive, height-bounded viewport.

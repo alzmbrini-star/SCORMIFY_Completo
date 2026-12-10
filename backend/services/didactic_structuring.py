@@ -336,4 +336,6 @@ def content_elements(slide,project_id,asset_project,illustration=None):
         from services.didactic_pptx import FIT_JS
         document=document.replace('padding:40px','padding:16px').replace('<h1>'+html.escape(slide['title'])+'</h1>','')
         document=document.replace('</html>','<script>'+FIT_JS+'</script></html>')
+    from services.didactic_pptx_viewport import fit_pptx_document
+    document=fit_pptx_document(document)
     return [{'id':str(uuid.uuid4()),'type':'html','htmlContent':document,'x':0,'y':0,'width':1920,'height':1080,'startTime':0,'didacticSourceBlocks':slide['didacticSourceBlocks']}]

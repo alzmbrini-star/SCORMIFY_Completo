@@ -13,6 +13,7 @@ import { getAnimationInitialStyle, getAnimationFinalStyle, getAnimationTransitio
 
 import { getApiUrl } from '../../utils/apiUrl';
 import { resolveHtmlAssetUrls } from '../../utils/htmlAssetUrls';
+import { fitPptxElement } from '../../utils/didacticPptxViewport';
 import { hostedVideoQuizConfig } from '../../utils/videoQuizHostedDocument';
 import { imageShadowStyle } from '../../utils/imageShadow';
 const API_URL = getApiUrl();
@@ -746,9 +747,9 @@ const SlideCanvas = ({
         
         // Merge local updates with element data during drag/resize (optimistic UI)
         const localUpdate = localElementUpdates[element.id];
-        const displayElement = localUpdate 
+        const displayElement = fitPptxElement(localUpdate
           ? { ...element, ...localUpdate }
-          : element;
+          : element,canvasWidth,canvasHeight);
         
         // Handle percentage or pixel values for dimensions
         const getScaledValue = (value, slideSize) => {

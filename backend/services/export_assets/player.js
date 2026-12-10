@@ -1525,6 +1525,7 @@ var CoursePlayer = (function() {
                     // not a tall screenshot squeezed into the element. Fixed-stage
                     // simulations may explicitly opt into "fit".
                     if (!element.guidedActivity && wrappedHtml.indexOf('__stage') === -1 &&
+                        wrappedHtml.indexOf('scormify-pptx-viewport-v1') === -1 &&
                         wrappedHtml.indexOf('video-quiz-data') === -1 &&
                         wrappedHtml.indexOf('__scormify_page_mode') === -1 &&
                         (element.htmlDisplayMode || 'page') !== 'fit') {
@@ -1543,6 +1544,7 @@ var CoursePlayer = (function() {
                             wrappedHtml += pageViewportStyle;
                         }
                     } else if (!element.guidedActivity && wrappedHtml.indexOf('__stage') === -1 &&
+                               wrappedHtml.indexOf('scormify-pptx-viewport-v1') === -1 &&
                                wrappedHtml.indexOf('video-quiz-data') === -1 &&
                                wrappedHtml.indexOf('data-sim-engine="finite-rules-v1"') === -1 &&
                                wrappedHtml.indexOf('data-sim-engine="entity-planning-v1"') === -1 &&
