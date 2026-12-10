@@ -11,11 +11,18 @@ from decimal import Decimal
 active_budget = contextvars.ContextVar('agent_generation_budget', default=None)
 
 
-def adaptive_response_format():
+def adaptive_response_format(varied=False):
     """Exact three-level structure; substantive validation still runs afterwards."""
     fields = {k: {'type': 'string'} for k in ('title', 'prompt', 'explanation', 'learningObjective', 'reinforcement')}
     fields.update(options={'type': 'array', 'items': {'type': 'string'}, 'minItems': 2, 'maxItems': 6},
                   correct={'type': 'integer'}, difficulty={'type': 'integer'})
+    if varied:
+        fields['type']={'type':'string','enum':['single_choice','multiple_choice','ordering','categorization']}
+        fields['options']['minItems']=0
+        for name in ('items','targets'):
+            fields[name]={'type':'array','items':{'type':'string'},'maxItems':8}
+        for name in ('correctIndices','correctOrder','itemTargets'):
+            fields[name]={'type':'array','items':{'type':'integer'},'maxItems':8}
     levels = {}
     for name, level in (('easy', 1), ('intermediate', 2), ('advanced', 3)):
         properties = {**fields, 'difficulty': {'type': 'integer', 'enum': [level]}}
@@ -91,7 +98,7 @@ class PaidPlan:
         model = (os.environ.get('OPENAI_SCENARIO_MODEL') or os.environ.get('OPENAI_TEXT_MODEL') or 'gpt-4o') if kind == 'scenario_text' else os.environ.get('OPENAI_TEXT_MODEL', 'gpt-4o')
         if model != 'gpt-4o': raise ValueError('O modelo de texto mudou; revise o orçamento.')
         structured = kind == 'assessment_text' and '[ADAPTIVE_THREE_LEVEL_SCHEMA]' in prompt
-        response_format = adaptive_response_format() if structured else {'type': 'json_object'}
+        response_format = adaptive_response_format('[VARIED_ASSESSMENT_TYPES]' in prompt) if structured else {'type': 'json_object'}
         if len(tiktoken.get_encoding('o200k_base').encode(system + '\n' + prompt + json.dumps(response_format))) + 32 > 4000:
             raise ValueError('O pedido de texto excede a provisão aprovada; revise antes de enviar.')
         self.reserve(kind)

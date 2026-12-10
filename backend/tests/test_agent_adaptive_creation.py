@@ -9,7 +9,8 @@ from services.ai_agent import generate_course_from_storyboard
 def answer():
     return {'title':'Avaliação','instructions':'Responda conforme a fonte.','questions':[
         {'title':f'Nível {n}','prompt':f'Questão {n} sobre o procedimento?', 'options':['Verificar','Ignorar'],'correct':0,
-         'difficulty':n,'learningObjective':'Procedimento','reinforcement':'Observe os critérios antes de executar.','explanation':'Verificar atende aos critérios da fonte.'} for n in (1,2,3)]}
+         'difficulty':n,'learningObjective':'Procedimento','reinforcement':'Observe os critérios antes de executar.','explanation':'Verificar atende aos critérios da fonte.',
+         **({'type':'ordering','items':['Preparar','Executar','Conferir'],'correctOrder':[0,1,2]} if n==2 else {})} for n in (1,2,3)]}
 
 def test_initial_contract_is_opt_in_and_rejects_fake_levels():
     from routes.agent import AgentConfigUpdate

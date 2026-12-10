@@ -31,7 +31,8 @@ def sample_course():
             raw={'title':request['title'],'instructions':'Observe a situação e responda.','questions':[
                 {'unitId':unit,'title':'Conferência do ambiente','prompt':'O que fazer antes de iniciar a atividade?',
                  'options':['Conferir as condições de trabalho.','Ignorar as condições do ambiente.'],'correct':0,
-                 'explanation':'A conferência reduz falhas e permite planejar a execução.'} for _ in range(count)]}
+                 'explanation':'A conferência reduz falhas e permite planejar a execução.',
+                 **({'type':'ordering','items':['Preparar','Executar','Conferir'],'correctOrder':[0,1,2]} if i==1 else {})} for i in range(count)]}
         elif kind=='practice':
             raw={'title':request['title'],'instructions':'Organize as etapas da atividade.',
                  'cards':[{'front':'Quando preparar?','back':'Antes de executar.'},{'front':'Quando conferir?','back':'Depois de executar.'}],

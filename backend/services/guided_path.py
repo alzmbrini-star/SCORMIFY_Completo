@@ -28,6 +28,7 @@ def settings(config):
             'finalQuestionCount': number('guidedFinalQuestionCount', 12, 3, 100),
             'projectRequired': config.get('guidedProjectRequired', True) is not False,
             'assessmentImages': config.get('guidedAssessmentImages', True) is not False,
+            'variedQuestionTypes': config.get('guidedAssessmentImages', True) is not False,
             'adaptiveMode': config.get('adaptiveAssessments') is True,
             'confirmReading': config.get('guidedConfirmReading', True) is not False}
 
@@ -125,18 +126,19 @@ def validate_activity(raw, request, path):
             if not isinstance(q,dict): raise ValueError('Questão inválida.')
             unit=q.get('unitId') if kind=='final' else request['guidedUnitId']
             if unit not in unit_ids: raise ValueError('Associe a questão a uma unidade existente.')
-            options=q.get('options'); correct=q.get('correct')
-            if not isinstance(options,list) or not 2<=len(options)<=6 or type(correct) is not int or not 0<=correct<len(options): raise ValueError('Alternativas ou resposta correta inválidas.')
+            from services.generated_assessment_types import normalise_question
+            canonical=normalise_question(q,request['id']+'_q'+str(i+1),text)
             from services.adaptive_assessment import difficulty
-            result.append({'id':request['id']+'_q'+str(i+1),'type':'single_choice','title':text(q.get('title') or q.get('prompt'),240),
+            result.append({**canonical,'title':text(q.get('title') or q.get('prompt'),240),
                 'difficulty':difficulty(q.get('difficulty')),'learningObjective':str(q.get('learningObjective') or '')[:300],'reinforcement':str(q.get('reinforcement') or '')[:1800],
                 'prompt':text(q.get('prompt'),1200),'category':next(u['title'] for u in path['units'] if u['id']==unit),
-                'unitId':unit,'instructions':'Selecione a alternativa correta.','explanation':text(q.get('explanation'),1200),
-                'points':1,'media':None,'options':[{'id':'op_'+str(j),'text':text(v,600),'isCorrect':j==correct} for j,v in enumerate(options)],
+                'unitId':unit,'explanation':text(q.get('explanation'),1200),
                 'imageGenerationStatus':'pending' if path['assessmentImages'] else 'disabled'})
         if kind=='final' and {q['unitId'] for q in result}!=unit_ids: raise ValueError('A avaliação final deve contemplar todas as unidades.')
         from services.adaptive_assessment import validate_generated_levels
         validate_generated_levels(result,path.get('adaptiveMode') is True)
+        from services.generated_assessment_types import validate_variety
+        validate_variety(result,path.get('variedQuestionTypes') is True)
         out['questions']=result
         out['adaptiveMode']=path.get('adaptiveMode') is True
     elif kind=='project':
@@ -213,6 +215,11 @@ As avaliações usarão o player de Avaliações interativas, não Quiz tradicio
     from services.adaptive_assessment import generation_instructions
     if request['guidedRequest'] in ('assessment','final'):
         prompt += '\n'+generation_instructions(path.get('adaptiveMode') is True)
+        if path.get('variedQuestionTypes') is True:
+            from services.generated_assessment_types import instructions
+            prompt += '\n'+instructions()
+        else:
+            prompt += '\nUse type:single_choice em todas as questões deste contrato de Quiz/avaliação sem variedade de tipos solicitada.'
     if request['guidedRequest'] == 'assessment' and path.get('adaptiveMode') is True and count == 3:
         prompt += '\n[ADAPTIVE_THREE_LEVEL_SCHEMA] Gere questões genuinamente distintas: reconhecer (nível 1), aplicar em uma situação (nível 2) e analisar/decidir em situação complexa (nível 3). O formato estruturado usa questions como objeto com easy, intermediate e advanced, em vez de lista; cada objeto mantém todos os campos da questão.'
     error='';previous=None

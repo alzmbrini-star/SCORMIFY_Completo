@@ -60,7 +60,8 @@ async def generate_assessment(source, context, ask, options=None):
     options = options or media_options(source, {})
     request = {**source, 'guidedRequest': 'assessment', 'guidedUnitId': 'assessment_unit'}
     path = {'units': [{'id': 'assessment_unit', 'title': source.get('moduleName') or source['title']}],
-            'questionsPerUnit': options['questionCount'], 'assessmentImages': options['images'], 'adaptiveMode':options.get('adaptiveMode') is True}
+            'questionsPerUnit': options['questionCount'], 'assessmentImages': options['images'], 'adaptiveMode':options.get('adaptiveMode') is True,
+            'variedQuestionTypes': options['images']}
     spec = await generate_activity(request, path, context, ask)
     spec['imagesEnabled'] = options['images']
     spec['adaptiveMode'] = options.get('adaptiveMode') is True

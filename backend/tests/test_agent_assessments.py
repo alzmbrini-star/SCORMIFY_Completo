@@ -11,7 +11,8 @@ def source():
 
 def answer(count=3):
     return {'title':'Avaliação contextual','instructions':'Responda com base no conteúdo ensinado.', 'questions':[
-        {'title':'Questão '+str(i),'prompt':'Qual critério observar antes de iniciar?','options':['Verificar os requisitos','Ignorar os requisitos'], 'correct':0,'explanation':'A execução depende dos requisitos apresentados.'} for i in range(count)]}
+        {'title':'Questão '+str(i),'prompt':'Qual critério observar antes de iniciar?','options':['Verificar os requisitos','Ignorar os requisitos'], 'correct':0,'explanation':'A execução depende dos requisitos apresentados.',
+         **({'type':'ordering','items':['Preparar','Executar','Conferir'],'correctOrder':[0,1,2]} if i%2 else {})} for i in range(count)]}
 
 
 def test_opt_in_adds_one_per_module_and_preserves_all_source_slides():
