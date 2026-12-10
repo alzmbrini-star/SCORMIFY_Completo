@@ -43,6 +43,7 @@ import sys
 import os
 import re
 import subprocess
+from time import monotonic as _faithful_clock
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -888,12 +889,20 @@ def faithful_page_scale(width, height):
 
 def _faithful_isolated_page(source, index, target):
     import json
-    from services.faithful_memory import worker_memory_mb, release_unused_memory
+    from services.faithful_memory import worker_memory_mb, release_unused_memory, FaithfulMemoryBusy, release_file_cache
+    fitz.TOOLS.store_shrink(100)  # Parent may retain decoded images from an earlier extraction.
     release_unused_memory()
+    release_file_cache(source)
     worker=Path(__file__).with_name('faithful_page_worker.py')
-    for budget in (FAITHFUL_MAX_PIXELS,1_500_000):
+    for attempt,budget in enumerate((FAITHFUL_MAX_PIXELS,1_500_000)):
         try:
-            completed=subprocess.run([sys.executable,str(worker),str(source),str(index),str(target),str(budget),str(worker_memory_mb())],
+            memory_mb=worker_memory_mb()
+        except FaithfulMemoryBusy:
+            if attempt:
+                raise ValueError('Memória insuficiente para a tentativa compacta desta página. Retome mais tarde; o PDF e as páginas salvas foram preservados.') from None
+            raise  # Only a pre-launch rejection may be retried by the waiter.
+        try:
+            completed=subprocess.run([sys.executable,str(worker),str(source),str(index),str(target),str(budget),str(memory_mb)],
                                      capture_output=True,text=True,encoding='utf8',timeout=90,check=False)
         except subprocess.TimeoutExpired:
             raise ValueError('A renderização desta página excedeu 90 segundos; o processo foi encerrado com segurança.') from None
@@ -945,7 +954,19 @@ async def extract_pdf_faithful(pdf_bytes: bytes | Path, assets_dir: Path,
         filename = f"pdf_page_{page_num}.png"
         target = assets_dir / filename
         if not isinstance(pdf_bytes,bytes):
-            text=await _run_blocking(_faithful_isolated_page,pdf_bytes,i,target)
+            from services.faithful_memory import FaithfulMemoryBusy
+            deadline=_faithful_clock()+180
+            while True:
+                try:
+                    text=await _run_blocking(_faithful_isolated_page,pdf_bytes,i,target)
+                    break
+                except FaithfulMemoryBusy:
+                    remaining=deadline-_faithful_clock()
+                    if remaining<=0:
+                        raise ValueError('A memória continuou ocupada após 3 minutos de espera. Use Retomar Modo Fiel; o PDF original e as páginas salvas estão preservados.') from None
+                    if progress_cb:
+                        progress_cb(i/total_pages,f'Aguardando memória para a página {page_num}/{total_pages}; nova verificação em até 5 segundos')
+                    await asyncio.sleep(min(5,remaining))
             return {"page_num":page_num,"filename":filename,"text":text.strip()}
         page = pdf.load_page(i)
 

@@ -37,6 +37,8 @@ async def download_source(stream):
                 output.write(chunk)
         if not total:
             raise ValueError('O PDF salvo está vazio. Reenvie o arquivo original.')
+        from services.faithful_memory import release_file_cache
+        release_file_cache(path)
         return path
     except BaseException:
         if path is not None:

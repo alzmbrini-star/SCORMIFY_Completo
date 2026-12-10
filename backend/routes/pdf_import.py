@@ -700,6 +700,7 @@ async def _background_faithful_render(session_id: str, project_id: str, gridfs_i
     local_db = local_client[os.environ['DB_NAME']]
     source_path = None
     heartbeat_task = None
+    current = {'progress':0,'completedPages':0,'reusedPages':0}
     try:
         from services.pdf_extractor import (
             extract_pdf_faithful, build_faithful_slides,
@@ -717,7 +718,7 @@ async def _background_faithful_render(session_id: str, project_id: str, gridfs_i
 
         recovered = await completed_pages(local_db, project_id, gridfs_id)
         current = {'status':'processing','progress':0,'message':f'Recuperadas {len(recovered)} páginas salvas. Preparando PDF...',
-                   'bootId':BOOT_ID,'runId':run_id,'reusedPages':len(recovered)}
+                   'bootId':BOOT_ID,'runId':run_id,'reusedPages':len(recovered),'completedPages':len(recovered)}
 
         async def heartbeat():
             while True:
@@ -730,7 +731,8 @@ async def _background_faithful_render(session_id: str, project_id: str, gridfs_i
 
         def _progress(pct, msg):
             progress_int = int(pct * 90)
-            current.update(progress=progress_int, message=f'{msg}.', heartbeatAt=stamp())
+            current.update(progress=progress_int, message=f'{msg}.', heartbeatAt=stamp(),
+                           phase='waiting_memory' if msg.startswith('Aguardando memória') else 'rendering')
             _faithful_set_cache(project_id, dict(current))
 
         async def _persist_page(p):
@@ -741,6 +743,10 @@ async def _background_faithful_render(session_id: str, project_id: str, gridfs_i
             if not fpath.exists() or not await store_asset_async(local_db, project_id, p["filename"], str(fpath)):
                 raise ValueError(f'Não foi possível salvar a imagem da página {p["page_num"]}. A conversão não foi marcada como concluída.')
             await save_page(local_db, project_id, gridfs_id, p)
+            from services.faithful_memory import release_file_cache, release_unused_memory
+            release_file_cache(fpath)
+            release_unused_memory()
+            current['completedPages'] += 1
             # One page is durable before rendering the next; no pending writes.
             current['heartbeatAt'] = stamp()
             await local_db.projects.update_one({'id':project_id,'faithfulRunId':run_id,'course.slides':{'$size':0}},
@@ -797,8 +803,10 @@ async def _background_faithful_render(session_id: str, project_id: str, gridfs_i
         logger.error(f"[bg-faithful] project={project_id} failed: {e}\n{_tb.format_exc()}")
         error_status = {
             "status": "error",
-            "message": f"Falha: {str(e)[:180]}",
-            "progress": 0,
+            "message": f"Falha: {str(e)[:360]}",
+            "progress": current.get('progress',0),
+            "completedPages": current.get('completedPages',0),
+            "reusedPages": current.get('reusedPages',0),
             "finishedAt": datetime.now(timezone.utc).isoformat(),
             "resumable": True,
         }

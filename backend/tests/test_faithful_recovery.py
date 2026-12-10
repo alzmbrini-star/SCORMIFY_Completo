@@ -168,6 +168,8 @@ async def test_worker_failure_then_resume_reuses_durable_page_and_preserves_sour
     first=await jobs.prepare(db,session,'Original')
     await pdf_import._background_faithful_render('s',first['projectId'],session['rawFileGridFS'],first['runId'])
     assert db.projects.rows[0]['faithfulStatus']['status']=='error'
+    assert db.projects.rows[0]['faithfulStatus']['progress']>0
+    assert db.projects.rows[0]['faithfulStatus']['completedPages']==1
     assert len(db.faithful_pages.rows)==1 and db.projects.rows[0]['course']['slides']==[]
     jobs.ACTIVE.clear()
     second=await jobs.prepare(db,session,'Original')
