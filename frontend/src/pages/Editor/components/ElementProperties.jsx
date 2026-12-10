@@ -15,6 +15,7 @@ import HtmlSourceEditor from '../../../components/editor/HtmlSourceEditor';
 import ImageShadowControls from '../../../components/editor/ImageShadowControls';
 import TimelineEffects from '../../../components/editor/TimelineEffects';
 import DurationControl from '../../../components/editor/DurationControl';
+import AssessmentBankImages from '../../../components/assessment/AssessmentBankImages';
 
 export function ElementProperties({ element, onUpdate, slideWidth = 960, slideHeight = 540, slideDuration = 10, projectId }) {
   const style = element.style || {};
@@ -65,6 +66,7 @@ export function ElementProperties({ element, onUpdate, slideWidth = 960, slideHe
 
   return (
     <div className="p-4 space-y-4">
+      {element.assessmentConfig && <AssessmentBankImages key={element.id} element={element} projectId={projectId} onUpdate={onUpdate} />}
       {(element.type==='quiz'||element.assessmentConfig) && <label className="panel-section flex items-start gap-2 text-sm"><input type="checkbox" aria-label="Avaliação adaptativa" checked={(element.type==='quiz'?element.quizConfig:element.assessmentConfig)?.adaptiveMode===true} onChange={e=>{const key=element.type==='quiz'?'quizConfig':'assessmentConfig';onUpdate({[key]:{...element[key],adaptiveMode:e.target.checked}});}}/><span>Avaliação adaptativa: dificuldade e reforço conforme as respostas. Desativada por padrão; não altera as perguntas. Requer níveis variados no banco para variar a dificuldade.</span></label>}
       <div className="panel-section">
         <h4 className="text-sm font-medium mb-3">Position & Size</h4>
