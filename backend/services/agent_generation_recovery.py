@@ -43,6 +43,7 @@ def verify_checkpoint(session, project, assets, scenarios, prompt_builder, media
     project_id = project['id']
     for index, slide in enumerate(slides):
         if slide.get('type') == 'scenario':
+            if slide.get('derivedActivity')=='scenario' and selected.get(str(index),{}).get('scenarioEnabled') is False:continue
             request = scenario_request(slide, config, slide.get('moduleName', ''))
             matches = [s for s in scenarios if s.get('project_id') == project_id and s.get('config') == request and s.get('nodes')]
             if len(matches) != 1: return blocked('Um cenário pronto não foi localizado de forma inequívoca.')
@@ -52,13 +53,14 @@ def verify_checkpoint(session, project, assets, scenarios, prompt_builder, media
             match = re.fullmatch(r'/api/projects/' + re.escape(project_id) + r'/assets/(ai_img_[a-f0-9]{12}\.png)', urls.pop())
             if not match: return blocked('Imagem do cenário fora do projeto parcial.')
             expected.add(match[1]); reused_scenarios.append(doc['id'])
+        if slide.get('didacticSourceBlocks') and selected.get(str(index),{}).get('type','none')!='ai_image':continue
         if (slide.get('type', 'content') not in ('content', 'title')
                 or any(slide.get(k) for k in ('guidedActivity', 'assessmentActivity', 'sourceImageOnly'))
                 or (slide.get('type') == 'title' and str(index) not in selected)):
             continue
         if selected.get(str(index), {}).get('type', 'ai_image') != 'ai_image':
             return blocked('Esta retomada não aceita outro tipo de mídia.')
-        prompt = prompt_builder(slide.get('imageKeywords', slide.get('title', 'education')), slide)
+        prompt = prompt_builder(selected.get(str(index),{}).get('didacticImagePrompt') or slide.get('imageKeywords', slide.get('title', 'education')), slide)
         expected.add('ai_img_' + hashlib.md5(prompt.encode(), usedforsecurity=False).hexdigest()[:12] + '.png')
     if counts['image'] != len(expected) or counts['scenario_text'] != len(reused_scenarios):
         return blocked('Há envio pago sem resultado confirmado. Não será gerado novamente.')

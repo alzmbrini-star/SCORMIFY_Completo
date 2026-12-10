@@ -85,6 +85,8 @@ async def apply_media_assessments(project_slides, storyboard_slides, media, ask)
     result = []
     for index, (slide, source) in enumerate(zip(project_slides, storyboard_slides)):
         options = media_options(source, media.get(str(index), {}))
+        if source.get('derivedActivity') in ('quiz','image_assessment') and not options['enabled']:continue
+        if source.get('derivedActivity')=='scenario' and media.get(str(index),{}).get('scenarioEnabled') is False:continue
         if source.get('guidedActivity'):
             override = media.get(str(index), {}).get('interactiveAssessment')
             if isinstance(override,dict) and source['guidedActivity'].get('questions'):
@@ -110,6 +112,7 @@ async def apply_media_assessments(project_slides, storyboard_slides, media, ask)
             else:
                 continue  # Explicitly omit this planned assessment; source lessons are elsewhere.
             spec['adaptiveMode']=options.get('adaptiveMode') is True
+            if source.get('derivedActivity') in ('quiz','image_assessment'):spec['title']=source['title']
             assessment_slide = {**slide, 'id': 'slide_' + uuid.uuid4().hex[:16], 'title': spec['title'],
                                 'elements': [render_assessment(spec)], 'quizQuestionIds': [], 'duration': 120,
                                 'background':'#f4f8fc','backgroundImage':None,'backgroundOpacity':None,
@@ -143,6 +146,8 @@ def assessment_context(source):
     """Send teaching semantics and saved questions, never the executable player."""
     import json
     from services.teaching_copy import visible_teaching_text
+    if source.get('derivedActivity'):
+        return str(source.get('sourceExcerpt') or '')
     parts = [str(source.get(k) or '') for k in ('sourceExcerpt', 'notes', 'purpose')]
     existing = (source.get('assessmentActivity') or {}).get('questions') or source.get('quizQuestions') or []
     if existing:

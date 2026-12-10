@@ -32,11 +32,13 @@ import ComponentSceneReview from '../../../components/ComponentSceneReview';
 import StoryboardLearningContext from './StoryboardLearningContext';
 import DidacticReview from './DidacticReview';
 import LessonBlockReview from './LessonBlockReview';
+import DidacticSourceReview from './DidacticSourceReview';
 
 const API = getApiUrl();
 
 export default function StoryboardPanel({ storyboard, loading, onApprove, onSubmitForApproval, config, setConfig, sessionId, companies,onDidacticPrepared }) {
   const [activeSlide, setActiveSlide] = useState(0);
+  const [sourceApproved,setSourceApproved]=useState(false);
   const [didacticConfirmed,setDidacticConfirmed]=useState(false);
   const [blocksConfirmed,setBlocksConfirmed]=useState(false);
   useEffect(()=>setBlocksConfirmed(false),[storyboard,config]);
@@ -336,6 +338,7 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
       })()}
 
       {/* Slide selector pills */}
+      {storyboard.didacticMode&&<DidacticSourceReview sessionId={sessionId} storyboard={storyboard} onApproved={setSourceApproved} />}
       <div className="flex gap-1 flex-wrap">
         {storyboard.slides.map((s, i) => {
           const effType = getSlideEffectiveType(s, i);
@@ -439,6 +442,7 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
               </button>
               <button
                 onClick={() => setPreviewMode(false)}
+                disabled={!!storyboard.didacticMode}
                 className={`flex items-center gap-1 px-2 py-1 rounded text-xs transition-colors ${!previewMode ? 'bg-amber-600/20 text-amber-300 border border-amber-600/40' : 'text-slate-400 hover:text-slate-200'}`}
                 data-testid="storyboard-edit-mode-btn"
               >
@@ -772,7 +776,7 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
       {/* Approve button - direct to media config */}
       <Button
         onClick={handleApprove}
-        disabled={loading || savingConfig || (config?.lessonBlockSuggestions===true&&(!blocksConfirmed||hasEdits)) || (config?.didacticHighlights===true&&(!didacticConfirmed||hasEdits)) || (config.narrationEnabled && !config.narrationVoiceId && enabledCount > 0)}
+        disabled={loading || savingConfig || (storyboard.didacticMode&&!sourceApproved) || (config?.lessonBlockSuggestions===true&&(!blocksConfirmed||hasEdits)) || (config?.didacticHighlights===true&&(!didacticConfirmed||hasEdits)) || (config.narrationEnabled && !config.narrationVoiceId && enabledCount > 0)}
         className="w-full bg-emerald-600 hover:bg-emerald-700"
         data-testid="approve-storyboard-btn"
       >

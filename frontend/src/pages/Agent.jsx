@@ -55,6 +55,8 @@ async function fetchRetry(url, options = {}, maxRetries = 3) {
 
 // Extracted sub-panels
 import ConfigPanel from './Agent/components/ConfigPanel';
+import DidacticImportPanel from './Agent/components/DidacticImportPanel';
+import DidacticOrganizationReview from './Agent/components/DidacticOrganizationReview';
 import AnalysisRecoveryNotice from './Agent/components/AnalysisRecoveryNotice';
 import StoryboardPanel from './Agent/components/StoryboardPanel';
 import StoryboardChat from './Agent/components/StoryboardChat';
@@ -779,7 +781,7 @@ export default function Agent() {
         setStoryboard(checkSession.storyboard);
         const mc = {};
         checkSession.storyboard.slides?.forEach((s, i) => {
-          if (s.type === 'content' && !s.sourceImageOnly) mc[String(i)] = { type: 'ai_image' };
+          if (s.type === 'content' && !s.sourceImageOnly) mc[String(i)] = { type: s.didacticSourceBlocks?'none':'ai_image' };
         });
         setMediaConfig(mc);
         addChatMsg('agent', `Storyboard já estava pronto com ${checkSession.storyboard.slides?.length || 0} slides! Configure a mídia.`);
@@ -801,7 +803,7 @@ export default function Agent() {
         return response.json();
       },{signal:controller.signal,onProgress:setStoryboardProgressMsg,onLongWait:message=>addChatMsg('agent',message)});
       setStoryboard(session.storyboard);setStoryboardProgressMsg(null);
-      const mc={};session.storyboard.slides?.forEach((s,i)=>{if(s.type==='content'&&!s.sourceImageOnly)mc[String(i)]={type:'ai_image'};});
+      const mc={};session.storyboard.slides?.forEach((s,i)=>{if(s.type==='content'&&!s.sourceImageOnly)mc[String(i)]={type:s.didacticSourceBlocks?'none':'ai_image'};});
       setMediaConfig(mc);setCurrentStep(4);
       addChatMsg('agent',`Storyboard completo com ${session.storyboard.slides?.length||0} slides! Configure a mídia de cada slide.`);
     } catch(error) {if(error.name!=='AbortError'){toast.error(error.message||'Erro no storyboard');addChatMsg('agent',error.message||'Erro no storyboard');}setStoryboardProgressMsg(null);}
@@ -1573,10 +1575,12 @@ export default function Agent() {
               {mode === 'approval' && <ApprovalQueuePanel onResumeSession={handleResumeApprovedSession} />}
 
               {/* CREATE MODE */}
+              {mode === 'create' && currentStep === 0 && <DidacticImportPanel ensureSession={ensureSession} onReady={data=>{setConfig(data.config);setStructure(data.structure);setStoryboard(null);setAnalysis(data.analysis);setFileName(data.fileName);setSelectedTemplate(null);setSelectedDesignTemplate(null);setMediaConfig({});setCurrentStep(3);addChatMsg('agent','Estruturação Didática preparada sem IA. Revise módulos, depois o Storyboard e a auditoria. Atividades derivadas só serão concluídas após aprovar os custos em Mídia.');}} />}
               {mode === 'create' && currentStep === 0 && <UploadPanel contentText={contentText} setContentText={setContentText} contentUrl={contentUrl} setContentUrl={setContentUrl} fileName={fileName} fileInputRef={fileInputRef} handleFileUpload={handleFileUpload} handleTextSubmit={handleTextSubmit} handleUrlSubmit={handleUrlSubmit} loading={loading} agentCompanyId={agentCompanyId} setAgentCompanyId={setAgentCompanyId} />}
               {mode === 'create' && currentStep === 1 && <AnalyzePanel analysis={analysis} recovery={analysisRecovery} loading={loading} onAnalyze={handleAnalyze} sessionId={sessionId} apiBase={API} />}
               {mode === 'create' && currentStep === 2 && <ConfigPanel config={config} setConfig={setConfig} analysis={analysis} loading={loading} onGenerate={handleGenerateStructure} templates={templates} selectedTemplate={selectedTemplate} setSelectedTemplate={setSelectedTemplate} designTemplates={designTemplates} selectedDesignTemplate={selectedDesignTemplate} setSelectedDesignTemplate={setSelectedDesignTemplate} sessionId={sessionId} onReuseInFilm={()=>{setStorytellingFilmSeed({title:String(config.title||analysis?.title||'Filme educativo').slice(0,160),audience:String(config.audience||'Adultos em treinamento').slice(0,300),goal:String(config.objectives||config.description||analysis?.summary||'Compreender e aplicar os conceitos do tema.').slice(0,1000),context:config.storytellingContext||''});setShowFilmStudio(true);}} />}
               {mode === 'create' && currentStep === 3 && <StructurePanel structure={structure} loading={loading} onApprove={handleGenerateStoryboard} progressMsg={storyboardProgressMsg} />}
+              {mode === 'create' && currentStep === 3 && structure?.didacticMode && <DidacticOrganizationReview sessionId={sessionId} structure={structure} onSaved={value=>{setStructure(value);setStoryboard(null);}} />}
               {mode === 'create' && currentStep === 4 && <StoryboardPanel storyboard={storyboard} loading={loading} onApprove={handleApproveStoryboard} onSubmitForApproval={handleSubmitForApproval} config={config} setConfig={setConfig} sessionId={sessionId} companies={companiesList} onDidacticPrepared={setStoryboard} />}
               {mode === 'create' && currentStep === 5 && <MediaConfigPanel storyboard={storyboard} mediaConfig={mediaConfig} setMediaConfig={setMediaConfig} loading={loading} onConfirm={handleSaveMediaConfig} heygenConfig={heygenConfig} setHeygenConfig={setHeygenConfig} bgConfig={bgConfig} setBgConfig={setBgConfig} sessionId={sessionId} globalTextColor={globalTextColor} setGlobalTextColor={setGlobalTextColor} globalFontSize={globalFontSize} setGlobalFontSize={setGlobalFontSize} globalAnimation={globalAnimation} setGlobalAnimation={setGlobalAnimation} isEditMode={!!editMediaProjectId} originalMediaConfig={originalMediaConfig} originalBgConfig={originalBgConfig} projectId={editMediaProjectId} selectedDesignTemplate={selectedDesignTemplate} setSelectedDesignTemplate={setSelectedDesignTemplate} useBrandLibrary={useBrandLibrary} setUseBrandLibrary={setUseBrandLibrary} brandLibraryMode={brandLibraryMode} setBrandLibraryMode={setBrandLibraryMode} brandLibraryCount={brandLibraryCount} brandLibraryCompanyId={agentCompanyId || authUser?.companyId}
                 onResumeBudget={recoveryId=>{setCurrentStep(6);handleGenerateCourse({resumePaidPlan:true,recoveryId});}}

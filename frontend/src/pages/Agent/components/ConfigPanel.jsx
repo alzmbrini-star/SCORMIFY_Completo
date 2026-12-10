@@ -56,6 +56,14 @@ export default function ConfigPanel({ config, setConfig, analysis, loading, onGe
     }
   }, [config.narrationEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  if(config.contentMode==='didactic_structuring')return <section className="space-y-3 border border-cyan-700 p-4 rounded">
+    <h2 className="font-semibold text-cyan-300">Configuração da Estruturação Didática</h2>
+    <p className="text-sm">O material-base não é reescrito. A apresentação usa hierarquia legível e recursos originais. Repreparar a estrutura local descarta a organização proposta anterior, mas mantém os arquivos e blocos; revise tudo novamente antes de gerar.</p>
+    <label className="block">Título do curso<Input value={config.title||''} onChange={e=>update('title',e.target.value)} className="bg-slate-800 border-slate-600" /></label>
+    {[['quiz','Quizzes'],['interactive_assessment','Avaliações com imagens'],['scenario','Cenários de decisão']].map(([key,label])=><label key={key} className="block"><input type="checkbox" checked={config.enabledResources?.[key]!==false} onChange={e=>update('enabledResources',{...config.enabledResources,[key]:e.target.checked})}/> {label}</label>)}
+    <label className="block">Questões por avaliação<Input type="number" min={1} max={10} value={config.assessmentQuestionCount||3} onChange={e=>update('assessmentQuestionCount',Math.max(1,Math.min(10,Number(e.target.value)||1)))} className="w-24 bg-slate-800" /></label>
+    <Button onClick={onGenerate} disabled={loading}>Repreparar estrutura local — sem chamar IA</Button>
+   </section>;
   return (
     <div className="space-y-4" data-testid="config-panel">
       <h2 className="text-lg font-semibold flex items-center gap-2"><Settings className="w-5 h-5 text-emerald-400" /> Configuração do Curso</h2>

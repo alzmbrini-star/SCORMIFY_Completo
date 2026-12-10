@@ -144,6 +144,7 @@ def quality_plan(project):
     media = _media(slides)
     patches, report = {}, []
     for i, slide in enumerate(slides):
+        if slide.get('didacticSourceBlocks'):continue  # Author-owned copy is not silently repaired.
         fallback = min(media, key=lambda pair: abs(pair[0]-i))[1] if media else ''
         fields = []
         for j, element in enumerate(slide.get('elements', [])):

@@ -25,6 +25,8 @@ from routes.projects_common import load_authorized_project
 logger = logging.getLogger("server")
 
 router = APIRouter(tags=["Agent"])
+from routes.didactic_structuring import register as register_didactic_structuring
+register_didactic_structuring(router)
 
 
 # =============================================================================
@@ -99,6 +101,7 @@ from services.astryx_appearance import Appearance as AstryxAppearance
 
 class AgentConfigUpdate(BaseModel):
     model_config = PydanticConfigDict(extra="allow")
+    contentMode: Literal['create','didactic_structuring'] = 'create'
     title: Optional[str] = None
     depth: Optional[str] = "intermediario"
     simulatorComplexity: Literal['guided','applied','advanced'] = 'guided'
@@ -844,6 +847,8 @@ async def _convert_api_extract(file_name: str, file_bytes: bytes, ext: str) -> s
 async def agent_analyze(session_id: str, background_tasks: BackgroundTasks, force: bool = False, resume: bool = False, request_id: Optional[str] = None, user: dict = Depends(require_agent_access)):
     """Step 1: Analyze content with AI (async background processing to avoid 504 timeout)."""
     s = await _owned_diagnostic_session(session_id,user)
+    if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
+        return {'status':'already_done','analysis':s.get('analysis') or {},'message':'Estruturação Didática usa a auditoria dos originais; não executa análise criativa de conteúdo.'}
     if (force or resume) and not request_id:raise HTTPException(400,'Atualize o Agente antes de confirmar uma nova tentativa.')
     if request_id:
         try:uuid.UUID(request_id)
@@ -917,6 +922,10 @@ async def agent_configure(session_id: str, data: AgentConfigUpdate, user: dict =
         raise HTTPException(404, "Session not found")
 
     config = data.model_dump(exclude_unset=True)
+    if config.get('contentMode')=='didactic_structuring' and (not s.get('didacticSources') or s.get('projectId')):
+        raise HTTPException(409,'Estruturação Didática exige os arquivos originais em um novo rascunho; não altera cursos existentes.')
+    if config.get('contentMode')=='didactic_structuring':
+        config.update(narrativeMode='standard',visualCourseMode='standard',narrationEnabled=False,didacticHighlights=False,lessonBlockSuggestions=False)
     from services.simulator_permissions import restrict_config
     config=restrict_config(config,user)
     await db.agent_sessions.update_one(
@@ -945,6 +954,11 @@ async def agent_generate_structure(session_id: str, request: Request, user: dict
         pass
 
     # If already structured, return cached result (unless forced redo).
+    if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
+        from services.didactic_structuring import build_structure
+        structure=build_structure(s.get('didacticSources') or [],s['config'])
+        await db.agent_sessions.update_one({'id':session_id,'projectId':None},{'$set':{'structure':structure,'storyboard':None,'didacticSourceApproval':None,'step':'structured'}})
+        return structure
     if (not force and s.get("structure")
             and s.get("step") in ("structured", "storyboarded", "generated")):
         from services.agent_language import normalize_structure_language
@@ -1047,6 +1061,11 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
         raise HTTPException(404, "Session not found")
     if not s.get("structure"):
         raise HTTPException(400, "Structure not generated yet")
+    if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
+        from services.didactic_structuring import build_storyboard
+        storyboard=build_storyboard(s['structure'],s['didacticSources'],s['documentExtraction']['assetProjectId'])
+        await db.agent_sessions.update_one({'id':session_id,'projectId':None},{'$set':{'storyboard':storyboard,'step':'storyboarded','didacticSourceApproval':None}})
+        return {'status':'done'}
     diagnostic_run = await db.simulator_diagnostic_runs.find_one({'_id': session_id, 'status': 'running',
         'updatedAt': {'$gt': datetime.now(timezone.utc)-timedelta(minutes=20)}})
     if diagnostic_run:
@@ -1295,7 +1314,7 @@ async def agent_generate_bg_image(data: dict):
 
 
 @router.get("/agent/sessions/by-project/{project_id}")
-async def agent_get_session_by_project(project_id: str):
+async def agent_get_session_by_project(project_id: str,user:dict=Depends(require_agent_access)):
     """Find the agent session associated with a project (for editing media of existing course)."""
     s = await db.agent_sessions.find_one(
         {"projectId": project_id},
@@ -1303,6 +1322,7 @@ async def agent_get_session_by_project(project_id: str):
     )
     if not s:
         raise HTTPException(404, "No agent session found for this project")
+    await _owned_diagnostic_session(s['id'],user)
     return s
 
 
@@ -1380,6 +1400,9 @@ async def media_config_chat(session_id: str, data: dict, user: dict = Depends(re
     if not s:
         raise HTTPException(404, "Session nao encontrada")
 
+    if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
+        await _owned_diagnostic_session(session_id,user)
+        raise HTTPException(409,'Use Ilustrações e atividades da Estruturação Didática; propostas e custos exigem revisão explícita.')
     storyboard = s.get("storyboard") or {}
     slides = storyboard.get("slides") or []
     if not slides:
@@ -2015,16 +2038,18 @@ async def apply_media_changes(session_id: str, data: dict, user: dict = Depends(
 
 
 @router.post("/agent/sessions/{session_id}/generate-slide-narration")
-async def agent_generate_slide_narration(session_id: str, data: dict):
+async def agent_generate_slide_narration(session_id: str, data: dict,user:dict=Depends(require_agent_access)):
     """Generate 3 narration script options for an agent storyboard slide."""
     from emergentintegrations.llm.chat import LlmChat, UserMessage
     emergent_key = os.environ.get('OPENAI_API_KEY', '').strip() or os.environ.get('EMERGENT_LLM_KEY', '').strip()
     if not emergent_key:
         raise HTTPException(500, "AI key not configured")
 
-    s = await db.agent_sessions.find_one({"id": session_id}, {"_id": 0})
+    s = await _owned_diagnostic_session(session_id,user)
     if not s:
         raise HTTPException(404, "Session not found")
+    if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
+        raise HTTPException(409,'Este modo não cria nova narração do material-base. Use as atividades e ilustrações com aprovação de custos.')
 
     storyboard = s.get("storyboard", {})
     slides = storyboard.get("slides", [])
@@ -2099,11 +2124,13 @@ Retorne exatamente 3 opções, separadas por "---". Cada opção deve conter APE
 
 
 @router.post("/agent/sessions/{session_id}/save-narration-config")
-async def agent_save_narration_config(session_id: str, data: dict):
+async def agent_save_narration_config(session_id: str, data: dict,user:dict=Depends(require_agent_access)):
     """Save per-slide narration configuration from the Storyboard screen."""
-    s = await db.agent_sessions.find_one({"id": session_id}, {"_id": 0})
+    s = await _owned_diagnostic_session(session_id,user)
     if not s:
         raise HTTPException(404, "Session not found")
+    if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
+        raise HTTPException(409,'Narração criativa não está habilitada sobre o original neste modo.')
 
     narration_slides = data.get("narrationSlides", {})
     narration_voice_id = data.get("narrationVoiceId", "")
@@ -2124,11 +2151,13 @@ async def agent_save_narration_config(session_id: str, data: dict):
 
 
 @router.post("/agent/sessions/{session_id}/save-type-overrides")
-async def agent_save_type_overrides(session_id: str, data: dict):
+async def agent_save_type_overrides(session_id: str, data: dict,user:dict=Depends(require_agent_access)):
     """Save slide type overrides from the Storyboard screen (e.g., avatar_scene -> content)."""
-    s = await db.agent_sessions.find_one({"id": session_id}, {"_id": 0})
+    s = await _owned_diagnostic_session(session_id,user)
     if not s:
         raise HTTPException(404, "Session not found")
+    if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
+        raise HTTPException(409,'O tipo do bloco original é protegido; revise módulos e atividades no fluxo de Estruturação Didática.')
 
     type_overrides = data.get("typeOverrides", {})
 
@@ -2237,8 +2266,12 @@ async def approve_generation_budget(session_id: str, request: Request, user: dic
     approval = {'id': str(uuid.uuid4()), 'revision': revision(s, media), 'quote': current,
                 'ceilingBrl': float(ceiling), 'approvedAt': datetime.now(timezone.utc).isoformat(),
                 'approvedBy': user.get('user_id') or user.get('id')}
-    result = await db.agent_sessions.update_one({'id': session_id, 'projectId': None, 'step': s.get('step')},
-                                                {'$set': {'generationBudgetApproval': approval}})
+    changes={'$set': {'generationBudgetApproval': approval}}
+    if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
+        from services.approved_budgets import snapshot
+        changes['$push']={'approvedCostHistory':snapshot('agent_sessions',s,current,
+            {'quoteId':current['id'],'revision':approval['revision'],'ceilingBrl':approval['ceilingBrl'],'userId':approval['approvedBy']},approval['approvedAt'])}
+    result = await db.agent_sessions.update_one({'id': session_id, 'projectId': None, 'step': s.get('step')},changes)
     if not result.modified_count: raise HTTPException(409, 'A sessão mudou; confira antes de aprovar.')
     return {'approved': True, 'approvalId': approval['id'], 'ceilingBrl': approval['ceilingBrl']}
 
@@ -2251,6 +2284,15 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
         raise HTTPException(404, "Session not found")
     if not s.get("storyboard"):
         raise HTTPException(400, "Storyboard not generated yet")
+    if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
+        from services.didactic_structuring import validate
+        try:validate(s,approved=True)
+        except ValueError as exc:raise HTTPException(409,str(exc))
+        from services.didactic_structuring import validate_media
+        try:validate_media(s,s.get('mediaConfig') or {})
+        except ValueError as exc:raise HTTPException(409,str(exc))
+        if not s.get('generationBudgetApproval'):
+            raise HTTPException(409,'Aprove o orçamento em reais na etapa Mídia antes de gerar atividades ou imagens.')
     from services.agent_block_motion import approved_settings
     try:approved_settings(s)
     except ValueError as exc:raise HTTPException(409,str(exc))
@@ -2283,6 +2325,8 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
     # Server-side only: the project deleted after a successful "replace"
     # regeneration. Always taken from the session, never from the client.
     replace_project_id = s.get("projectId") if mode == "replace" else None
+    if replace_project_id and (s.get('config') or {}).get('contentMode')=='didactic_structuring':
+        raise HTTPException(409,'Estruturação Didática cria somente cursos novos; seus cursos existentes são preservados.')
     if replace_project_id and (s.get('config') or {}).get('lessonBlockSuggestions') is True:
         raise HTTPException(409,'A sugestão de pequenos blocos não substitui cursos existentes; crie um novo curso.')
 
@@ -2344,6 +2388,12 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
                     previous=_s.get('generationPaidOperations') if recovery else None,
                     recovery=_s.get('generationRecoveryManifest') if recovery else None))
             config = _s.get("config", {})
+            if config.get('contentMode')=='didactic_structuring':
+                from services.didactic_structuring import validate
+                validate(_s,approved=True)
+                from services.didactic_structuring import validate_media
+                validate_media(_s,_s.get('mediaConfig') or {})
+                config={**config,'_sourceAssetProject':_s['documentExtraction']['assetProjectId']}
             from services.agent_block_motion import approved_settings
             lesson_block_plan=approved_settings(_s)
             if config.get('didacticHighlights') is True:
@@ -2408,6 +2458,9 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
                 brand_library_mode=(_s.get("brandLibraryMode") or config.get("brandLibraryMode") or "preferred"),
                 lesson_block_plan=lesson_block_plan,
             ))
+            if config.get('contentMode')=='didactic_structuring':
+                course_data['metadata']['didacticSources']=_s['didacticSources']
+                course_data['metadata']['didacticIllustrations']=_s.get('didacticIllustrations',[])
 
             if (course_data.get('metadata') or {}).get('guidedPath') or any(e.get('agentAssessment') for s in course_data.get('slides',[]) for e in s.get('elements',[])):
                 # Preserve the generated course before requesting paid images.
@@ -3253,12 +3306,13 @@ async def agent_narration_status(project_id: str, user: dict = Depends(require_a
     }
 
 @router.post("/agent/sessions/{session_id}/chat")
-async def agent_chat_endpoint(session_id: str, data: AgentChatMessage):
+async def agent_chat_endpoint(session_id: str, data: AgentChatMessage,user:dict=Depends(require_agent_access)):
     """Chat with the agent for adjustments."""
-    s = await db.agent_sessions.find_one({"id": session_id}, {"_id": 0})
+    s = await _owned_diagnostic_session(session_id,user)
     if not s:
         raise HTTPException(404, "Session not found")
-
+    if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
+        return {'response':'Na Estruturação Didática, revise módulos na Estrutura, consulte a proposta opcional com IA e seu orçamento, confirme origens no Storyboard e escolha imagens adicionais/atividades em Mídia. O Chat não reescreve o original nem gera atividades fora do orçamento.'}
     from services.ai_agent import agent_chat
     context = {"structure": s.get("structure"), "config": s.get("config"), "analysis": s.get("analysis")}
     response = await agent_chat(session_id, data.message, context)
@@ -5140,6 +5194,9 @@ async def update_storyboard_text(session_id: str, data: dict, request: Request, 
     s = await db.agent_sessions.find_one({"id": session_id}, {"_id": 0})
     if not s:
         raise HTTPException(404, "Session not found")
+    if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
+        await _owned_diagnostic_session(session_id,user)
+        raise HTTPException(409,'O texto original é protegido. Revise títulos e módulos na Estrutura; para corrigir o material-base, reenvie o original.')
 
     edits = data.get("edits", {})
     # edits = { "0": { "title": "...", "elements": [{"index": 0, "content": "..."}], "narrationScript": "..." }, ... }
@@ -5203,6 +5260,9 @@ async def storyboard_chat(session_id: str, data: dict, request: Request, user: d
     s = await db.agent_sessions.find_one({"id": session_id}, {"_id": 0})
     if not s:
         raise HTTPException(404, "Session not found")
+    if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
+        await _owned_diagnostic_session(session_id,user)
+        raise HTTPException(409,'Use a revisão da Estruturação Didática e seus orçamentos; o Chat não pode completar ou reescrever os blocos originais.')
 
     storyboard = s.get("storyboard")
     if not storyboard or not storyboard.get("slides"):

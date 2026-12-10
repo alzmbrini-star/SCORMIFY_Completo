@@ -29,6 +29,8 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
     config = session.get('config') or {}
     slides = (session.get('storyboard') or {}).get('slides') or []
     media = media_config if media_config is not None else session.get('mediaConfig') or {}
+    from services.didactic_structuring import validate_media
+    validate_media(session,media)
     quantities = {'content_image': 0, 'assessment_image': 0, 'scenario_image': 0,
                   'scenario_text': 0, 'assessment_text': 0, 'narration_character': 0,
                   'leonardo_image': 0}
@@ -37,6 +39,7 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
     for index, slide in enumerate(slides):
         selected = media.get(str(index), {})
         kind = selected.get('type', 'ai_image')
+        if slide.get('didacticSourceBlocks'):kind=selected.get('type','none')
         eligible = (slide.get('type', 'content') in ('content', 'title')
                     and not any(slide.get(k) for k in ('guidedActivity', 'assessmentActivity', 'sourceImageOnly'))
                     and (slide.get('type') != 'title' or str(index) in media))
@@ -44,7 +47,7 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
             if kind == 'ai_image': quantities['content_image'] += 1
             elif kind == 'leonardo': quantities['leonardo_image'] += 1
             elif kind in ('kling', 'heygen', 'heygem'): unknown.append('Mídia paga: ' + kind)
-        if slide.get('type') == 'scenario':
+        if slide.get('type') == 'scenario' and not (slide.get('derivedActivity')=='scenario' and selected.get('scenarioEnabled') is False):
             quantities['scenario_text'] += 1
             quantities['scenario_image'] += 1
         options = media_options(slide, selected)

@@ -9,7 +9,8 @@ import math
 from datetime import datetime,timezone
 
 SOURCES={'educational_films':'Filme educativo','music_jobs':'Música IA',
-         'slidekiln_jobs':'SlideKiln','ppt_assessment_drafts':'Avaliações finais PPT'}
+         'slidekiln_jobs':'SlideKiln','ppt_assessment_drafts':'Avaliações finais PPT',
+         'didactic_organization_runs':'Organização didática IA','agent_sessions':'Agente educacional'}
 
 def number(value):
     try:value=float(value)
@@ -38,6 +39,7 @@ def snapshot(source,doc,quote,approval,at,company_id=None,legacy=False):
             'exchange':fx,'legacy':legacy}
 
 def legacy_snapshot(source,doc):
+    if source in ('agent_sessions','didactic_organization_runs'):return None
     if source=='educational_films':
         approval=doc.get('budgetApproval') or {}
         if not approval.get('at'):return None
@@ -68,9 +70,11 @@ async def report(db,start=None,end=None):
             'approvedCostHistory':1,'approvedAt':1,'approval':1,'budgetApproval':1,'quote':1,'budget':1,'revision':1}
     for source in SOURCES:
         try:
-            cursor=db[source].find({'$or':[{'approvedCostHistory.0':{'$exists':True}},
+            query={'$or':[{'approvedCostHistory.0':{'$exists':True}},
                 {'approvedAt':{'$exists':True}},{'approval.approvedAt':{'$exists':True}},
-                {'budgetApproval.at':{'$exists':True}}]},fields)
+                {'budgetApproval.at':{'$exists':True}}]}
+            if source in ('agent_sessions','didactic_organization_runs'):query={'approvedCostHistory.0':{'$exists':True}}
+            cursor=db[source].find(query,fields)
             async for doc in cursor:
                 unique={}
                 old=legacy_snapshot(source,doc)

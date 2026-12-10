@@ -43,7 +43,10 @@ class PaidPlan:
                 and extra.get('afterOperations') == previous):
             self.limits['assessment_text'] = self.limits.get('assessment_text', 0) + 1
         self.limits['image'] = sum(self.limits.get(k, 0) for k in ('content_image', 'assessment_image', 'scenario_image'))
-        self.rates = {'image': Decimal(str(quote['pricing']['contextual_image']['unitUsd'])),
+        image_rate=(quote.get('pricing') or {}).get('contextual_image')
+        image_count=sum(self.limits.get(k,0) for k in ('content_image','assessment_image','scenario_image'))
+        if image_count and not image_rate:raise ValueError('Falta a tarifa verificada das imagens; revise o orçamento antes de enviar.')
+        self.rates = {'image': Decimal(str(image_rate['unitUsd'])) if image_rate else Decimal(0),
                       **{k: Decimal(str(quote['pricing'][k]['unitUsd'])) for k in ('scenario_text', 'assessment_text') if k in quote['pricing']}}
         self.ceiling = Decimal(str(approval['ceilingBrl'])) / Decimal(str(quote['exchange']['rate']))
         self.counts = {}

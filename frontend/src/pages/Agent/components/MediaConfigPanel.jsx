@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import MediaAssessmentOptions, {assessmentMediaSummary} from './MediaAssessmentOptions';
 import RemainingCostCard from './RemainingCostCard';
+import DidacticMediaPanel from './DidacticMediaPanel';
 import {AstryxAppearanceButton} from '../../../components/AstryxAppearanceDialog';
 import { getApiUrl } from '../../../utils/apiUrl';
 import { authHeaders } from '../../../contexts/AuthContext';
@@ -928,6 +929,7 @@ export default function MediaConfigPanel({ storyboard, mediaConfig, setMediaConf
 
   if (!storyboard?.slides) return null;
   const assessmentSummary=assessmentMediaSummary(storyboard,mediaConfig);
+  if(storyboard.didacticMode)return <DidacticMediaPanel storyboard={storyboard} mediaConfig={mediaConfig} setMediaConfig={setMediaConfig} sessionId={sessionId} onConfirm={onConfirm} loading={loading} onResumeBudget={onResumeBudget}/>;
 
   return (
     <div className="space-y-4" data-testid="media-config-panel">
