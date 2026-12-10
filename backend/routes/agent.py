@@ -2404,8 +2404,9 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
             global_text_color = _s.get("globalTextColor", "")
             global_font_size = _s.get("globalFontSize", "")
             global_animation = _s.get("globalAnimation", "")
-            title = config.get("title", _s.get("analysis", {}).get("title", "Curso Gerado por IA"))
-            desc = config.get("description", _s.get("analysis", {}).get("summary", ""))
+            from services.agent_project_metadata import project_metadata
+            metadata = project_metadata(_s)
+            title, desc = metadata['name'], metadata['description']
 
             from models import Project
             project = Project(**({'id': recovery['projectId']} if recovery else {}), name=title, description=desc)
