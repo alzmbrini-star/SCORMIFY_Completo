@@ -22,12 +22,18 @@ def test_saved_documents_get_only_an_idempotent_style_without_replacing_objects(
     assert fixed.count('data-pptx-shape=')==original.count('data-pptx-shape=')
     assert fixed.count('<img')==original.count('<img') and fixed.count('<table')==original.count('<table')
     assert fixed.count('class="additional"')==int(illustration)
+    assert '.additional>figcaption{display:none!important}' in fixed
 
 
 def test_other_html_and_activities_are_exactly_unchanged():
     for raw in [None,'','<html><p>Texto</p></html>','<html><script id="assessment-data">{}</script></html>',
                 '<html><div data-didactic-pptx="1" style="aspect-ratio:1920/1080"></div></html>']:
         assert fit_pptx_document(raw)==raw
+
+def test_previous_viewport_style_is_updated_without_touching_illustration_or_source():
+    fixed=fit_pptx_document(legacy(True))
+    old=fixed.replace('.additional>figcaption{display:none!important}', '.additional>figcaption{font-size:20px}')
+    assert fit_pptx_document(old)==fixed
 
 
 def test_frontend_and_export_styles_are_identical():

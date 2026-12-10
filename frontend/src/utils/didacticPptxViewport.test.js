@@ -8,6 +8,7 @@ test('fits saved source and keeps extra image side by side without changing sour
  expect(fitPptxDocument(fixed)).toBe(fixed);
  expect(fixed).toContain('100cqh * 1.77777777778');
  expect(fixed).toContain('minmax(0,.43fr)');
+ expect(fixed).toContain('.additional>figcaption{display:none!important}');
 });
 test.each(['page','fit'])('Editor and preview wrappers do not reinstate scrolling or fixed stage: %s',mode=>{
  const fixed=sanitizeHtmlForDisplay(resolveHtmlAssetUrls(raw,'https://backend.test'));
