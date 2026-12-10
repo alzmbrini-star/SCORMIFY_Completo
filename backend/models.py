@@ -199,6 +199,11 @@ class GlobalAudio(BaseModel):
 
 class CourseMetadata(BaseModel):
     model_config = ConfigDict(extra="allow")
+
+    @field_validator('description', mode='before')
+    @classmethod
+    def empty_description(cls, value):
+        return '' if value is None else value
     
     title: str = "Untitled Course"
     description: str = ""
@@ -227,6 +232,11 @@ class Course(BaseModel):
     updatedAt: datetime = Field(default_factory=now_utc)
 
 class Project(BaseModel):
+    @field_validator('description', mode='before')
+    @classmethod
+    def empty_description(cls, value):
+        return '' if value is None else value
+
     model_config = ConfigDict(extra="allow")
     
     id: str = Field(default_factory=generate_id)

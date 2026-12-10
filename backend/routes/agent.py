@@ -2404,7 +2404,7 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
             global_text_color = _s.get("globalTextColor", "")
             global_font_size = _s.get("globalFontSize", "")
             global_animation = _s.get("globalAnimation", "")
-            from services.agent_project_metadata import project_metadata
+            from services.agent_project_metadata import project_metadata,with_project_description
             metadata = project_metadata(_s)
             title, desc = metadata['name'], metadata['description']
 
@@ -2459,6 +2459,7 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
                 brand_library_mode=(_s.get("brandLibraryMode") or config.get("brandLibraryMode") or "preferred"),
                 lesson_block_plan=lesson_block_plan,
             ))
+            course_data=with_project_description(course_data,desc)
             if config.get('contentMode')=='didactic_structuring':
                 course_data['metadata']['didacticSources']=_s['didacticSources']
                 course_data['metadata']['didacticIllustrations']=_s.get('didacticIllustrations',[])

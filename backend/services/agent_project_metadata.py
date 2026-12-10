@@ -12,3 +12,10 @@ def project_metadata(session):
         'name': text(config.get('title'), analysis.get('title'), structure.get('courseTitle'), default='Curso Gerado por IA'),
         'description': text(config.get('description'), analysis.get('summary'), structure.get('courseDescription')),
     }
+
+
+def with_project_description(course, description):
+    metadata={**(course.get('metadata') or {})}
+    if metadata.get('description') is None:
+        metadata['description']=description
+    return {**course,'metadata':metadata}
