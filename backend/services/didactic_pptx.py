@@ -6,9 +6,11 @@ Only known geometry is rendered; unsupported content remains blocking.
 import html
 import re
 import math
+from pathlib import Path
 from pptx.oxml.ns import qn
 
 ASSET='__DIDACTIC_ASSET__/'
+FIT_JS=Path(__file__).with_name('export_assets').joinpath('didactic-pptx-fit.js').read_text(encoding='utf-8')
 
 def child(node,name):
     return node.find(qn('a:'+name)) if node is not None else None
@@ -52,6 +54,7 @@ class Canvas:
         def margin(key,default):
             return self.unit(int(margins.get(key,default))) if margins is not None else self.unit(default)
         anchor=margins.get('anchor','t') if margins is not None else 't'
+        wrapping='pre' if props is not None and props.get('wrap')=='none' else 'pre-wrap'
         css='box-sizing:border-box;width:100%;height:100%;overflow:visible;display:flex;flex-direction:column;justify-content:'+{'ctr':'center','b':'end'}.get(anchor,'start')+';'
         css+='padding:'+ ' '.join(margin(k,d) for k,d in [('tIns' if cell_props is None else 'marT',45720),('rIns' if cell_props is None else 'marR',91440),('bIns' if cell_props is None else 'marB',45720),('lIns' if cell_props is None else 'marL',91440)])+';'
         paragraphs=[]
@@ -66,7 +69,7 @@ class Canvas:
                 weight='700' if attr('b','0')=='1' or 'SemiBold' in family or 'Bold' in family else '500' if 'Medium' in family else '300' if 'Light' in family else '400'
                 family=family.replace(' SemiBold','').replace(' Medium','').replace(' Light','').replace(' Bold','')
                 fg=fill(rpr,fill(default,'#172744'))
-                return 'font-family:'+html.escape(family,quote=True)+',Arial,sans-serif;font-size:'+self.unit(size)+';font-weight:'+weight+';color:'+fg+';font-style:'+('italic' if attr('i','0')=='1' else 'normal')+';text-decoration:'+('underline' if attr('u','none') not in ('none','0') else 'none')+';'
+                return 'font-family:'+html.escape(family,quote=True)+',Arial,sans-serif;font-size:'+self.unit(size)+';font-weight:'+weight+';color:'+fg+';letter-spacing:'+self.unit(int(attr('spc','0'))*127)+';font-style:'+('italic' if attr('i','0')=='1' else 'normal')+';text-decoration:'+('underline' if attr('u','none') not in ('none','0') else 'none')+';'
             pieces=[]
             for run in paragraph:
                 tag=run.tag.rsplit('}',1)[-1]
@@ -81,8 +84,8 @@ class Canvas:
             spacing='margin:'+self.unit(int(before.get('val'))*127 if before is not None else 0)+' 0 '+self.unit(int(after.get('val'))*127 if after is not None else 0)+';'
             bullet=child(ppr,'buChar')
             if bullet is not None:pieces.insert(0,'<span style="'+font(default)+'">'+html.escape(bullet.get('char','•'))+' </span>')
-            paragraphs.append('<p style="'+spacing+'padding:0;white-space:pre-wrap;text-align:'+align+';line-height:'+line_height+';">'+(''.join(pieces) or '<br>')+'</p>')
-        return '<div style="'+css+'">'+''.join(paragraphs)+'</div>'
+            paragraphs.append('<p style="'+font(default if default is not None else child(paragraph,'endParaRPr'))+spacing+'flex:none;padding:0;white-space:'+wrapping+';text-align:'+align+';line-height:'+line_height+';">'+(''.join(pieces) or '<br>')+'</p>')
+        return '<div data-pptx-text="true" style="'+css+'">'+''.join(paragraphs)+'</div>'
     def shape(self,shape):
         sp=shape._element.find(qn('p:spPr'))
         geom=child(sp,'prstGeom');preset=geom.get('prst','rect') if geom is not None else 'rect'

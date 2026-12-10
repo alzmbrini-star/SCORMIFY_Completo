@@ -50,6 +50,16 @@ def test_native_shapes_and_table_stay_with_their_source_slide_without_providers(
     assert '/api/projects/new_project/assets/' in rendered and 'data-didactic-pptx' in rendered
     assert source['sha256']==before
 
+def test_preview_and_export_use_identical_isolated_text_fit_runtime():
+    from services.didactic_pptx import FIT_JS
+    root=Path(__file__).resolve().parents[2]
+    frontend=(root/'frontend/src/lib/didacticPptxFit.js').read_text(encoding='utf-8')
+    assert frontend.split('String.raw`',1)[1].rsplit('`;',1)[0].strip()==FIT_JS.strip()
+    s=make(deck(1));sl=s['storyboard']['slides'][0]
+    rendered=content_elements(sl,'project','assets_test')[0]['htmlContent']
+    assert FIT_JS in rendered and 'data-pptx-text' in rendered
+    assert 'transform:scale' not in FIT_JS and 'requestAnimationFrame' in FIT_JS
+
 def test_auto_modules_use_three_original_slides_not_object_count():
     s=make(deck(7));assert [len([sl for sl in m['slides'] if sl.get('pptxLayout')]) for m in s['structure']['modules']]==[3,3,1]
     validate(s)
