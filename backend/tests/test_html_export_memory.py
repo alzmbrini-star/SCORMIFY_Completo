@@ -177,13 +177,14 @@ def test_gridfs_upload_receives_file_not_a_full_bytes_copy(tmp_path):
         async def __anext__(self): raise StopAsyncIteration
     class Bucket:
         def find(self, query): return Cursor()
-        async def upload_from_stream(self,name,stream):
+        async def upload_from_stream(self,name,stream,metadata=None):
             assert hasattr(stream,'fileno') and not isinstance(stream,io.BytesIO)
-            assert stream.read(4)==b'data'
+            assert stream.read(4)==b'<htm'
+            assert metadata['integrity']['slides']==1
             self.stream=stream
-    bucket=Bucket();namespace={'exports_bucket':bucket,'logger':logging.getLogger('test'),'os':os,'io':io}
+    bucket=Bucket();namespace={'exports_bucket':bucket,'logger':logging.getLogger('test'),'os':os,'io':io,'asyncio':asyncio}
     exec(compile(ast.Module(body=[function],type_ignores=[]),str(source),'exec'),namespace)
-    path=tmp_path/'file.html';path.write_bytes(b'data')
+    path=tmp_path/'file.html';path.write_bytes(b'<html><body><script>var courseData = {"slides":[{}]};</script></body></html>')
     asyncio.run(namespace['save_export_to_gridfs'](str(path),'file.html'))
     assert bucket.stream.closed
 

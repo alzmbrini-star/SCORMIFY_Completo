@@ -2517,9 +2517,15 @@ var CoursePlayer = (function() {
 // Load course on page ready
 document.addEventListener('DOMContentLoaded', function() {
     var exportToken = window.__SCORMIFY_EXPORT_TOKEN__ || '';
+    var phase='network';
     fetch('course.json' + (exportToken ? '?v=' + encodeURIComponent(exportToken) : ''))
-        .then(function(response) { return response.json(); })
+        .then(function(response) {
+            if(!response.ok){phase='http';throw new Error('O LMS respondeu HTTP '+response.status+' para course.json.');}
+            phase='json';return response.json();
+        })
         .then(function(data) { 
+            if(!data||!Array.isArray(data.slides)||!data.slides.length)throw new Error('Dados sem slides válidos.');
+            phase='render';
             CoursePlayer.load(data);
             // Initialize quiz controller with questions
             if (typeof QuizController !== 'undefined') {
@@ -2530,5 +2536,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 AiTutor.init(data.tutorConfig);
             }
         })
-        .catch(function(error) { console.error('Failed to load course:', error); });
+        .catch(function(error) {
+            console.error('Failed to load course:', error);
+            var message=phase==='http'?error.message:phase==='json'?'O arquivo está incompleto ou não contém JSON válido.':phase==='render'?'Os dados foram recebidos, mas o primeiro slide não pôde ser iniciado.':'A conexão, a sessão ou a política do LMS impediu a leitura dos dados. Não é possível continuar com um curso vazio.';
+            window.dispatchEvent(new CustomEvent('scormify:course-load-error',{detail:{phase:phase,message:message}}));
+        });
 });

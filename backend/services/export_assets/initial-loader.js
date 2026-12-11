@@ -5,7 +5,7 @@
     if (!overlay || window.ScormifyInitialLoader) return;
     var bar = document.getElementById('scormify-loader-bar');
     var percent = document.getElementById('scormify-loader-percent');
-    var finished = false, lastProgress = 0, stableAt = 0, signature = '', startedAt = Date.now();
+    var finished = false, courseFailed = false, lastProgress = 0, stableAt = 0, signature = '', startedAt = Date.now();
     var images = new WeakMap(), frameListeners = new WeakSet(), loadedFrames = new WeakSet();
     var ids = new WeakMap(), nextId = 1, timer;
     var message = document.createElement('p');
@@ -42,6 +42,13 @@
     }
     button('Tentar novamente', function () { window.location.reload(); });
     button('Continuar mesmo assim', function () { finish(true); });
+    window.addEventListener('scormify:course-load-error',function(event){
+        courseFailed=true;
+        message.textContent='Não foi possível carregar os dados do curso (course.json). '+((event.detail||{}).message||'Confira se o pacote foi extraído integralmente e se o LMS permite ler seus arquivos.');
+        actions.hidden=false;actions.style.display='flex';
+        // Hiding the loader cannot repair a missing course; do not offer a blank page.
+        if(actions.children[1])actions.children[1].hidden=true;
+    });
     function id(node) { if (!ids.has(node)) ids.set(node, nextId++); return ids.get(node); }
     function imageState(image) {
         if (!image.complete) return 'pending';
@@ -85,7 +92,7 @@
         });
     }
     function tick() {
-        if (finished) return;
+        if (finished || courseFailed) return;
         var root = document.getElementById('slide-container') || document.getElementById('slide-elements') || document.getElementById('slide-canvas') || document.querySelector('main section, article section, section.sp-slide, section[data-slide-index]');
         var elapsed = Date.now() - startedAt;
         if (root && root.children.length) {

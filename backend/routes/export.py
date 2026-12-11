@@ -195,17 +195,15 @@ def _cleanup_old_exports(exports_dir: str, max_age_hours: int = 24, max_total_by
 
 
 async def save_export_to_gridfs(file_path: str, filename: str):
-    try:
-        cursor = exports_bucket.find({"filename": filename})
-        async for grid_file in cursor:
-            await exports_bucket.delete(grid_file._id)
-        # GridFS consumes a file-like source in chunks. Do not duplicate the
-        # complete offline course in bytes + BytesIO after generating it.
-        with open(file_path, "rb") as source:
-            await exports_bucket.upload_from_stream(filename, source)
-        logger.info(f"Saved export to GridFS: {filename} ({os.path.getsize(file_path)} bytes)")
-    except Exception as e:
-        logger.warning(f"GridFS save failed (non-fatal): {e}")
+    from services.export_integrity import validate_export
+    receipt=await asyncio.to_thread(validate_export,file_path)
+    with open(file_path,"rb") as source:
+        ident=await exports_bucket.upload_from_stream(filename,source,metadata={'integrity':receipt})
+    # Never delete the previous complete version before the new upload succeeds.
+    cursor=exports_bucket.find({'filename':filename,'_id':{'$ne':ident}})
+    async for grid_file in cursor:await exports_bucket.delete(grid_file._id)
+    logger.info('Saved validated export to GridFS: %s (%s bytes)',filename,receipt['bytes'])
+    return receipt
 
 
 async def cleanup_old_gridfs_exports(max_age_hours: int = 24):
@@ -234,23 +232,37 @@ async def cleanup_old_gridfs_exports(max_age_hours: int = 24):
 
 
 async def get_export_from_gridfs(filename: str, dest_path: str) -> bool:
+    temporary=None;stream=None
     try:
+        from services.export_integrity import validate_export,InvalidExport
         cursor = exports_bucket.find({"filename": filename}, limit=1).sort("uploadDate", -1)
         grid_file = await cursor.next()
         stream = await exports_bucket.open_download_stream(grid_file._id)
         Path(dest_path).parent.mkdir(parents=True, exist_ok=True)
-        total = 0
-        with open(dest_path, "wb") as f:
+        temporary=Path(dest_path).with_name(Path(dest_path).name+'.restore-'+uuid.uuid4().hex+'.part')
+        total=0
+        with temporary.open('xb') as f:
             while chunk := await stream.read(64 * 1024):
                 f.write(chunk)
                 total += len(chunk)
-        logger.info(f"Restored export from GridFS: {filename} ({total} bytes)")
+        if total!=grid_file.length:raise InvalidExport('Recuperação do arquivo interrompida; tamanho divergente.')
+        receipt=await asyncio.to_thread(validate_export,temporary,kind=Path(dest_path).suffix.lower())
+        expected=(getattr(grid_file,'metadata',None) or {}).get('integrity') or {}
+        if expected and (expected.get('bytes')!=receipt['bytes'] or expected.get('sha256')!=receipt['sha256']):raise InvalidExport('Checksum da exportação recuperada diverge do original.')
+        os.replace(temporary,dest_path)
+        logger.info(f"Restored validated export from GridFS: {filename} ({total} bytes)")
         return True
     except StopAsyncIteration:
         return False
     except Exception as e:
         logger.warning(f"GridFS retrieve failed: {e}")
         return False
+    finally:
+        if stream is not None:
+            import inspect
+            closed=stream.close()
+            if inspect.isawaitable(closed):await closed
+        if temporary is not None:temporary.unlink(missing_ok=True)
 
 
 # SCORM Export
@@ -509,13 +521,12 @@ async def _run_scorm_export_job(
 
         await update_job(job_id, {"progress": 90, "message": "Persistindo no GridFS..."})
 
+        from services.export_integrity import validate_export
+        validation=await asyncio.to_thread(validate_export,zip_path,expected_slides=len(project_doc['course']['slides']))
         # Persist to GridFS — must complete BEFORE the user clicks the download
         # link or they'd hit a 404 since the file might have been swept by the
         # cleanup. With the async-job pattern, we have time to do this here.
-        try:
-            await save_export_to_gridfs(zip_path, export_filename)
-        except Exception as gfs_err:
-            logger.warning(f"GridFS persist failed (non-fatal, file still on disk): {gfs_err}")
+        await save_export_to_gridfs(zip_path,export_filename)
 
         # Schedule old GridFS cleanup as fire-and-forget
         asyncio.create_task(cleanup_old_gridfs_exports(24))
@@ -526,6 +537,7 @@ async def _run_scorm_export_job(
             'filename': export_filename,
             'mode': 'single_page' if use_single_page else 'traditional',
             'warnings': export_warnings,
+            'validation': validation,
         }
         jobs[job_id]['status'] = 'completed'
         jobs[job_id]['progress'] = 100
@@ -1108,12 +1120,12 @@ async def _run_html_export_job(
 
         await notify({"progress": 80, "message": "Salvando arquivo..."})
 
-        await notify({"progress": 90, "message": "Persistindo..."})
 
-        try:
-            await save_export_to_gridfs(str(html_path), filename)
-        except Exception as gfs_err:
-            logger.warning(f"GridFS persist failed (non-fatal, file still on disk): {gfs_err}")
+        from services.export_integrity import validate_export
+        await notify({'progress':85,'message':'Validando integridade do HTML e dos dados do curso...'})
+        validation=await asyncio.to_thread(validate_export,html_path,expected_slides=len(project_doc['course']['slides']))
+        await notify({"progress": 90, "message": "Persistindo arquivo validado..."})
+        await save_export_to_gridfs(str(html_path),filename)
 
         asyncio.create_task(cleanup_old_gridfs_exports(24))
 
@@ -1122,6 +1134,7 @@ async def _run_html_export_job(
             'filename': filename,
             'mode': 'single_page' if use_single_page else 'traditional',
             'warnings': export_warnings,
+            'validation': validation,
         }
         completion_message = (
             'HTML pronto com avisos' if export_warnings else 'HTML pronto'
@@ -2115,6 +2128,8 @@ async def serve_export(filename: str, preview: str = None):
     By default forces download. Pass ?preview=1 to render inline (used for
     in-browser testing of HTML exports).
     Falls back to MongoDB GridFS if the file is not on local disk."""
+    from services.export_integrity import validate_export,InvalidExport
+    if Path(filename).name!=filename or filename in ('.','..'):raise HTTPException(400,'Nome de exportação inválido.')
     file_path = EXPORTS_DIR / filename
 
     # If not on local disk, try to restore from GridFS
@@ -2123,6 +2138,14 @@ async def serve_export(filename: str, preview: str = None):
         if not restored:
             raise HTTPException(status_code=404, detail="File not found")
 
+    try:receipt=await asyncio.to_thread(validate_export,file_path)
+    except InvalidExport as exc:
+        # A partial legacy recovery must never be offered as a completed file.
+        # Keep the old file untouched until an atomic verified restore succeeds.
+        restored=await get_export_from_gridfs(filename,str(file_path))
+        if not restored:raise HTTPException(409,'Arquivo incompleto ou corrompido. Recupere a exportação usando as mídias salvas; o curso não foi alterado.') from exc
+        receipt=await asyncio.to_thread(validate_export,file_path)
+    headers={'ETag':'"'+receipt['sha256']+'"','X-Export-SHA256':receipt['sha256'],'X-Export-Bytes':str(receipt['bytes']),'Cache-Control':'private, no-store'}
     # Determine media type based on file extension
     if filename.endswith('.html'):
         media_type = 'text/html'
@@ -2137,5 +2160,5 @@ async def serve_export(filename: str, preview: str = None):
 
     # preview=1 → inline (renders in-browser); otherwise → forced download
     if preview:
-        return FileResponse(file_path, media_type=media_type)
-    return FileResponse(file_path, filename=filename, media_type=media_type)
+        return FileResponse(file_path, media_type=media_type,headers=headers)
+    return FileResponse(file_path, filename=filename, media_type=media_type,headers=headers)
