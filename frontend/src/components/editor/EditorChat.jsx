@@ -23,7 +23,7 @@ export function practiceCreationRequest(message){
  * Aesthetic Analyzer so the existing "Reverter" button also undoes
  * these changes.
  */
-export default function EditorChat({ projectId, currentSlideId, selectedElementId, onCourseUpdate, onClose, beforePracticePrepare, courseState }) {
+export default function EditorChat({ projectId, currentSlideId, selectedElementId, onCourseUpdate, onClose, beforePracticePrepare, courseState, expanded, onToggleExpanded }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -140,11 +140,12 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
   };
 
   return (
-    <div className="flex flex-col h-full" data-testid="editor-chat">
-      <div className="px-3 py-2 border-b border-slate-800 flex items-center gap-2">
+    <div className="flex flex-col h-full min-h-0 min-w-0" data-testid="editor-chat">
+      <div className="pl-3 pr-12 py-2 border-b border-slate-800 flex items-center flex-wrap gap-2 shrink-0">
         <Sparkles className="w-4 h-4 text-violet-400" />
         <span className="text-sm font-semibold text-white">Chat com Agente IA</span>
         <Badge className="bg-emerald-900/30 text-emerald-300 text-[9px] ml-auto">Editor</Badge>
+        {onToggleExpanded&&<Button variant="outline" size="sm" aria-label={expanded?'Reduzir Chat':'Ampliar Chat'} onClick={onToggleExpanded}>{expanded?'Reduzir Chat':'Ampliar Chat'}</Button>}
         {onClose && (
           <Button variant="ghost" size="sm" onClick={onClose} className="h-7 w-7 p-0">
             <X className="w-4 h-4" />
@@ -154,7 +155,7 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
 
       <div className="px-3 py-2 border-b border-slate-800 text-xs"><Button size="sm" variant="outline" disabled={sending} onClick={()=>practiceAction('recover')}>Recuperar prévia salva — sem IA</Button>{practiceJob?.state==='running'&&<p role="status" className="text-teal-200 mt-1">Preparação em andamento. Acompanhando a mesma consulta, sem repetir IA. Pode recuperar após reabrir o Chat.</p>}</div>
 
-      <ScrollArea className="flex-1" ref={scrollRef}>
+      <ScrollArea className="flex-1 min-h-0 min-w-0" ref={scrollRef}>
         <div className="p-3 space-y-3">
           {messages.length === 0 ? (
             <div className="space-y-3">
@@ -188,7 +189,7 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
                     <Sparkles className="w-3 h-3 text-violet-300" />
                   </div>
                 )}
-                <div className={`max-w-[85%] rounded-lg px-3 py-2 text-xs leading-relaxed ${
+                <div className={`${m.textPreview?.kind==='practice'?'w-full min-w-0':'max-w-[85%]'} rounded-lg px-3 py-2 text-xs leading-relaxed ${
                   m.role === 'user'
                     ? 'bg-cyan-900/30 text-cyan-100 border border-cyan-700/30'
                     : m.error

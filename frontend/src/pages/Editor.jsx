@@ -372,6 +372,7 @@ export default function Editor() {
   const [showAestheticsPanel, setShowAestheticsPanel] = useState(false);
   const [aestheticsExpanded, setAestheticsExpanded] = useState(false);
   const [showEditorChat, setShowEditorChat] = useState(false);
+  const [editorChatExpanded, setEditorChatExpanded] = useState(false);
   const [showSinglePagePreview, setShowSinglePagePreview] = useState(false);
   const [klingEditorStatus, setKlingEditorStatus] = useState(null);
 
@@ -2957,13 +2958,17 @@ export default function Editor() {
         <Sheet open={showEditorChat} onOpenChange={setShowEditorChat}>
           <SheetContent
             side="right"
-            className="w-[400px] bg-slate-950 border-slate-800 p-0 overflow-hidden"
+            className="bg-slate-950 border-slate-800 p-0 overflow-hidden"
+            style={{width:editorChatExpanded?'100vw':'min(100vw, 760px)',maxWidth:'none'}}
+            data-testid="editor-chat-sheet"
             aria-describedby={undefined}
           >
             <SheetHeader className="sr-only">
               <SheetTitle>Chat com Agente IA</SheetTitle>
             </SheetHeader>
             <EditorChat
+              expanded={editorChatExpanded}
+              onToggleExpanded={() => setEditorChatExpanded(value => !value)}
               projectId={currentProject?.id}
               currentSlideId={currentSlide?.id}
               selectedElementId={selectedElementId}

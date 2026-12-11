@@ -8,6 +8,7 @@ jest.mock('sonner',()=>({toast:{success:jest.fn()}}));
 jest.mock('../ui/button',()=>({Button:({children,variant,size,...props})=><button {...props}>{children}</button>}));
 jest.mock('../ui/textarea',()=>({Textarea:props=><textarea {...props}/>}));
 jest.mock('../ui/badge',()=>({Badge:({children,...props})=><span {...props}>{children}</span>}));
+jest.mock('../ui/dialog',()=>{const React=require('react'),State=React.createContext(null);return {Dialog:({open,onOpenChange,children})=><State.Provider value={{open,onOpenChange}}>{children}</State.Provider>,DialogTitle:({children})=><h2>{children}</h2>,DialogContent:({children,onInteractOutside,...props})=>{const s=React.useContext(State);return s.open?<div role="dialog" {...props} onKeyDown={e=>{if(e.key==='Escape')s.onOpenChange(false);}}>{children}</div>:null;}};});
 jest.mock('../ui/scroll-area',()=>{const React=require('react');return {ScrollArea:React.forwardRef(({children,...props},ref)=><div ref={ref} {...props}>{children}</div>)};});
 let container,root;
 beforeEach(()=>{container=document.createElement('div');document.body.append(container);root=createRoot(container);HTMLElement.prototype.scrollTo=jest.fn();global.fetch=jest.fn();});
@@ -16,6 +17,23 @@ const practicePreview={id:'pause-preview',kind:'practice',warnings:['Conteúdos 
 const practiceOffer={id:'offer',sources:[{sourceSlideId:'s',index:0,title:'Escuta',sourceKind:'texto editável'}],skipped:[]};
 const click=async(text)=>act(async()=>[...container.querySelectorAll('button')].find(b=>b.textContent===text).click());
 const ok=data=>({ok:true,json:async()=>data});
+test('expanded review keeps local edits and navigation when returning to Chat, without network writes',async()=>{
+ const second={...practicePreview.rows[0],sourceSlideId:'s2',topic:'Limites',field:'Após slide 2'};
+ fetch.mockResolvedValue(ok({reply:'Recuperada',ops:[],textPreview:{...practicePreview,rows:[...practicePreview.rows,second]}}));
+ const updated=jest.fn(),toggle=jest.fn();await act(async()=>root.render(<EditorChat projectId="p" onCourseUpdate={updated} onToggleExpanded={toggle}/>));
+ await click('Ampliar Chat');expect(toggle).toHaveBeenCalledTimes(1);expect(fetch).not.toHaveBeenCalled();
+ await click('Recuperar prévia salva — sem IA');await click('Abrir revisão ampliada');
+ expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+ await click('Próxima pausa →');expect(container.querySelector('[aria-label="Assunto da pausa no Editor"]').value).toBe('Limites');
+ const area=container.querySelector('[aria-label="Feedback da pausa no Editor"]');
+ await act(async()=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(area,'Explique o acordo e confirme as responsabilidades.');area.dispatchEvent(new Event('input',{bubbles:true}));});
+ await click('Voltar ao Chat');expect(container.querySelector('[role="dialog"]')).toBeNull();
+ expect(container.querySelector('[aria-label="Feedback da pausa no Editor"]').value).toContain('confirme as responsabilidades');
+ expect(container.querySelector('[aria-label="Assunto da pausa no Editor"]').value).toBe('Limites');
+ expect(container.querySelector('[aria-label="Aprovar pausas no curso existente"]').disabled).toBe(true);
+ await click('Abrir revisão ampliada');await act(async()=>container.querySelector('[role="dialog"]').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
+ expect(container.querySelector('[role="dialog"]')).toBeNull();expect(fetch).toHaveBeenCalledTimes(1);expect(updated).not.toHaveBeenCalled();
+});
 test('saved practice preview recovers without consent or AI and does not refresh the course',async()=>{
  const saved=jest.fn(),updated=jest.fn();fetch.mockResolvedValue(ok({reply:'Prévia recuperada',ops:[],textPreview:practicePreview}));
  await act(async()=>root.render(<EditorChat projectId="p" beforePracticePrepare={saved} courseState={{slides:[{id:'s'}]}} onCourseUpdate={updated}/>));
