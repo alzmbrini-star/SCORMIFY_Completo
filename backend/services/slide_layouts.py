@@ -68,11 +68,14 @@ def layout_css(layout):
     if layout=='split':base+='.ax-viewport>.ax-grid{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important}.ax-viewport-text{order:0}.ax-viewport>.ax-grid>.astryx-card{order:1}'
     elif layout=='visual':base+='.ax-viewport>.ax-grid{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important}.ax-viewport-text{order:1}.ax-viewport>.ax-grid>.astryx-card{order:0}'
     elif layout in ('banner','reading'):
-        base+='.ax-viewport>.ax-grid{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,.35fr) minmax(0,1fr)!important}.ax-viewport-text{order:1}.ax-viewport>.ax-grid>.astryx-card{order:0}' if layout=='banner' else '.ax-viewport>.ax-grid{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr) minmax(0,.32fr)!important;max-width:1120px;width:100%;margin-inline:auto}.ax-viewport-text{order:0}.ax-viewport>.ax-grid>.astryx-card{order:1}'
+        base+='.ax-viewport>.ax-grid{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,.8fr) minmax(0,1fr)!important}.ax-viewport-text{order:1}.ax-viewport>.ax-grid>.astryx-card{order:0}' if layout=='banner' else '.ax-viewport>.ax-grid{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr) minmax(0,.8fr)!important;max-width:1440px;width:100%;margin-inline:auto}.ax-viewport-text{order:0}.ax-viewport>.ax-grid>.astryx-card{order:1}'
     elif layout=='cards':base+='.ax-viewport>.ax-grid{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)!important}.ax-reading>.ax-copy{margin-bottom:16px}.ax-reading .ax-copy>ul,.ax-reading .ax-copy>ol{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;list-style-position:inside;padding:0}.ax-reading .ax-copy>ul>li,.ax-reading .ax-copy>ol>li{padding:16px!important;border:1px solid var(--ax-border,#94a3b8);border-radius:12px;background:var(--ax-surface,#ffffff18);margin:0!important;min-width:0}'
     elif layout=='cover':base+='.ax-viewport>.ax-grid{display:block!important}.ax-viewport>.ax-grid>.astryx-card{position:absolute!important;inset:0;z-index:0}.ax-viewport-text{position:relative;z-index:1;width:58%;height:100%;padding:20px;box-sizing:border-box;border-radius:16px;background:var(--ax-appearance-bg,#f4f7fc);box-shadow:0 0 24px #0002}.ax-viewport>.ax-grid>.astryx-card .ax-picture{width:100%!important;height:100%!important}.ax-viewport>.ax-grid>.astryx-card .ax-picture img{object-fit:cover!important}'
     if layout=='reading':base+='.ax-viewport>.ax-viewport-text{max-width:1120px;width:100%;margin-inline:auto}'
     base+='@media(max-width:700px){.ax-viewport>.ax-grid{display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr) minmax(0,.4fr)!important;gap:12px!important}.ax-viewport-text{order:0;width:100%;padding:0}.ax-viewport>.ax-grid>.astryx-card{order:1;position:static!important}.ax-reading .ax-copy>ul,.ax-reading .ax-copy>ol{grid-template-columns:minmax(0,1fr)}}'
+    if layout in ('banner','reading'):
+        rows='minmax(0,.8fr) minmax(0,1fr)' if layout=='banner' else 'minmax(0,1fr) minmax(0,.8fr)'
+        base+='@media(max-width:700px){.ax-viewport>.ax-grid{grid-template-rows:'+rows+'!important}.ax-viewport-text{order:'+('1' if layout=='banner' else '0')+'}.ax-viewport>.ax-grid>.astryx-card{order:'+('0' if layout=='banner' else '1')+'}}'
     return base
 
 def document_layout(raw,layout):
@@ -101,8 +104,8 @@ def transform(slide,layout,index=0):
         if images:
             tx,ty,tw,th=.06,.08,.45,.84;ix,iy,iw,ih=.55,.08,.39,.84
             if choice=='visual':tx,tw,ix,iw=.57,.37,.06,.47
-            elif choice=='banner':tx,ty,tw,th=.06,.44,.88,.49;ix,iy,iw,ih=.06,.05,.88,.34
-            elif choice=='reading':tx,ty,tw,th=.16,.05,.68,.61;ix,iy,iw,ih=.24,.71,.52,.23
+            elif choice=='banner':tx,ty,tw,th=.06,.51,.88,.43;ix,iy,iw,ih=.06,.05,.88,.41
+            elif choice=='reading':tx,ty,tw,th=.12,.05,.76,.45;ix,iy,iw,ih=.12,.55,.76,.39
             elif choice=='cover':tx,ty,tw,th=.08,.12,.52,.76;ix,iy,iw,ih=0,0,1,1
             else:pass
             image=images[0];image.update(x=ix*width,y=iy*height,width=iw*width,height=ih*height)
