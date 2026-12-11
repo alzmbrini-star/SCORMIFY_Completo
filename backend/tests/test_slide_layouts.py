@@ -3,7 +3,7 @@ from datetime import datetime,timezone
 from pathlib import Path
 from types import SimpleNamespace
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException,Request
 from services.slide_layouts import LayoutRequest,CATALOG,eligible,transform,plan,preview,token,agent_token,check_agent_approval,apply_agent,storyboard_project
 
 def native():
@@ -75,13 +75,13 @@ def handlers(db):
     source=Path(__file__).resolve().parents[1]/'routes/projects_crud.py'
     tree=ast.parse(source.read_text(encoding='utf-8'))
     nodes=[n for n in tree.body if isinstance(n,ast.AsyncFunctionDef) and n.name in ('slide_layout_preview','slide_layout_apply')]
-    for n in nodes:n.decorator_list=[];n.args.defaults=[ast.Constant(None)]
+    for n in nodes:n.decorator_list=[];n.args.defaults=[ast.Constant(None)]*(2 if n.name=='slide_layout_preview' else 1)
     async def authorized(pid,user):
         if user.get('denied'):raise HTTPException(403,'Denied')
         return db.project
     def role(user):
         if user.get('viewer'):raise HTTPException(403,'Viewer')
-    ns={'db':db,'LayoutRequest':LayoutRequest,'HTTPException':HTTPException,'_astryx_editor':role,'load_authorized_project':authorized,'now_utc':lambda:datetime.now(timezone.utc)}
+    ns={'db':db,'LayoutRequest':LayoutRequest,'Request':Request,'HTTPException':HTTPException,'_astryx_editor':role,'load_authorized_project':authorized,'now_utc':lambda:datetime.now(timezone.utc)}
     exec(compile(ast.fix_missing_locations(ast.Module(body=nodes,type_ignores=[])),str(source),'exec'),ns)
     return ns
 

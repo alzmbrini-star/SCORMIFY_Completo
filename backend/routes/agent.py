@@ -1056,14 +1056,15 @@ async def approve_lesson_blocks(session_id:str,data:dict,user:dict=Depends(requi
 
 
 @router.post('/agent/sessions/{session_id}/slide-layouts/{action}')
-async def agent_slide_layouts(session_id:str,action:str,data:LayoutRequest,user:dict=Depends(require_agent_access)):
+async def agent_slide_layouts(session_id:str,action:str,data:LayoutRequest,user:dict=Depends(require_agent_access),request:Request=None):
     from services.slide_layouts import storyboard_project,preview,agent_token
     session=await _owned_diagnostic_session(session_id,user)
     if action not in ('preview','apply'):raise HTTPException(404,'Ação inválida.')
     if not (session.get('storyboard') or {}).get('slides'):raise HTTPException(422,'Prepare e salve o Storyboard antes de revisar os layouts.')
     if session.get('step') in ('generating_course','generating_media'):raise HTTPException(409,'Aguarde a tarefa em andamento antes de alterar a composição.')
     project=storyboard_project(session['storyboard'],session.get('config') or {})
-    try:result=preview(project,data)
+    from routes.export import _get_external_url
+    try:result=preview(project,data,_get_external_url(request))
     except ValueError as exc:raise HTTPException(422,str(exc))
     revision=agent_token(session)
     result['fingerprint']=hashlib.sha256((revision+data.layout+json.dumps(data.slideIds)).encode()).hexdigest()

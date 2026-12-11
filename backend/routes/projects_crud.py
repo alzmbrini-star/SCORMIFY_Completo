@@ -118,14 +118,15 @@ from services.slide_layouts import LayoutRequest
 
 
 @router.post('/projects/{project_id}/slide-layouts/preview')
-async def slide_layout_preview(project_id:str,data:LayoutRequest,user:dict=Depends(require_auth)):
+async def slide_layout_preview(project_id:str,data:LayoutRequest,user:dict=Depends(require_auth),request:Request=None):
     _astryx_editor(user)
     await load_authorized_project(project_id,user)
     raw=await db.projects.find_one({'id':project_id},{'_id':0})
     if not raw:raise HTTPException(404,'Projeto não encontrado.')
     from services.slide_layouts import preview
     import asyncio
-    try:return await asyncio.to_thread(preview,raw,data)
+    from routes.export import _get_external_url
+    try:return await asyncio.to_thread(preview,raw,data,_get_external_url(request))
     except ValueError as exc:raise HTTPException(422,str(exc))
 
 

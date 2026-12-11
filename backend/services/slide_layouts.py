@@ -134,12 +134,31 @@ def plan(project,layout,ids):
             changes[f'course.slides.{i}']=transformed;previews.append(transformed)
     return changes,rows,previews
 
-def preview(project,data):
+def preview_media(slide,backend_url):
+    """Resolve saved API media before JSON embedding; never fetch or mutate source."""
+    from urllib.parse import urlsplit
+    base=backend_url.rstrip('/')
+    origin=urlsplit(base)
+    if origin.scheme not in ('http','https') or not origin.netloc:return copy.deepcopy(slide)
+    def resolve(value):
+        if isinstance(value,dict):return {k:resolve(v) for k,v in value.items()}
+        if isinstance(value,list):return [resolve(v) for v in value]
+        if not isinstance(value,str):return value
+        if value.startswith('__B64__:'):
+            raw,encoded=unpack(value)
+            return '__B64__:'+base64.b64encode(resolve(raw).encode()).decode()
+        if re.match(r'^/api/(?:projects/|assets/)',value):return base+value
+        # Raw HTML attributes, srcset candidates and CSS url() references. External
+        # URLs/data URIs and all scripts/animation markup otherwise remain intact.
+        return re.sub(r'([\"\'(\s])(/api/(?:projects/|assets/))',lambda m:m[1]+base+m[2],value)
+    return resolve(slide)
+
+def preview(project,data,backend_url=''):
     changes,rows,slides=plan(project,data.layout,data.slideIds)
     document=''
     if slides:
         from services.html_exporter import generate_html_template
-        selected=copy.deepcopy(slides[min(data.previewIndex,len(slides)-1)])
+        selected=preview_media(slides[min(data.previewIndex,len(slides)-1)],backend_url)
         selected['order']=0
         document=generate_html_template('Prévia do layout',{'slides':[selected]},selected.get('width') or 1920,selected.get('height') or 820,enable_vlibras=False)
     return {'rows':rows,'eligible':len(slides),'fingerprint':token(project,data.layout,data.slideIds),'html':document,'previewIndex':min(data.previewIndex,max(0,len(slides)-1)),'catalog':CATALOG}
