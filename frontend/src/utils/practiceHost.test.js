@@ -44,3 +44,30 @@ test('single-page data URL frames use the same authenticated handshake as srcdoc
  const host=api.mount(plan,{preview:true});window.dispatchEvent(new MessageEvent('message',{source:iframe.contentWindow,data:{type:'scormify-practice-answer',id:'p1',answer:1,token:'data-url'}}));
  expect(posted.mock.calls.pop()[0].report).toMatchObject({answered:1,percent:100});host.destroy();iframe.remove();
 });
+
+test.each(['HTML','SCORM'])('%s resume hides legacy feedback but keeps topic history and first attempt',format=>{
+ const iframe=document.createElement('iframe');iframe.setAttribute('srcdoc','<script id="practice-data" type="application/json">{"id":"p1","courseKey":"course"}</script>');document.body.append(iframe);
+ const posted=jest.spyOn(iframe.contentWindow,'postMessage');
+ const saved={p1:{first:false,last:true,count:2,token:'old'}};
+ const key='practice-course:course:r1:'+(format==='SCORM'?'learner':'local');
+ let suspend=JSON.stringify({other:{keep:true},practicePauses:{revision:'r1',state:saved}});
+ localStorage.setItem(key,JSON.stringify(saved));
+ const lms={LMSGetValue:k=>k==='cmi.core.student_id'?'learner':suspend,LMSSetValue:jest.fn((k,v)=>{suspend=v;return 'true';}),LMSCommit:jest.fn(()=> 'true')};
+ if(format==='SCORM')window.ScormAPI={isInitialized:()=>true,getAPI:()=>lms};
+ const host=api.mount(plan);
+ const send=data=>window.dispatchEvent(new MessageEvent('message',{source:iframe.contentWindow,data:{id:'p1',...data}}));
+ send({type:'scormify-practice-ready'});
+ let result=posted.mock.calls.pop()[0];expect(result.state.p1).toBeUndefined();
+ expect(result.report).toMatchObject({answered:1,percent:0,latestPercent:100});
+ expect(JSON.parse(localStorage.getItem(key))).toEqual(saved);expect(lms.LMSSetValue).not.toHaveBeenCalled();
+ send({type:'scormify-practice-answer',answer:9,token:'invalid'});
+ expect(posted.mock.calls.pop()[0].state.p1).toBeUndefined();
+ send({type:'scormify-practice-answer',answer:1,token:'current'});
+ result=posted.mock.calls.pop()[0];expect(result.state.p1).toEqual({first:false,last:true,count:3,token:'current'});
+ expect(result.report).toMatchObject({answered:1,percent:0,latestPercent:100});
+ send({type:'scormify-practice-ready'});
+ result=posted.mock.calls.pop()[0];expect(result.state.p1).toBeUndefined();expect(result.report.answered).toBe(1);
+ expect(JSON.parse(localStorage.getItem(key)).p1.count).toBe(3);
+ if(format==='SCORM')expect(JSON.parse(suspend).other).toEqual({keep:true});
+ host.destroy();iframe.remove();delete window.ScormAPI;
+});

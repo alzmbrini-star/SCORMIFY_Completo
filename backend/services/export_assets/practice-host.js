@@ -28,7 +28,11 @@
   function persist(){try{localStorage.setItem(key,JSON.stringify(engine.state()));storageOK=true;}catch(_){storageOK=false;}
    if(lms)try{var all=JSON.parse(lms.LMSGetValue('cmi.suspend_data')||'{}');if(!all||typeof all!=='object'||Array.isArray(all))throw Error();all.practicePauses={revision:plan.revision,state:engine.state()};var text=JSON.stringify(all);if(new TextEncoder().encode(text).length>3800)throw Error();lmsOK=String(lms.LMSSetValue('cmi.suspend_data',text))==='true'&&String(lms.LMSCommit(''))==='true';}catch(_){lmsOK=false;}
   }
-  function send(frame,id){frame.contentWindow.postMessage({type:'scormify-practice-state',id:id,state:engine.state(),report:engine.report(),warning:!storageOK?'O navegador não confirmou a gravação das respostas.':!lmsOK?'O LMS não confirmou a retomada das pausas. Mantenha esta janela aberta.':''},'*');}
+  // Stored outcomes belong to the topic report, not to a new visit's feedback.
+  // Mask the current item until this document submits, including legacy widgets
+  // already saved in courses. Never erase or change the persisted engine state.
+  var revealed=new WeakSet();
+  function send(frame,id){var visible=engine.state();if(!revealed.has(frame))delete visible[id];frame.contentWindow.postMessage({type:'scormify-practice-state',id:id,state:visible,report:engine.report(),warning:!storageOK?'O navegador não confirmou a gravação das respostas.':!lmsOK?'O LMS não confirmou a retomada das pausas. Mantenha esta janela aberta.':''},'*');}
   var frames=new WeakMap();
   function frameSpec(f){var raw=f.getAttribute('srcdoc')||'',src=f.getAttribute('src')||'',prior=frames.get(f);if(prior&&prior.raw===raw&&prior.src===src)return prior.spec;
    try{if(!raw&&/^data:text\/html[^,]*;base64,/i.test(src)&&src.length<350000){var encoded=atob(src.slice(src.indexOf(',')+1));raw=new TextDecoder().decode(Uint8Array.from(encoded,function(c){return c.charCodeAt(0);}));}
@@ -37,7 +41,8 @@
   function trusted(event,id){return Array.from(document.querySelectorAll('iframe')).find(function(f){var spec=f.contentWindow===event.source&&frameSpec(f);return spec&&spec.id===id&&spec.courseKey===plan.key;});}
   function message(event){if(!active)return;var m=event.data;if(!m||!['scormify-practice-ready','scormify-practice-answer'].includes(m.type)||typeof m.id!=='string')return;var row=plan.rows.find(function(r){return r.id===m.id;}),frame=row&&trusted(event,m.id);if(!frame)return;
    initialize();
-   if(m.type==='scormify-practice-answer'&&engine.answer(m.id,m.answer,m.token))persist();
+   if(m.type==='scormify-practice-ready')revealed.delete(frame);
+   if(m.type==='scormify-practice-answer'&&engine.answer(m.id,m.answer,m.token)){revealed.add(frame);persist();}
    send(frame,m.id);
    document.querySelectorAll('iframe').forEach(function(f){if(f===frame)return;var spec=frameSpec(f);if(spec&&spec.courseKey===plan.key&&plan.rows.some(function(r){return r.id===spec.id;}))try{send(f,spec.id);}catch(_){}});
   }
