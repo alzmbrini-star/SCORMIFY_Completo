@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import re
+import uuid
 from pathlib import Path
 
 
@@ -32,22 +33,51 @@ def externalize_scorm_images(course, assets_dir):
                 for chunk in iter(lambda: stream.read(1024 * 1024), b''): digest.update(chunk)
             known[digest.hexdigest()] = path.name
     stats = {'references': 0, 'newFiles': 0, 'removedDataChars': 0}
+    def store(blocks, extension):
+        # Deferred media must stay bounded-memory too: copy decoded bytes, never
+        # expand an entire token into a giant base64 string just to decode it.
+        temporary = assets_dir / ('.scorm-image-' + uuid.uuid4().hex + '.part')
+        digest = hashlib.sha256()
+        try:
+            size = 0
+            with temporary.open('wb') as target:
+                for block in blocks:
+                    size += len(block)
+                    if size > 33 * 1024 * 1024: raise ValueError('Imagem acima do limite seguro.')
+                    digest.update(block); target.write(block)
+            if not size: raise ValueError('Imagem vazia.')
+            key = digest.hexdigest()
+            name = known.get(key)
+            if name is None:
+                name = 'scorm-image-' + key + extension
+                temporary.replace(assets_dir / name)
+                known[key] = name
+                stats['newFiles'] += 1
+            return name
+        finally:
+            temporary.unlink(missing_ok=True)
+    def file_chunks(path, encoded=False):
+        with Path(path).open('rb') as source:
+            for block in iter(lambda: source.read(48 * 1024), b''):
+                yield base64.b64decode(block, validate=True) if encoded else block
     def image(value):
         match = re.match(r'^data:(image/(?:png|jpeg|jpg|gif|webp|avif|bmp));base64,', value, re.I)
         if not match or len(value) > 44 * 1024 * 1024:
             return value
         try:
-            raw = base64.b64decode(value[match.end():], validate=True)
+            from services.export_media_stream import CURRENT
+            stream = CURRENT.get()
+            payload = value[match.end():]
+            deferred = stream.pattern.fullmatch(payload) if stream else None
+            if deferred:
+                kind, path = stream.entries[int(deferred[1])]
+                if kind not in ('file', 'literal_file'): return value
+                name = store(file_chunks(path, encoded=kind=='literal_file'), extensions[match.group(1).lower()])
+            else:
+                raw = base64.b64decode(payload, validate=True)
+                name = store([raw], extensions[match.group(1).lower()])
         except (ValueError, base64.binascii.Error):
             return value
-        if not raw: return value
-        digest = hashlib.sha256(raw).hexdigest()
-        name = known.get(digest)
-        if name is None:
-            name = 'scorm-image-' + digest + extensions[match.group(1).lower()]
-            (assets_dir / name).write_bytes(raw)
-            known[digest] = name
-            stats['newFiles'] += 1
         stats['references'] += 1
         stats['removedDataChars'] += len(value)
         return 'assets/' + name
