@@ -1,13 +1,13 @@
 import re
 from pathlib import Path
 from services.reading_scrollbars import SCROLLBAR_ID, SCROLLBAR_RULES, scrollbar_style
-from services.astryx_viewport import upgrade_astryx_viewport
+from services.astryx_viewport import upgrade_astryx_viewport,reading_margin_style
 from services.slidekiln import runtime_document
 
 def test_existing_astryx_runtime_gets_scrollbars_without_rebuilding_content():
     raw='<html><head></head><body><main data-astryx-lesson="1">Texto<img src="original.png"></main><script id="astryx-viewport-v2">original()</script></body></html>'
     fixed=upgrade_astryx_viewport(raw)
-    assert fixed.replace(scrollbar_style('.ax-agent *'),'')==raw
+    assert fixed.replace(scrollbar_style('.ax-agent *'),'').replace(reading_margin_style(),'')==raw
     assert upgrade_astryx_viewport(fixed)==fixed
 
 def test_slidekiln_scoped_document_upgrade_is_idempotent_and_preserves_authored_media():

@@ -4,6 +4,14 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+READING_MARGIN_ID='astryx-reading-end-margin-v1'
+READING_MARGIN_CSS='''.ax-reading>.ax-copy:last-child,
+.ax-reading>.ax-copy:last-child>:last-child,
+.ax-reading>.ax-copy:last-child>:last-child>:last-child{margin-bottom:0!important}'''
+
+def reading_margin_style():
+    return '<style id="'+READING_MARGIN_ID+'">'+READING_MARGIN_CSS+'</style>'
+
 @lru_cache(maxsize=1)
 def viewport_script():
     source=(Path(__file__).with_name('astryx_assets')/'viewport.js').read_text(encoding='utf-8')
@@ -19,6 +27,10 @@ def upgrade_astryx_viewport(document):
     from services.astryx_images import prepare_astryx_images
     document=prepare_astryx_images(document)
     if not re.search(r'data-astryx-lesson=["\']',document):return document
+    # Upgrade legacy v2 documents too, without replacing their animation runtime.
+    if 'id="'+READING_MARGIN_ID+'"' not in document:
+        snippet=reading_margin_style()
+        document=re.sub(r'</head\s*>',lambda m:snippet+m[0],document,count=1,flags=re.I) if re.search(r'</head\s*>',document,re.I) else snippet+document
     from services.reading_scrollbars import SCROLLBAR_ID, scrollbar_style
     if 'id="'+SCROLLBAR_ID+'"' not in document:
         snippet=scrollbar_style('.ax-agent *')

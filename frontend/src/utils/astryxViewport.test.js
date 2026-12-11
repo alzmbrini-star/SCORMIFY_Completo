@@ -1,4 +1,4 @@
-import {upgradeAstryxViewport,isAgentAstryxLesson} from './astryxViewport';
+import {upgradeAstryxViewport,isAgentAstryxLesson,readingMarginCss} from './astryxViewport';
 import {astryxViewportCss,astryxViewportRuntime} from './astryxViewportRuntime';
 test('display upgrade is scoped idempotent and preserves authored content',()=>{
  const raw='<html><head></head><body><main data-astryx-lesson="1"><p>Texto &amp; conteúdo</p><script>original()</script></main></body></html>';
@@ -12,6 +12,8 @@ test('existing viewport gets thin scrollbars without changing authored code',()=
  const fixed=upgradeAstryxViewport(raw);
  expect(fixed).toContain('scrollbar-width:thin');expect(fixed).toContain('width:6px;height:6px');
  expect(fixed).toContain('forced-colors:active');expect(fixed).toContain('<script id="astryx-viewport-v2">original()</script>');
+ expect(fixed).toContain('id="astryx-reading-end-margin-v1"');expect(fixed).toContain(readingMarginCss);
+ expect(readingMarginCss).not.toMatch(/overflow|display|height/);
  expect(upgradeAstryxViewport(fixed)).toBe(fixed);
 });
 test('old display runtime is replaced, leaving authored scripts untouched',()=>{

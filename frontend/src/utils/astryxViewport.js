@@ -1,6 +1,10 @@
 import {astryxViewportCss,astryxViewportRuntime} from './astryxViewportRuntime';
 import {prepareAstryxImages} from './astryxImages';
 import {scrollbarId,scrollbarStyle} from './readingScrollbars';
+export const readingMarginId='astryx-reading-end-margin-v1';
+export const readingMarginCss=`.ax-reading>.ax-copy:last-child,
+.ax-reading>.ax-copy:last-child>:last-child,
+.ax-reading>.ax-copy:last-child>:last-child>:last-child{margin-bottom:0!important}`;
 export function isAgentAstryxLesson(source) {
   if(typeof source!=='string')return false;
   if(source.startsWith('__B64__:')){try{source=atob(source.slice(8));}catch(_){return false;}}
@@ -17,6 +21,10 @@ export function upgradeAstryxViewport(source) {
   }
   source=prepareAstryxImages(source);
   if(!/data-astryx-lesson=["']/.test(source))return source;
+  if(!source.includes('id="'+readingMarginId+'"')){
+    const style='<style id="'+readingMarginId+'">'+readingMarginCss+'</style>';
+    source=/<\/head\s*>/i.test(source)?source.replace(/<\/head\s*>/i,m=>style+m):style+source;
+  }
   if(!source.includes('id="'+scrollbarId+'"')){
     const style=scrollbarStyle('.ax-agent *');
     source=/<\/head\s*>/i.test(source)?source.replace(/<\/head\s*>/i,m=>style+m):style+source;
