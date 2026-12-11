@@ -5,6 +5,7 @@ export default function EditorPracticeReview({preview,disabled,onAction}){
  function update(key,value){setRows(old=>old.map((r,i)=>i!==index?r:key==='topic'?{...r,topic:value}:{...r,spec:{...r.spec,[key]:value}}));setDirty(true);setConsent(false);}
  return <div className="space-y-3 min-w-0" data-testid="editor-practice-review">
   <p className="font-semibold text-teal-200">Pausas adicionais · revisão antes de incluir</p>
+  <div className="rounded border border-teal-800 p-2" data-testid="editor-practice-topics"><p className="font-semibold">Resumo por assunto · proposta</p>{Object.entries(rows.reduce((groups,row)=>{groups[row.topic]=(groups[row.topic]||0)+1;return groups;},{})).map(([topic,count])=><p key={topic}>{topic}: {count} pausa(s)</p>)}<p>Primeira tentativa, resultado atual e cobertura serão calculados por assunto após responder. Esta prévia não representa resultados de alunos.</p></div>
   <label className="block">Pausa da prévia<select aria-label="Pausa da prévia no Editor" className="w-full bg-slate-900 rounded border p-2" value={index} disabled={disabled} onChange={e=>setIndex(Number(e.target.value))}>{rows.map((r,i)=><option key={r.sourceSlideId} value={i}>{i+1}. {r.topic}</option>)}</select></label>
   {current&&<>
    <p>{original?.field}</p><details><summary>Conceito usado como fonte</summary><p className="whitespace-pre-wrap max-h-48 overflow-auto">{original?.before}</p></details>

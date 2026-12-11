@@ -1018,18 +1018,23 @@ async def editor_chat(project_id: str, data: dict, user: dict = Depends(require_
     if not message:
         raise HTTPException(400, "Mensagem vazia")
 
+    # Practice status/import must not rebuild presentation players or import the
+    # multi-provider LiteLLM stack just to read/save a pending author proposal.
+    from services.editor_practice_pauses import requested as practice_requested,handle as practice_handle
+    if data.get('practiceAction') or practice_requested(message):
+        from routes.projects_common import can_access_project
+        from services.editor_practice_jobs import single_text
+        raw=await db.projects.find_one({'id':project_id},{'_id':0})
+        if not raw or not can_access_project(user,raw):raise HTTPException(404,'Project not found')
+        if not (raw.get('course') or {}).get('slides'):raise HTTPException(400,'Curso sem slides para editar')
+        return await practice_handle(db,raw,user,data,single_text)
+
     from routes.projects_common import load_authorized_project
     project = await load_authorized_project(project_id, user)
 
     slides = (project.get("course") or {}).get("slides") or []
     if not slides:
         raise HTTPException(400, "Curso sem slides para editar")
-    from services.editor_practice_pauses import requested as practice_requested,handle as practice_handle
-    if data.get('practiceAction') or practice_requested(message):
-        from routes.projects_common import can_access_project
-        raw=await db.projects.find_one({'id':project_id},{'_id':0})
-        if not raw or not can_access_project(user,raw):raise HTTPException(404,'Project not found')
-        return await practice_handle(db,raw,user,data,_call_llm)
     from services.editor_didactic_chat import requested as didactic_requested,handle as didactic_handle
     if data.get('didacticAction') or any(data.get(k) is not None for k in ('lessonBlockDirection','lessonBlockDuration','lessonBlockStagger')) or didactic_requested(message):
         from routes.projects_common import can_access_project

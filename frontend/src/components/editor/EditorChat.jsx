@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { getApiUrl } from '../../utils/apiUrl';
 import DidacticPreview from './DidacticPreview';
 import EditorPracticeReview from './EditorPracticeReview';
+import EditorPracticeImport from './EditorPracticeImport';
 import { authHeaders } from '../../contexts/AuthContext';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
@@ -30,6 +31,9 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
   const inFlight=useRef(false);
   const [pendingOffer,setPendingOffer]=useState(null),[practiceConsent,setPracticeConsent]=useState(false);
   const practiceSaved=useRef(null),latestCourse=useRef(courseState);latestCourse.current=courseState;
+  const [practiceJob,setPracticeJob]=useState(null);
+  const jobTimer=useRef(null),mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;clearTimeout(jobTimer.current);};},[]);
   const scrollRef = useRef(null);
 
   useEffect(() => {
@@ -101,13 +105,24 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
   const practiceAction=async(action,reference,rows)=>{
     if(inFlight.current)return;inFlight.current=true;setSending(true);
     try{
-      if(action!=='cancel'&&practiceSaved.current!==null&&JSON.stringify(latestCourse.current)!==practiceSaved.current)throw Error('Você editou o curso após conferir as fontes. Salve suas edições e solicite outra prévia; nada será sobrescrito.');
-      const res=await fetch(`${API}/api/projects/${projectId}/editor-chat`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json',...authHeaders()},body:JSON.stringify({message:'Pausas para praticar',practiceAction:action,...(action==='prepare'?{offerId:reference,aiConsent:practiceConsent}:{previewId:reference,confirm:action==='confirm'}),...(rows?{rows}:{})})});
+      const actual=action==='prepare'?'start':action==='recover'?'status':action;
+      if(action==='recover'){
+        const before=latestCourse.current?JSON.stringify(latestCourse.current):null;
+        if(beforePracticePrepare)await beforePracticePrepare();
+        if(before!==null&&JSON.stringify(latestCourse.current)!==before)throw Error('O curso mudou durante o salvamento. Recupere novamente depois de salvar suas edições.');
+        practiceSaved.current=before;
+      }
+      if(!['cancel','status','recover'].includes(action)&&practiceSaved.current!==null&&JSON.stringify(latestCourse.current)!==practiceSaved.current)throw Error('Você editou o curso após conferir as fontes. Salve suas edições e solicite outra prévia; nada será sobrescrito.');
+      const payload={message:'Pausas para praticar',practiceAction:actual,...(action==='prepare'?{offerId:reference,aiConsent:practiceConsent}:action==='import'?{offerId:reference,proposal:rows}:{previewId:reference,confirm:action==='confirm'}),...(rows&&action!=='import'?{rows}:{})};
+      const res=await fetch(`${API}/api/projects/${projectId}/editor-chat`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json',...authHeaders()},body:JSON.stringify(payload)});
       const data=await res.json();if(!res.ok)throw Error(data.detail||'Não foi possível preparar as pausas.');
-      setMessages(prev=>[...prev,{role:'assistant',content:data.reply,ops:data.ops||[],textPreview:data.textPreview,at:Date.now()}]);
-      setPendingOffer(null);setPracticeConsent(false);setPendingPreview(data.textPreview?.id||null);
+      if(!mounted.current)return;
+      if(data.practiceJob?.state!=='running'||action!=='status')setMessages(prev=>[...prev,{role:'assistant',content:data.reply,ops:data.ops||[],textPreview:data.textPreview,at:Date.now()}]);
+      setPendingOffer(null);setPracticeConsent(false);setPendingPreview(data.textPreview?.id||null);setPracticeJob(data.practiceJob||null);
+      clearTimeout(jobTimer.current);
+      if(data.practiceJob?.state==='running')jobTimer.current=setTimeout(()=>{if(mounted.current)practiceAction('status');},3000);
       if(data.refreshRequired)onCourseUpdate?.();
-    }catch(e){setMessages(prev=>[...prev,{role:'assistant',content:`Erro: ${e.message}. Não repetiremos IA automaticamente.`,error:true,at:Date.now()}]);if(action==='prepare')setPendingOffer(null);}
+    }catch(e){clearTimeout(jobTimer.current);if(mounted.current)setMessages(prev=>[...prev,{role:'assistant',content:`Erro: ${e.message}. Use Recuperar prévia salva — sem IA para consultar o resultado, sem repetir geração.`,error:true,at:Date.now()}]);if(action==='prepare')setPendingOffer(null);}
     finally{inFlight.current=false;setSending(false);}
   };
 
@@ -136,6 +151,8 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
           </Button>
         )}
       </div>
+
+      <div className="px-3 py-2 border-b border-slate-800 text-xs"><Button size="sm" variant="outline" disabled={sending} onClick={()=>practiceAction('recover')}>Recuperar prévia salva — sem IA</Button>{practiceJob?.state==='running'&&<p role="status" className="text-teal-200 mt-1">Preparação em andamento. Acompanhando a mesma consulta, sem repetir IA. Pode recuperar após reabrir o Chat.</p>}</div>
 
       <ScrollArea className="flex-1" ref={scrollRef}>
         <div className="p-3 space-y-3">
@@ -185,6 +202,7 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
                     {m.practiceOffer.skipped.map((warning,j)=><p className="text-amber-200" key={j}>{warning}</p>)}
                     <label className="flex gap-2"><input type="checkbox" aria-label="Autorizar uma consulta IA para pausas" disabled={sending||pendingOffer!==m.practiceOffer.id} checked={pendingOffer===m.practiceOffer.id&&practiceConsent} onChange={e=>setPracticeConsent(e.target.checked)}/>Autorizo UMA consulta à IA de texto configurada, que pode consumir créditos. Não gera mídias nem aplica alterações.</label>
                     <Button disabled={sending||pendingOffer!==m.practiceOffer.id||!practiceConsent} onClick={()=>practiceAction('prepare',m.practiceOffer.id)}>Preparar prévia com IA</Button>
+                    <EditorPracticeImport disabled={sending||pendingOffer!==m.practiceOffer.id} onImport={proposal=>practiceAction('import',m.practiceOffer.id,proposal)}/>
                   </div>}
                   {m.textPreview?.kind==='practice'&&<EditorPracticeReview key={m.textPreview.id} preview={m.textPreview} disabled={sending||pendingPreview!==m.textPreview.id} onAction={(action,rows)=>practiceAction(action,m.textPreview.id,rows)}/>}
                   {m.textPreview&&m.textPreview.kind!=='practice'&&<div className="mt-2 space-y-2" data-testid="text-correction-preview">

@@ -16,6 +16,35 @@ const practicePreview={id:'pause-preview',kind:'practice',warnings:['Conteúdos 
 const practiceOffer={id:'offer',sources:[{sourceSlideId:'s',index:0,title:'Escuta',sourceKind:'texto editável'}],skipped:[]};
 const click=async(text)=>act(async()=>[...container.querySelectorAll('button')].find(b=>b.textContent===text).click());
 const ok=data=>({ok:true,json:async()=>data});
+test('saved practice preview recovers without consent or AI and does not refresh the course',async()=>{
+ const saved=jest.fn(),updated=jest.fn();fetch.mockResolvedValue(ok({reply:'Prévia recuperada',ops:[],textPreview:practicePreview}));
+ await act(async()=>root.render(<EditorChat projectId="p" beforePracticePrepare={saved} courseState={{slides:[{id:'s'}]}} onCourseUpdate={updated}/>));
+ await click('Recuperar prévia salva — sem IA');expect(saved).toHaveBeenCalledTimes(1);
+ expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({practiceAction:'status'});expect(updated).not.toHaveBeenCalled();
+ expect(container.querySelector('[aria-label="Aprovar pausas no curso existente"]').checked).toBe(false);
+});
+test('background preparation polls status only, never repeats the paid start',async()=>{
+ jest.useFakeTimers();
+ try{
+  fetch.mockResolvedValueOnce(ok({reply:'Fontes',ops:[],practiceOffer})).mockResolvedValueOnce(ok({reply:'Iniciada',ops:[],practiceJob:{id:'job',state:'running'}})).mockResolvedValueOnce(ok({reply:'Pronta',ops:[],textPreview:practicePreview}));
+  await act(async()=>root.render(<EditorChat projectId="p"/>));await click('Prepare Pausas para praticar no slide atual, com prévia');
+  await act(async()=>container.querySelector('[aria-label="Autorizar uma consulta IA para pausas"]').click());await click('Preparar prévia com IA');
+  expect(container.textContent).toContain('Acompanhando a mesma consulta');await act(async()=>jest.advanceTimersByTime(3000));
+  expect(fetch.mock.calls.map(c=>JSON.parse(c[1].body).practiceAction)).toEqual([undefined,'start','status']);
+  expect(container.querySelector('[data-testid="editor-practice-review"]')).not.toBeNull();
+ }finally{jest.useRealTimers();}
+});
+test('imports an already written JSON as pending preview without consent, paid calls or course refresh',async()=>{
+ const updated=jest.fn();fetch.mockResolvedValueOnce(ok({reply:'Fontes',ops:[],practiceOffer})).mockResolvedValueOnce(ok({reply:'Importada',ops:[],textPreview:practicePreview}));
+ await act(async()=>root.render(<EditorChat projectId="p" onCourseUpdate={updated}/>));await click('Prepare Pausas para praticar no slide atual, com prévia');
+ const proposal={version:1,courseTitle:'Empatia',slideCount:4,pauses:[{slideNumber:1,sourceTitle:'Escuta',topic:'Escuta',spec:practicePreview.rows[0].spec}]};
+ const file=container.querySelector('[aria-label="Arquivo da prévia de pausas (JSON)"]');
+ Object.defineProperty(file,'files',{value:[{size:900,text:async()=>JSON.stringify(proposal)}]});
+ await act(async()=>file.dispatchEvent(new Event('change',{bubbles:true})));
+ await click('Salvar prévia importada — sem IA');
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({practiceAction:'import',offerId:'offer',proposal});expect(updated).not.toHaveBeenCalled();
+ expect(container.querySelector('[aria-label="Aprovar pausas no curso existente"]').checked).toBe(false);
+});
 test('practice saves once, requires separate AI consent and approval, and refreshes once on confirmation',async()=>{
  const saved=jest.fn(),updated=jest.fn();
  fetch.mockResolvedValueOnce(ok({reply:'Fontes',ops:[],practiceOffer})).mockResolvedValueOnce(ok({reply:'Prévia',ops:[],textPreview:practicePreview})).mockResolvedValueOnce(ok({reply:'Incluídas',ops:[{type:'practice_pauses'}],refreshRequired:true}));
@@ -25,7 +54,7 @@ test('practice saves once, requires separate AI consent and approval, and refres
  expect([...container.querySelectorAll('button')].find(b=>b.textContent==='Preparar prévia com IA').disabled).toBe(true);
  await act(async()=>container.querySelector('[aria-label="Autorizar uma consulta IA para pausas"]').click());
  await click('Preparar prévia com IA');
- expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({practiceAction:'prepare',offerId:'offer',aiConsent:true});
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({practiceAction:'start',offerId:'offer',aiConsent:true});
  const confirm=[...container.querySelectorAll('button')].find(b=>b.textContent==='Confirmar inclusão das pausas');expect(confirm.disabled).toBe(true);
  await act(async()=>container.querySelector('[aria-label="Aprovar pausas no curso existente"]').click());
  await act(async()=>{confirm.click();confirm.click();});

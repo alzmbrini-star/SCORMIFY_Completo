@@ -20,6 +20,7 @@ def project():return {'id':'p','name':'Empatia original','course':{'metadata':{'
 
 class Store:
  def __init__(self):self.doc=project();self.calls=[]
+ async def find_one(self,*args):return copy.deepcopy(self.doc)
  async def update_one(self,query,update):
   self.calls.append((copy.deepcopy(query),copy.deepcopy(update)))
   missing=object()
@@ -182,3 +183,66 @@ def test_editor_tutor_explains_actual_consent_and_preservation():
  guide=' '.join(next(e for e in GUIDE if e['id']=='editor-practice-pauses')['steps'])
  for term in ('Chat','consulta','confirma','20','HTML','SCORM','vídeo','primeira','não','imagem'):
   assert term.lower() in guide.lower()
+
+def import_body():return {'version':1,'courseTitle':'Empatia','slideCount':4,'pauses':[{'slideNumber':1,'sourceTitle':'Observar','topic':'Mensagem e Julgamento','spec':SPEC}]}
+
+@pytest.mark.asyncio
+async def test_manual_import_and_recovery_preserve_full_course_and_never_call_ai():
+ store,db=database();ask=ask_for('s1');before=copy.deepcopy(store.doc['course'])
+ offer=await call(store,db,{'message':'Prepare Pausas para praticar em todo o curso'},ask)
+ data={'practiceAction':'import','offerId':offer['practiceOffer']['id'],'proposal':import_body()}
+ result=await call(store,db,data,ask);ident=result['textPreview']['id']
+ assert len(result['textPreview']['rows'])==1 and store.doc['course']==before
+ duplicate=await call(store,db,data,ask);assert duplicate['textPreview']['id']==ident
+ store.doc['editorPracticePreview']['expiresAt']='2000-01-01'
+ recovered=await call(store,db,{'practiceAction':'status'},ask)
+ assert recovered['textPreview']['id']==ident and store.doc['course']==before
+ ask.assert_not_awaited()
+ store.doc['course']['slides'][0]['title']='Edição posterior'
+ with pytest.raises(HTTPException) as exc:await call(store,db,{'practiceAction':'status'},ask)
+ assert exc.value.status_code==409
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('mutation',[lambda b:b.update(courseTitle='Outro curso'),lambda b:b.update(slideCount=5),lambda b:b['pauses'][0].update(sourceTitle='Outro título'),lambda b:b['pauses'][0].update(slideNumber=3),lambda b:b['pauses'][0]['spec'].update(correct=True)])
+async def test_import_rejects_wrong_course_source_or_schema_without_ai(mutation):
+ store,db=database();ask=ask_for('s1');before=copy.deepcopy(store.doc['course']);offer=await call(store,db,{'message':'Prepare Pausas para praticar em todo o curso'},ask)
+ body=copy.deepcopy(import_body());mutation(body)
+ with pytest.raises(HTTPException):await call(store,db,{'practiceAction':'import','offerId':offer['practiceOffer']['id'],'proposal':body},ask)
+ ask.assert_not_awaited();assert store.doc['course']==before
+
+@pytest.mark.asyncio
+async def test_async_start_returns_before_ai_then_status_recovers_without_restart():
+ from services.editor_practice_jobs import TASKS
+ store,db=database();gate=asyncio.Event()
+ async def slow(*a):await gate.wait();return ask_for('s1').return_value
+ ask=AsyncMock(side_effect=slow);offer=await call(store,db,{'message':'Prepare Pausas para praticar no slide 1'},ask)
+ started=await call(store,db,{'practiceAction':'start','offerId':offer['practiceOffer']['id'],'aiConsent':True},ask)
+ assert started['practiceJob']['state']=='running'
+ assert (await call(store,db,{'practiceAction':'status'},ask))['practiceJob']['state']=='running'
+ gate.set();await asyncio.gather(*list(TASKS))
+ assert (await call(store,db,{'practiceAction':'status'},ask))['textPreview']['kind']=='practice'
+ assert ask.await_count==1 and len(store.doc['course']['slides'])==4
+ with pytest.raises(HTTPException):await call(store,db,{'practiceAction':'start','offerId':offer['practiceOffer']['id'],'aiConsent':True},ask)
+
+@pytest.mark.asyncio
+async def test_failed_or_lost_async_job_is_never_replayed_by_status():
+ from services.editor_practice_jobs import TASKS
+ store,db=database();ask=AsyncMock(side_effect=asyncio.TimeoutError);offer=await call(store,db,{'message':'Prepare Pausas para praticar no slide 1'},ask)
+ await call(store,db,{'practiceAction':'start','offerId':offer['practiceOffer']['id'],'aiConsent':True},ask);await asyncio.gather(*list(TASKS))
+ assert (await call(store,db,{'practiceAction':'status'},ask))['practiceJob']['state']=='failed'
+ store.doc['editorPracticeJob'].update(state='running',until='2000-01-01')
+ assert (await call(store,db,{'practiceAction':'status'},ask))['practiceJob']['state']=='interrupted'
+ assert ask.await_count==1 and len(store.doc['course']['slides'])==4
+
+@pytest.mark.asyncio
+async def test_lightweight_provider_one_async_request_no_retry_or_litellm(monkeypatch):
+ import httpx
+ from services import editor_practice_jobs as jobs
+ monkeypatch.setenv('OPENAI_API_KEY','test-not-real');monkeypatch.setenv('OPENAI_TEXT_MODEL','gpt-4o')
+ count=[]
+ def transport(request):
+  count.append(json.loads(request.content));return httpx.Response(429,json={'error':'synthetic'})
+ original=httpx.AsyncClient
+ with patch.object(jobs.httpx,'AsyncClient',side_effect=lambda **kw:original(timeout=kw['timeout'],transport=httpx.MockTransport(transport))):
+  with pytest.raises(HTTPException):await jobs.single_text('system','user','test')
+ assert len(count)==1 and count[0]['response_format']=={'type':'json_object'}
