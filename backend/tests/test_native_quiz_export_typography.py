@@ -27,7 +27,7 @@ def test_scorm_packages_same_typography_before_quiz_controller():
     assert 'var questionFontSize = baseFontSize * 1.125;' in js
 
 
-@pytest.mark.parametrize('size,expected',[(20,'20'),(28,'28'),('20px','20'),(None,'16'),('bad','16'),(0,'16'),(500,'16')])
+@pytest.mark.parametrize('size,expected',[(24,'24'),(16,'16'),(20,'20'),(28,'28'),('20px','20'),(None,'16'),('bad','16'),(0,'16'),(500,'16')])
 def test_single_page_honors_numeric_size_and_rejects_bad_values(size,expected):
     element={'quizConfig':{'fontSize':size,'questionIds':[]}}
     original=copy.deepcopy(element)

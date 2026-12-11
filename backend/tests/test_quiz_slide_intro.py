@@ -20,6 +20,7 @@ def test_quiz_intro_has_no_redundant_paragraph_or_overlapping_box(template):
     assert (quiz['x'],quiz['y'],quiz['width'],quiz['height'])==(260,280,1400,500)
     config=quiz['quizConfig']
     assert config['questionIds']==ids and config['questionCount']==3
+    assert config['fontSize']==24
     assert config['passingScore']==60.0 and config['maxAttempts']==0
     assert config['showFeedback'] and config['showExplanation']
     assert config['shuffleQuestions'] and config['shuffleAlternatives']

@@ -2286,6 +2286,7 @@ def _build_quiz_slide(sb_slide: dict, palette: dict, module_name: str, question_
             "title": f"Quiz - {module_name}",
             "questionIds": question_ids,
             "questionCount": len(question_ids),
+            "fontSize": 24,
             "shuffleQuestions": True,
             "shuffleAlternatives": True,
             "showFeedback": True,

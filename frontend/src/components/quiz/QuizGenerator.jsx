@@ -95,7 +95,7 @@ export default function QuizGenerator({
     shuffleAlternatives: true,
     showFeedback: true,
     passingScore: 60,
-    fontSize: 16, // Font size in pixels
+    fontSize: 24, // Default base size for newly inserted traditional quizzes
     adaptiveMode: false,
   });
 

@@ -39,7 +39,7 @@ test('AI tab shares opt-in mode with Configure and quiz insertion without paid g
  await act(async()=>adaptive().click());
  await click('Banco (');await act(async()=>host.querySelector('[data-testid="quiz-select-all"]').click());
  await click('Adicionar Quiz ao Slide');
- expect(created.mock.calls[0][0].quizConfig).toMatchObject({adaptiveMode:true,questionIds:['q1']});
+ expect(created.mock.calls[0][0].quizConfig).toMatchObject({adaptiveMode:true,questionIds:['q1'],fontSize:24});
  expect(axios.post).not.toHaveBeenCalled();expect(bank[0].id).toBe('q1');
  await act(async()=>root.unmount());host.remove();
 });
