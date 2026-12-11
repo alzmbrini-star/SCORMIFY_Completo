@@ -6,6 +6,7 @@ import uuid
 import os
 import asyncio
 import json
+import hashlib
 import logging
 import base64
 import re
@@ -98,6 +99,7 @@ class GenerateHtmlRequest(BaseModel):
     simulatorObjectImages: bool = False
 
 from services.astryx_appearance import Appearance as AstryxAppearance
+from services.slide_layouts import LayoutRequest,Layout
 
 class AgentConfigUpdate(BaseModel):
     model_config = PydanticConfigDict(extra="allow")
@@ -133,6 +135,7 @@ class AgentConfigUpdate(BaseModel):
     format: Optional[str] = "curso_completo"
     description: Optional[str] = None
     astryxAppearance: AstryxAppearance = Field(default_factory=AstryxAppearance)
+    slideLayouts: dict[str,Layout] = Field(default_factory=dict)
 
 class AgentChatMessage(BaseModel):
     message: str
@@ -1050,6 +1053,31 @@ async def approve_lesson_blocks(session_id:str,data:dict,user:dict=Depends(requi
     from services.agent_block_motion import review
     session=await _owned_diagnostic_session(session_id,user)
     return await review(db,session,user,data)
+
+
+@router.post('/agent/sessions/{session_id}/slide-layouts/{action}')
+async def agent_slide_layouts(session_id:str,action:str,data:LayoutRequest,user:dict=Depends(require_agent_access)):
+    from services.slide_layouts import storyboard_project,preview,agent_token
+    session=await _owned_diagnostic_session(session_id,user)
+    if action not in ('preview','apply'):raise HTTPException(404,'Ação inválida.')
+    if not (session.get('storyboard') or {}).get('slides'):raise HTTPException(422,'Prepare e salve o Storyboard antes de revisar os layouts.')
+    if session.get('step') in ('generating_course','generating_media'):raise HTTPException(409,'Aguarde a tarefa em andamento antes de alterar a composição.')
+    project=storyboard_project(session['storyboard'],session.get('config') or {})
+    try:result=preview(project,data)
+    except ValueError as exc:raise HTTPException(422,str(exc))
+    revision=agent_token(session)
+    result['fingerprint']=hashlib.sha256((revision+data.layout+json.dumps(data.slideIds)).encode()).hexdigest()
+    if action=='preview':return result
+    if not data.confirm or data.fingerprint!=result['fingerprint']:raise HTTPException(409,'O Storyboard ou as opções mudaram. Prepare e confirme nova prévia.')
+    if not result['eligible']:raise HTTPException(422,'Nenhum slide compatível.')
+    options=dict((session.get('config') or {}).get('slideLayouts') or {})
+    for row in result['rows']:
+        if row['eligible']:options[row['id']]=data.layout
+    config={**(session.get('config') or {}),'slideLayouts':options}
+    approved={**session,'config':config}
+    stored=await db.agent_sessions.update_one({'id':session_id,'storyboard':session['storyboard'],'config':session.get('config')},{'$set':{'config':config,'slideLayoutApproval':{'revision':agent_token(approved)},'updatedAt':datetime.now(timezone.utc).isoformat()}})
+    if stored.matched_count!=1:raise HTTPException(409,'A versão mudou; nenhuma configuração foi sobrescrita.')
+    return {'changed':result['eligible'],'config':config,'message':'Layouts confirmados para a próxima geração. Nenhuma mídia ou curso foi gerado.'}
 
 @router.post('/agent/sessions/{session_id}/practice-pause-approval')
 async def approve_practice_pauses(session_id:str,data:dict,user:dict=Depends(require_agent_access)):
@@ -2335,6 +2363,11 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
     # Server-side only: the project deleted after a successful "replace"
     # regeneration. Always taken from the session, never from the client.
     replace_project_id = s.get("projectId") if mode == "replace" else None
+    from services.slide_layouts import check_agent_approval
+    try:check_agent_approval(s)
+    except ValueError as exc:raise HTTPException(409,str(exc))
+    if replace_project_id and (s.get('config') or {}).get('slideLayouts'):
+        raise HTTPException(409,'Layouts confirmados no Agente criam somente um curso novo. Use a prévia no Editor para cursos existentes.')
     if replace_project_id and (s.get('config') or {}).get('practicePauses') is True:
         raise HTTPException(409,'Pausas para praticar criam somente novos cursos, sem substituir os existentes.')
     if replace_project_id and (s.get('config') or {}).get('contentMode')=='didactic_structuring':
@@ -2388,6 +2421,8 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
             _db = _client[os.environ.get("DB_NAME")]
 
             _s = loop.run_until_complete(_db.agent_sessions.find_one({"id": session_id}, {"_id": 0}))
+            from services.slide_layouts import check_agent_approval
+            check_agent_approval(_s)
             if _s.get('generationBudgetApproval'):
                 from services.agent_generation_budget import active_budget, PaidPlan
                 def record_paid(event):

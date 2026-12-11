@@ -4520,6 +4520,9 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
     if config.get('lessonBlockSuggestions') is True:
         from services.agent_block_motion import apply_to_course
         project_slides=apply_to_course(project_slides,block_source_indices,lesson_block_plan)
+    if config.get('slideLayouts'):
+        from services.slide_layouts import apply_agent
+        project_slides=apply_agent(project_slides,block_source_indices,config['slideLayouts'])
     if config.get('practicePauses') is True:
         from services.practice_pauses import apply as apply_practice
         project_slides=apply_practice(project_slides,block_source_indices,practice_pause_plan,project_id or session_id)

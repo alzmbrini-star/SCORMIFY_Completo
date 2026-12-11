@@ -139,6 +139,7 @@ import Timeline from '../components/editor/Timeline';
 import AnnotationToolbar from '../components/editor/AnnotationToolbar';
 import CoursePreview from '../components/editor/CoursePreview';
 import SplitPreview from '../components/editor/SplitPreview';
+import {SlideLayoutButton} from '../components/SlideLayoutDialog';
 import RichTextEditor from '../components/RichTextEditor';
 import QuizGenerator from '../components/quiz/QuizGenerator';
 import AssessmentBuilder from '../components/assessment/AssessmentBuilder';
@@ -2231,6 +2232,7 @@ export default function Editor() {
 
               <TabsContent value="properties" className="flex-1 min-h-0 min-w-0 mt-0 overflow-hidden">
                 <div data-testid="editor-properties-scroll" className="h-full w-full min-w-0 overflow-y-auto overflow-x-hidden scrollbar-thin">
+                  {canUseAstryx&&<div className="p-3 border-b"><SlideLayoutButton projectId={currentProject?.id} currentSlideId={currentSlide?.id} beforePreview={saveCourse} onSaved={()=>fetchProject(currentProject.id)}/></div>}
                   {selectedElement ? (
                     <ElementProperties
                       element={selectedElement}

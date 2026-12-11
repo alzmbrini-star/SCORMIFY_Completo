@@ -114,6 +114,39 @@ async def delete_project_owned_records(project_id: str) -> dict:
 
 from services.astryx_prototype import AstryxContent
 from services.astryx_appearance import Appearance
+from services.slide_layouts import LayoutRequest
+
+
+@router.post('/projects/{project_id}/slide-layouts/preview')
+async def slide_layout_preview(project_id:str,data:LayoutRequest,user:dict=Depends(require_auth)):
+    _astryx_editor(user)
+    await load_authorized_project(project_id,user)
+    raw=await db.projects.find_one({'id':project_id},{'_id':0})
+    if not raw:raise HTTPException(404,'Projeto não encontrado.')
+    from services.slide_layouts import preview
+    import asyncio
+    try:return await asyncio.to_thread(preview,raw,data)
+    except ValueError as exc:raise HTTPException(422,str(exc))
+
+
+@router.post('/projects/{project_id}/slide-layouts/apply')
+async def slide_layout_apply(project_id:str,data:LayoutRequest,user:dict=Depends(require_auth)):
+    _astryx_editor(user)
+    await load_authorized_project(project_id,user)
+    raw=await db.projects.find_one({'id':project_id},{'_id':0})
+    if not raw:raise HTTPException(404,'Projeto não encontrado.')
+    from services.slide_layouts import plan,token
+    if not data.confirm or data.fingerprint!=token(raw,data.layout,data.slideIds):raise HTTPException(409,'Confirme uma prévia atual do curso e destas opções.')
+    try:changes,rows,_=plan(raw,data.layout,data.slideIds)
+    except ValueError as exc:raise HTTPException(422,str(exc))
+    if not changes:raise HTTPException(422,'Nenhum slide compatível; nada foi alterado.')
+    from services.layout_recovery import backup_layout_source
+    backup=await backup_layout_source(db,raw,user.get('user_id'),changes)
+    guard={'id':project_id,'course':raw['course']}
+    if 'updatedAt' in raw:guard['updatedAt']=raw['updatedAt']
+    result=await db.projects.update_one(guard,{'$set':{**changes,'updatedAt':now_utc().isoformat()}})
+    if result.matched_count!=1:raise HTTPException(409,'O curso mudou. Nenhuma edição foi sobrescrita; prepare nova prévia.')
+    return {'changed':len(changes),'backupId':backup,'rows':rows}
 
 
 class AstryxAppearanceRequest(BaseModel):

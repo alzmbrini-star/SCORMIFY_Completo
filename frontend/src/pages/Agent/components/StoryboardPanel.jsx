@@ -35,6 +35,7 @@ import LessonBlockReview from './LessonBlockReview';
 import PracticePauseReview from './PracticePauseReview';
 import DidacticSourceReview from './DidacticSourceReview';
 import DidacticPptxPreview from './DidacticPptxPreview';
+import {SlideLayoutButton} from '../../../components/SlideLayoutDialog';
 
 const API = getApiUrl();
 
@@ -286,6 +287,7 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
       <h2 className="text-lg font-semibold flex items-center gap-2">
         <BookOpen className="w-5 h-5 text-emerald-400" /> Storyboard
       </h2>
+      <SlideLayoutButton sessionId={sessionId} currentSlideId={String(activeSlide)} disabled={loading||savingEdits||hasEdits} onSaved={data=>setConfig?.(data.config)}/>
       <DidacticReview key={config?.didacticVisualStyle||'classic'} sessionId={sessionId} enabled={config?.didacticHighlights===true} disabled={loading||savingEdits||hasEdits} onPrepared={value=>{setDidacticConfirmed(false);onDidacticPrepared?.(value);}} onConfirmed={()=>setDidacticConfirmed(true)}/>
       <LessonBlockReview sessionId={sessionId} enabled={config?.lessonBlockSuggestions===true} disabled={loading||savingEdits||hasEdits||(config?.didacticHighlights===true&&!didacticConfirmed)} storyboard={storyboard} config={config} onConfirmed={setBlocksConfirmed}/>
       <PracticePauseReview sessionId={sessionId} enabled={config?.practicePauses===true} disabled={loading||savingEdits||hasEdits} storyboard={storyboard} onConfirmed={setPracticeConfirmed}/>
