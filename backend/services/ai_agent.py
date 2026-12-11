@@ -3615,7 +3615,7 @@ def _palette_for_slide(base_palette: dict, custom_bg: dict, has_global_text: boo
     return adjusted
 
 
-async def generate_course_from_storyboard(session_id: str, storyboard: dict, config: dict, project_dir: str = "", project_id: str = "", media_config: dict = None, bg_config: dict = None, global_text_color: str = "", global_font_size: str = "", global_animation: str = "", design_template_id: str = "", company_id: str = "", use_brand_library: bool = False, brand_library_mode: str = "preferred", lesson_block_plan=None) -> dict:
+async def generate_course_from_storyboard(session_id: str, storyboard: dict, config: dict, project_dir: str = "", project_id: str = "", media_config: dict = None, bg_config: dict = None, global_text_color: str = "", global_font_size: str = "", global_animation: str = "", design_template_id: str = "", company_id: str = "", use_brand_library: bool = False, brand_library_mode: str = "preferred", lesson_block_plan=None, practice_pause_plan=None) -> dict:
     """Convert storyboard into Scormfy project data with professional visuals and configurable media.
 
     Brand Library:
@@ -3635,6 +3635,8 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
         bg_config = {}
 
     slides_data = storyboard.get("slides", [])
+    if config.get('practicePauses') is True and not practice_pause_plan:
+        raise ValueError('Confirme a prévia das Pausas para praticar antes de gerar; nenhuma mídia foi solicitada.')
     if config.get('contentMode')=='didactic_structuring':
         from services.agent_generation_budget import active_budget
         if active_budget.get() is None:
@@ -4517,6 +4519,9 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
     if config.get('lessonBlockSuggestions') is True:
         from services.agent_block_motion import apply_to_course
         project_slides=apply_to_course(project_slides,block_source_indices,lesson_block_plan)
+    if config.get('practicePauses') is True:
+        from services.practice_pauses import apply as apply_practice
+        project_slides=apply_practice(project_slides,block_source_indices,practice_pause_plan,project_id or session_id)
     return {
         "slides": project_slides,
         "quizQuestions": quiz_questions,

@@ -252,6 +252,9 @@ export default function ConfigPanel({ config, setConfig, analysis, loading, onGe
             </div>
             <div>
               <StorytellingOptions config={config} setConfig={setConfig} sessionId={sessionId} onReuseInFilm={onReuseInFilm}/>
+              <label className="block rounded border border-teal-800 p-3 text-sm"><input type="checkbox" aria-label="Pausas para praticar" checked={config.practicePauses===true} disabled={config.contentMode==='didactic_structuring'&&!config.practicePauses} onChange={e=>update('practicePauses',e.target.checked)}/> Pausas para praticar
+                <span className="block text-xs text-slate-400 mt-1">Novos cursos com conteúdo redigido por IA: sugestões curtas de escolha, verdadeiro/falso e ordenação no Storyboard, com edição, prévia e confirmação. Resumo quantitativo por assunto ao final, sem nota formal. Não substitui quizzes, avaliações ou cenários. Não gera imagens extras. Não disponível na importação fiel ou Estruturação Didática da fonte.</span>
+              </label>
               <label className="block rounded border border-violet-800 p-3 text-sm"><input type="checkbox" aria-label="Sugerir animações em pequenos blocos" checked={config.lessonBlockSuggestions===true} disabled={selectedDesignTemplate?.id!=='astryx'&&config.lessonBlockSuggestions!==true} onChange={e=>update('lessonBlockSuggestions',e.target.checked)}/> Sugerir animações em pequenos blocos
                 <span className="block text-xs text-slate-400 mt-1">Para novos cursos com o tema Astryx. Propõe direção, duração e intervalo sem IA extra. Edite, veja a prévia e confirme no Storyboard antes de gerar. Quizzes, avaliações e cenários continuam protegidos. Selecione Astryx para habilitar.</span>
               </label>

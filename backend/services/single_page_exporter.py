@@ -1605,6 +1605,8 @@ def generate_single_page_html(*args,preview_mode=False,output_path=None,document
         document = install_adaptive_engine(document)
         from services.timeline_effects import install_fonts, install_motion
         project_doc = args[0] if args else kwargs.get('project_doc',{})
+        from services.practice_pauses import install_host as install_practice_host
+        document = install_practice_host(document, project_doc.get('course',{}))
         document = install_fonts(document,project_doc.get('course',{}))
         from services.editable_block_motion import install_native_runtime
         document = install_native_runtime(document,project_doc.get('course',{}))

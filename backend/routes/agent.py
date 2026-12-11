@@ -116,6 +116,7 @@ class AgentConfigUpdate(BaseModel):
     narrativeMode: Literal['standard','storytelling'] = 'standard'
     didacticHighlights: bool = Field(default=False,strict=True)
     lessonBlockSuggestions: bool = Field(default=False,strict=True)
+    practicePauses: bool = Field(default=False,strict=True)
     designTemplateId: str = Field(default='',max_length=100)
     didacticVisualStyle: Literal['classic','expressive'] = 'classic'
     storytellingContext: str = Field(default='', max_length=1500)
@@ -1047,6 +1048,12 @@ async def approve_didactic_highlights(session_id:str,data:dict,user:dict=Depends
 @router.post('/agent/sessions/{session_id}/lesson-block-approval')
 async def approve_lesson_blocks(session_id:str,data:dict,user:dict=Depends(require_agent_access)):
     from services.agent_block_motion import review
+    session=await _owned_diagnostic_session(session_id,user)
+    return await review(db,session,user,data)
+
+@router.post('/agent/sessions/{session_id}/practice-pause-approval')
+async def approve_practice_pauses(session_id:str,data:dict,user:dict=Depends(require_agent_access)):
+    from services.practice_pauses import review
     session=await _owned_diagnostic_session(session_id,user)
     return await review(db,session,user,data)
 
@@ -2296,6 +2303,9 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
     from services.agent_block_motion import approved_settings
     try:approved_settings(s)
     except ValueError as exc:raise HTTPException(409,str(exc))
+    from services.practice_pauses import approved as approved_practice
+    try:approved_practice(s)
+    except ValueError as exc:raise HTTPException(409,str(exc))
     if (s.get('config') or {}).get('didacticHighlights') is True:
         from services.didactic_highlights import approved,config_revision
         if not approved(s['storyboard'],s.get('didacticApproval')) or (s.get('didacticApproval') or {}).get('configRevision')!=config_revision(s.get('config')):raise HTTPException(409,'Revise e confirme os destaques didáticos no Storyboard antes de gerar o curso.')
@@ -2325,6 +2335,8 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
     # Server-side only: the project deleted after a successful "replace"
     # regeneration. Always taken from the session, never from the client.
     replace_project_id = s.get("projectId") if mode == "replace" else None
+    if replace_project_id and (s.get('config') or {}).get('practicePauses') is True:
+        raise HTTPException(409,'Pausas para praticar criam somente novos cursos, sem substituir os existentes.')
     if replace_project_id and (s.get('config') or {}).get('contentMode')=='didactic_structuring':
         raise HTTPException(409,'Estruturação Didática cria somente cursos novos; seus cursos existentes são preservados.')
     if replace_project_id and (s.get('config') or {}).get('lessonBlockSuggestions') is True:
@@ -2396,6 +2408,8 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
                 config={**config,'_sourceAssetProject':_s['documentExtraction']['assetProjectId']}
             from services.agent_block_motion import approved_settings
             lesson_block_plan=approved_settings(_s)
+            from services.practice_pauses import approved as approved_practice
+            practice_pause_plan=approved_practice(_s)
             if config.get('didacticHighlights') is True:
                 from services.didactic_highlights import approved,config_revision
                 if not approved(_s.get('storyboard') or {},_s.get('didacticApproval')) or (_s.get('didacticApproval') or {}).get('configRevision')!=config_revision(config):raise ValueError('A versão aprovada dos destaques mudou; revise novamente antes de gerar.')
@@ -2458,6 +2472,7 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
                 use_brand_library=bool(_s.get("useBrandLibrary") or config.get("useBrandLibrary")),
                 brand_library_mode=(_s.get("brandLibraryMode") or config.get("brandLibraryMode") or "preferred"),
                 lesson_block_plan=lesson_block_plan,
+                practice_pause_plan=practice_pause_plan,
             ))
             course_data=with_project_description(course_data,desc)
             if config.get('contentMode')=='didactic_structuring':

@@ -10,6 +10,7 @@ def teaching_prompt(batch, config, source, story_bible=None):
               'guidedStage', 'guidedUnitId', 'storyContext', 'narrativeBeat',
               'imageRole', 'linkedSceneTitle') if k in s} for s in batch]
     journey = config.get('visualCourseMode') == 'illustrated_journey'
+    from services.practice_pauses import prompt as practice_prompt
     return f'''Gere SOMENTE os {len(batch)} slides de ensino solicitados, em português do Brasil.
 Curso: {config.get('title', '')}. Nível: {config.get('depth', 'intermediario')}.
 Estes são slides de explicação, capa ou síntese. Não crie jogos, simuladores, avaliações,
@@ -46,6 +47,7 @@ CONTRATO DE CONTEÚDO:
   "position":"left","width":1050,"height":680}}],"narrationScript":"Explicação falada",
   "notes":"Cuidados","imageKeywords":"contextual illustration","quizQuestions":[]}}.
 {('JORNADA VISUAL: mantenha personagens e ambiente da bíblia, narrativeBeat, imageRole e linkedSceneTitle. Inclua learnerAction, três visualEvidence e journeyLayout variados. Bíblia: '+json.dumps(story_bible or {}, ensure_ascii=False)) if journey else ''}
+{practice_prompt(config)}
 Antes de responder conte os objetos e confira os IDs. Não omita nem duplique uma tela.'''
 
 

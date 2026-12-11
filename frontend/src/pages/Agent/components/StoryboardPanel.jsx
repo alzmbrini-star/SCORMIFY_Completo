@@ -32,6 +32,7 @@ import ComponentSceneReview from '../../../components/ComponentSceneReview';
 import StoryboardLearningContext from './StoryboardLearningContext';
 import DidacticReview from './DidacticReview';
 import LessonBlockReview from './LessonBlockReview';
+import PracticePauseReview from './PracticePauseReview';
 import DidacticSourceReview from './DidacticSourceReview';
 import DidacticPptxPreview from './DidacticPptxPreview';
 
@@ -42,6 +43,8 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
   const [sourceApproved,setSourceApproved]=useState(false);
   const [didacticConfirmed,setDidacticConfirmed]=useState(false);
   const [blocksConfirmed,setBlocksConfirmed]=useState(false);
+  const [practiceConfirmed,setPracticeConfirmed]=useState(false);
+  useEffect(()=>setPracticeConfirmed(false),[storyboard,config]);
   useEffect(()=>setBlocksConfirmed(false),[storyboard,config]);
   useEffect(()=>setDidacticConfirmed(false),[storyboard,config]);
   const [narrationSlides, setNarrationSlides] = useState({});
@@ -285,6 +288,7 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
       </h2>
       <DidacticReview key={config?.didacticVisualStyle||'classic'} sessionId={sessionId} enabled={config?.didacticHighlights===true} disabled={loading||savingEdits||hasEdits} onPrepared={value=>{setDidacticConfirmed(false);onDidacticPrepared?.(value);}} onConfirmed={()=>setDidacticConfirmed(true)}/>
       <LessonBlockReview sessionId={sessionId} enabled={config?.lessonBlockSuggestions===true} disabled={loading||savingEdits||hasEdits||(config?.didacticHighlights===true&&!didacticConfirmed)} storyboard={storyboard} config={config} onConfirmed={setBlocksConfirmed}/>
+      <PracticePauseReview sessionId={sessionId} enabled={config?.practicePauses===true} disabled={loading||savingEdits||hasEdits} storyboard={storyboard} onConfirmed={setPracticeConfirmed}/>
 
       {storyboard?.storytellingPlan&&<div className="rounded-lg border border-emerald-700 bg-emerald-950/30 p-3 text-sm" data-testid="storytelling-review">
         <p className="font-medium">Storyboard com Storytelling — situações ilustrativas</p>
@@ -777,7 +781,7 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
       {/* Approve button - direct to media config */}
       <Button
         onClick={handleApprove}
-        disabled={loading || savingConfig || (storyboard.didacticMode&&!sourceApproved) || (config?.lessonBlockSuggestions===true&&(!blocksConfirmed||hasEdits)) || (config?.didacticHighlights===true&&(!didacticConfirmed||hasEdits)) || (config.narrationEnabled && !config.narrationVoiceId && enabledCount > 0)}
+        disabled={loading || savingConfig || (config?.practicePauses===true&&(!practiceConfirmed||hasEdits)) || (storyboard.didacticMode&&!sourceApproved) || (config?.lessonBlockSuggestions===true&&(!blocksConfirmed||hasEdits)) || (config?.didacticHighlights===true&&(!didacticConfirmed||hasEdits)) || (config.narrationEnabled && !config.narrationVoiceId && enabledCount > 0)}
         className="w-full bg-emerald-600 hover:bg-emerald-700"
         data-testid="approve-storyboard-btn"
       >
@@ -789,7 +793,7 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
       {onSubmitForApproval && (
         <Button
           onClick={() => setShowApprovalDialog(true)}
-          disabled={loading || savingConfig || savingEdits || (config?.lessonBlockSuggestions===true&&(!blocksConfirmed||hasEdits)) || (config?.didacticHighlights===true&&!didacticConfirmed)}
+          disabled={loading || savingConfig || savingEdits || (config?.practicePauses===true&&(!practiceConfirmed||hasEdits)) || (config?.lessonBlockSuggestions===true&&(!blocksConfirmed||hasEdits)) || (config?.didacticHighlights===true&&!didacticConfirmed)}
           variant="outline"
           className="w-full border-amber-700 text-amber-300 hover:bg-amber-900/20"
           data-testid="submit-for-approval-btn"

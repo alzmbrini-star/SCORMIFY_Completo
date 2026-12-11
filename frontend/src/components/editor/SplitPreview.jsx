@@ -5,6 +5,7 @@ import {syncLessonBlockMotion} from '../../utils/lessonBlockMotion';
 import NativeTextBlocks from './NativeTextBlocks';
 import {withEditorFontLink,readyTimelineFonts} from '../../lib/timelineFonts';
 import GuidedPathPreview from './GuidedPathPreview';
+import PracticePausePreview from './PracticePausePreview';
 import { imageShadowStyle } from '../../utils/imageShadow';
 import { assessmentFrameDocument, assessmentFrameSandbox, assessmentFrameAllow } from '../assessment/assessmentFrame';
 import { Button } from '../ui/button';
@@ -152,6 +153,7 @@ const SplitPreview = ({ course, projectId, currentSlideIndex, onSlideChange, onE
   usePreviewPlayback({playing:isPlaying, externalClock:hasVideoQuiz || hasSlideKiln,
     slideKey:currentSlideIndex, duration:slideDuration, time:currentTime, onTime:setCurrentTime,
     onComplete:() => {
+      if(currentSlide?.elements?.some(e=>e.practicePause)){setCurrentTime(Math.max(0,slideDuration-.001));setIsPlaying(false);return;}
       setCurrentTime(0);
       if (currentSlideIndex < slides.length - 1) onSlideChange(currentSlideIndex + 1);
       else setIsPlaying(false);
@@ -420,6 +422,7 @@ const SplitPreview = ({ course, projectId, currentSlideIndex, onSlideChange, onE
 
       {/* Controls */}
       <GuidedPathPreview course={course} index={currentSlideIndex} onNavigate={onSlideChange}/>
+      <PracticePausePreview course={course}/>
       <div className="shrink-0 border-t border-white/10 bg-black/30">
         {/* Timeline progress */}
         <div data-testid="preview-timeline" className="h-0.5 bg-white/10 cursor-pointer" onClick={(e) => {

@@ -6,6 +6,7 @@ import NativeTextBlocks from './NativeTextBlocks';
 import {withEditorFontLink,readyTimelineFonts} from '../../lib/timelineFonts';
 import {ensureTimelineFonts} from '../../lib/timelineFonts';
 import GuidedPathPreview from './GuidedPathPreview';
+import PracticePausePreview from './PracticePausePreview';
 import { imageShadowStyle } from '../../utils/imageShadow';
 import { assessmentFrameDocument, assessmentFrameSandbox, assessmentFrameAllow } from '../assessment/assessmentFrame';
 import axios from 'axios';
@@ -399,6 +400,7 @@ const CoursePreview = ({ course, projectId, onClose }) => {
   usePreviewPlayback({playing:isPlaying, externalClock:hasVideoQuiz || hasSlideKiln,
     slideKey:currentSlideIndex, duration:slideDuration, time:currentTime, onTime:setCurrentTime,
     onComplete:() => {
+      if(currentSlide?.elements?.some(e=>e.practicePause)){setCurrentTime(Math.max(0,slideDuration-.001));setIsPlaying(false);return;}
       setCurrentTime(0);
       if (currentSlideIndex < slides.length - 1) setCurrentSlideIndex(currentSlideIndex + 1);
       else setIsPlaying(false);
@@ -1112,6 +1114,7 @@ const CoursePreview = ({ course, projectId, onClose }) => {
       
       {/* Controls Bar */}
       <GuidedPathPreview course={course} index={currentSlideIndex} onNavigate={goToSlide}/>
+      <PracticePausePreview course={course}/>
       <div className="h-20 bg-black/50 backdrop-blur-sm border-t border-white/10 flex flex-col">
         {/* Progress Bar */}
         <div data-testid="preview-timeline" className="h-1 bg-white/10 relative cursor-pointer" onClick={(e) => {

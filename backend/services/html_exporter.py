@@ -370,6 +370,8 @@ async def _generate_standalone_html(
     metadata = course.get('metadata', {})
     from services.guided_path import course_plan
     guided_plan = course_plan(course)
+    from services.practice_pauses import course_plan as practice_plan
+    practice_plan = practice_plan(course)
     slides = course.get('slides', [])
     global_audio = course.get('globalAudio')
     
@@ -688,6 +690,7 @@ async def _generate_standalone_html(
         "slides": processed_slides,
         "globalAudio": processed_global_audio,
         "_guidedPlan": guided_plan,
+        "_practicePlan": practice_plan,
     }
     
     # Resolve the branded loading overlay (title + accent color) from
@@ -825,6 +828,8 @@ def generate_html_template(title: str, course_data: Dict, width: int, height: in
     player_theme = course_data.get("_playerTheme") or {}
     sanitized_data.pop("_playerTheme", None)
     guided_plan = sanitized_data.pop('_guidedPlan', None)
+    from services.practice_pauses import UNSET as practice_plan_unset
+    practice_plan = sanitized_data.pop('_practicePlan', practice_plan_unset)
     
     for slide in ([] if output_path else sanitized_data.get('slides', [])):
         for element in slide.get('elements', []):
@@ -3903,6 +3908,8 @@ html,body{{background:{canvas}}}
     html = install_native_runtime(html,course_data,enabled=native_block_motion)
     from services.guided_path import install_guided_host
     html = install_guided_host(html, sanitized_data, guided_plan)
+    from services.practice_pauses import install_host as install_practice_host
+    html = install_practice_host(html, sanitized_data, practice_plan)
     from services.portrait_view import install_portrait_view
     html = install_portrait_view(html)
     from services.astryx_export import install_astryx_host
