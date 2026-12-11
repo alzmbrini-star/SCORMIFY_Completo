@@ -147,7 +147,7 @@ def apply(slides, source_indices, rows, course_key):
         if row is None:
             continue
         ident = 'practice-' + digest(row)[:20]
-        spec = {**validate(row['spec']), 'topic': row['topic']}
+        spec = {**validate(row['spec']), 'topic': row['topic'], 'sourceSlideId': slide['id']}
         result.append(activity(spec, 'Pausa para praticar · ' + row['topic'], ident, slide.get('width', 1920), slide.get('height', 820)))
         count += 1
     if count != len(rows):

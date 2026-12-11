@@ -2967,6 +2967,8 @@ export default function Editor() {
               projectId={currentProject?.id}
               currentSlideId={currentSlide?.id}
               selectedElementId={selectedElementId}
+              beforePracticePrepare={saveCourse}
+              courseState={currentProject?.course}
               onClose={() => setShowEditorChat(false)}
               onCourseUpdate={() => {
                 fetchProject(currentProject?.id);

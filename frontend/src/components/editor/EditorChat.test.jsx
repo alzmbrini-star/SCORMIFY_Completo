@@ -12,6 +12,45 @@ jest.mock('../ui/scroll-area',()=>{const React=require('react');return {ScrollAr
 let container,root;
 beforeEach(()=>{container=document.createElement('div');document.body.append(container);root=createRoot(container);HTMLElement.prototype.scrollTo=jest.fn();global.fetch=jest.fn();});
 afterEach(async()=>{await act(async()=>root.unmount());container.remove();jest.restoreAllMocks();});
+const practicePreview={id:'pause-preview',kind:'practice',warnings:['Conteúdos preservados'],rows:[{sourceSlideId:'s',topic:'Escuta',field:'Após slide 1',before:'Conceito original',previewHtml:'<p>Desafio</p>',spec:{kind:'choice',prompt:'Como ouvir com atenção?',options:['Interromper','Escutar'],correct:1,feedback:'Escutar ajuda a compreender o outro.'}}]};
+const practiceOffer={id:'offer',sources:[{sourceSlideId:'s',index:0,title:'Escuta',sourceKind:'texto editável'}],skipped:[]};
+const click=async(text)=>act(async()=>[...container.querySelectorAll('button')].find(b=>b.textContent===text).click());
+const ok=data=>({ok:true,json:async()=>data});
+test('practice saves once, requires separate AI consent and approval, and refreshes once on confirmation',async()=>{
+ const saved=jest.fn(),updated=jest.fn();
+ fetch.mockResolvedValueOnce(ok({reply:'Fontes',ops:[],practiceOffer})).mockResolvedValueOnce(ok({reply:'Prévia',ops:[],textPreview:practicePreview})).mockResolvedValueOnce(ok({reply:'Incluídas',ops:[{type:'practice_pauses'}],refreshRequired:true}));
+ await act(async()=>root.render(<EditorChat projectId="p" currentSlideId="s" courseState={{slides:[{id:'s'}]}} beforePracticePrepare={saved} onCourseUpdate={updated}/>));
+ await click('Prepare Pausas para praticar no slide atual, com prévia');
+ expect(saved).toHaveBeenCalledTimes(1);expect(fetch).toHaveBeenCalledTimes(1);expect(updated).not.toHaveBeenCalled();
+ expect([...container.querySelectorAll('button')].find(b=>b.textContent==='Preparar prévia com IA').disabled).toBe(true);
+ await act(async()=>container.querySelector('[aria-label="Autorizar uma consulta IA para pausas"]').click());
+ await click('Preparar prévia com IA');
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toMatchObject({practiceAction:'prepare',offerId:'offer',aiConsent:true});
+ const confirm=[...container.querySelectorAll('button')].find(b=>b.textContent==='Confirmar inclusão das pausas');expect(confirm.disabled).toBe(true);
+ await act(async()=>container.querySelector('[aria-label="Aprovar pausas no curso existente"]').click());
+ await act(async()=>{confirm.click();confirm.click();});
+ expect(fetch).toHaveBeenCalledTimes(3);expect(JSON.parse(fetch.mock.calls[2][1].body)).toMatchObject({practiceAction:'confirm',previewId:'pause-preview',confirm:true});
+ expect(updated).toHaveBeenCalledTimes(1);
+});
+test('local changes after offer block a paid preparation without overwriting or retry',async()=>{
+ const saved=jest.fn(),updated=jest.fn();fetch.mockResolvedValue(ok({reply:'Fontes',ops:[],practiceOffer}));
+ const props={projectId:'p',currentSlideId:'s',beforePracticePrepare:saved,onCourseUpdate:updated};
+ await act(async()=>root.render(<EditorChat {...props} courseState={{slides:[{id:'s'}]}}/>));
+ await click('Prepare Pausas para praticar no slide atual, com prévia');
+ await act(async()=>root.render(<EditorChat {...props} courseState={{slides:[{id:'s',title:'Edição posterior'}]}}/>));
+ await act(async()=>container.querySelector('[aria-label="Autorizar uma consulta IA para pausas"]').click());
+ await click('Preparar prévia com IA');expect(fetch).toHaveBeenCalledTimes(1);expect(updated).not.toHaveBeenCalled();expect(container.textContent).toContain('nada será sobrescrito');
+});
+test('editing a practice proposal requires regenerated local preview before approval',async()=>{
+ fetch.mockResolvedValueOnce(ok({reply:'Fontes',ops:[],practiceOffer})).mockResolvedValueOnce(ok({reply:'Prévia',ops:[],textPreview:practicePreview})).mockResolvedValueOnce(ok({reply:'Revisada',ops:[],textPreview:{...practicePreview,id:'revised'}}));
+ await act(async()=>root.render(<EditorChat projectId="p"/>));await click('Prepare Pausas para praticar no slide atual, com prévia');
+ await act(async()=>container.querySelector('[aria-label="Autorizar uma consulta IA para pausas"]').click());await click('Preparar prévia com IA');
+ const input=container.querySelector('[aria-label="Assunto da pausa no Editor"]');
+ await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Comunicação');input.dispatchEvent(new Event('input',{bubbles:true}));});
+ expect(container.textContent).toContain('versão anterior');expect(container.querySelector('[aria-label="Aprovar pausas no curso existente"]').disabled).toBe(true);
+ await click('Atualizar prévia sem IA');expect(JSON.parse(fetch.mock.calls[2][1].body)).toMatchObject({practiceAction:'revise',rows:[{topic:'Comunicação'}]});
+ expect(container.querySelector('[aria-label="Aprovar pausas no curso existente"]').checked).toBe(false);
+});
 test('didactic proposal is visual and sends a distinct explicit confirmation only once',async()=>{
  const updated=jest.fn();fetch.mockResolvedValue({ok:true,json:async()=>({reply:'Revise',ops:[],textPreview:{id:'didactic-one',kind:'didactic',rows:[{field:'Slide 1',count:1,before:'Texto',after:'Fonte 24px',sampleText:'Texto',sampleStyle:{fontSize:24,fontColor:'#172554'}}],warnings:['Não altera questões']}})});
  await act(async()=>root.render(<EditorChat projectId="p" currentSlideId="s" onCourseUpdate={updated}/>));

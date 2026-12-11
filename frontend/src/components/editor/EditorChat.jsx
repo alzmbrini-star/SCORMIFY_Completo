@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { getApiUrl } from '../../utils/apiUrl';
 import DidacticPreview from './DidacticPreview';
+import EditorPracticeReview from './EditorPracticeReview';
 import { authHeaders } from '../../contexts/AuthContext';
 import { Button } from '../ui/button';
 import { Textarea } from '../ui/textarea';
@@ -10,6 +11,10 @@ import { toast } from 'sonner';
 import { Loader2, Send, Sparkles, User as UserIcon, CheckCheck, X } from 'lucide-react';
 
 const API = getApiUrl();
+export function practiceCreationRequest(message){
+  const text=String(message||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/^por favor[,\s]*/,'');
+  return /pausas?\s+(?:para\s+)?praticar|microdesafios?/.test(text)&&/^(?:prepare|preparar|crie|criar|inclua|incluir|adicione|adicionar|quero|sugira|pode\s+(?:preparar|criar|incluir|adicionar|sugerir))\b/.test(text);
+}
 
 /**
  * Conversational chat for the Editor — author issues natural-language
@@ -17,12 +22,14 @@ const API = getApiUrl();
  * Aesthetic Analyzer so the existing "Reverter" button also undoes
  * these changes.
  */
-export default function EditorChat({ projectId, currentSlideId, selectedElementId, onCourseUpdate, onClose }) {
+export default function EditorChat({ projectId, currentSlideId, selectedElementId, onCourseUpdate, onClose, beforePracticePrepare, courseState }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [pendingPreview,setPendingPreview]=useState(null);
   const inFlight=useRef(false);
+  const [pendingOffer,setPendingOffer]=useState(null),[practiceConsent,setPracticeConsent]=useState(false);
+  const practiceSaved=useRef(null),latestCourse=useRef(courseState);latestCourse.current=courseState;
   const scrollRef = useRef(null);
 
   useEffect(() => {
@@ -33,6 +40,8 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
 
   const suggestions = [
     'Prepare animações em pequenos blocos em todo o curso, sem IA',
+    'Prepare Pausas para praticar no slide atual, com prévia',
+    'Prepare Pausas para praticar em todo o curso, com resumo por assunto',
     'Sugira destaques didáticos com animações suaves no slide atual',
     'Substitua "SCPRMIFY" e "SCOPRMIFY" por "SCORMIFY" em todo o curso',
     'Mude o titulo do slide 1 para "Introducao"',
@@ -48,10 +57,17 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
     const msg = (text || input || '').trim();
     if (!msg || inFlight.current || !projectId) return;
     inFlight.current=true;setPendingPreview(null);
+    setPendingOffer(null);setPracticeConsent(false);
     setInput('');
     setMessages(prev => [...prev, { role: 'user', content: msg, at: Date.now() }]);
     setSending(true);
     try {
+      if(practiceCreationRequest(msg)){
+        const revisionBeforeSave=latestCourse.current?JSON.stringify(latestCourse.current):null;
+        if(beforePracticePrepare)await beforePracticePrepare();
+        if(revisionBeforeSave!==null&&JSON.stringify(latestCourse.current)!==revisionBeforeSave)throw Error('O curso mudou durante o salvamento. Salve as edições e peça a prévia novamente.');
+        practiceSaved.current=revisionBeforeSave;
+      }
       const history = messages.slice(-6).map(m => ({ role: m.role, content: m.content }));
       const res = await fetch(`${API}/api/projects/${projectId}/editor-chat`, {
         method: 'POST',
@@ -65,9 +81,10 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
       }
       const data = await res.json();
       setMessages(prev => [...prev, {
-        role: 'assistant', content: data.reply || '', ops: data.ops || [], textPreview:data.textPreview, at: Date.now(),
+        role: 'assistant', content: data.reply || '', ops: data.ops || [], textPreview:data.textPreview, practiceOffer:data.practiceOffer, at: Date.now(),
       }]);
       if(data.textPreview?.id)setPendingPreview(data.textPreview.id);
+      if(data.practiceOffer?.id)setPendingOffer(data.practiceOffer.id);
       if (data.ops && data.ops.length > 0) {
         toast.success(`${data.ops.length} alteracao(oes) aplicada(s)!`);
         if (onCourseUpdate) onCourseUpdate(data.slides);
@@ -79,7 +96,20 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
     }
     setSending(false);
     inFlight.current=false;
-  }, [input, sending, projectId, messages, onCourseUpdate, currentSlideId, selectedElementId]);
+  }, [input, sending, projectId, messages, onCourseUpdate, currentSlideId, selectedElementId,beforePracticePrepare]);
+
+  const practiceAction=async(action,reference,rows)=>{
+    if(inFlight.current)return;inFlight.current=true;setSending(true);
+    try{
+      if(action!=='cancel'&&practiceSaved.current!==null&&JSON.stringify(latestCourse.current)!==practiceSaved.current)throw Error('Você editou o curso após conferir as fontes. Salve suas edições e solicite outra prévia; nada será sobrescrito.');
+      const res=await fetch(`${API}/api/projects/${projectId}/editor-chat`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json',...authHeaders()},body:JSON.stringify({message:'Pausas para praticar',practiceAction:action,...(action==='prepare'?{offerId:reference,aiConsent:practiceConsent}:{previewId:reference,confirm:action==='confirm'}),...(rows?{rows}:{})})});
+      const data=await res.json();if(!res.ok)throw Error(data.detail||'Não foi possível preparar as pausas.');
+      setMessages(prev=>[...prev,{role:'assistant',content:data.reply,ops:data.ops||[],textPreview:data.textPreview,at:Date.now()}]);
+      setPendingOffer(null);setPracticeConsent(false);setPendingPreview(data.textPreview?.id||null);
+      if(data.refreshRequired)onCourseUpdate?.();
+    }catch(e){setMessages(prev=>[...prev,{role:'assistant',content:`Erro: ${e.message}. Não repetiremos IA automaticamente.`,error:true,at:Date.now()}]);if(action==='prepare')setPendingOffer(null);}
+    finally{inFlight.current=false;setSending(false);}
+  };
 
   const confirmText = async (previewId,action,kind) => {
     if(inFlight.current)return;
@@ -149,7 +179,15 @@ export default function EditorChat({ projectId, currentSlideId, selectedElementI
                       : 'bg-slate-800/60 text-slate-200 border border-slate-700'
                 }`}>
                   <div className="whitespace-pre-wrap">{m.content}</div>
-                  {m.textPreview&&<div className="mt-2 space-y-2" data-testid="text-correction-preview">
+                  {m.practiceOffer&&<div className="mt-2 space-y-2 rounded border border-teal-700 p-2" data-testid="editor-practice-offer">
+                    <p>{m.practiceOffer.sources.length} conceito(s) elegível(is). As edições locais são salvas antes de conferir as fontes.</p>
+                    {m.practiceOffer.sources.map(source=><p key={source.sourceSlideId}>Slide {source.index+1} · {source.title} · fonte: {source.sourceKind}</p>)}
+                    {m.practiceOffer.skipped.map((warning,j)=><p className="text-amber-200" key={j}>{warning}</p>)}
+                    <label className="flex gap-2"><input type="checkbox" aria-label="Autorizar uma consulta IA para pausas" disabled={sending||pendingOffer!==m.practiceOffer.id} checked={pendingOffer===m.practiceOffer.id&&practiceConsent} onChange={e=>setPracticeConsent(e.target.checked)}/>Autorizo UMA consulta à IA de texto configurada, que pode consumir créditos. Não gera mídias nem aplica alterações.</label>
+                    <Button disabled={sending||pendingOffer!==m.practiceOffer.id||!practiceConsent} onClick={()=>practiceAction('prepare',m.practiceOffer.id)}>Preparar prévia com IA</Button>
+                  </div>}
+                  {m.textPreview?.kind==='practice'&&<EditorPracticeReview key={m.textPreview.id} preview={m.textPreview} disabled={sending||pendingPreview!==m.textPreview.id} onAction={(action,rows)=>practiceAction(action,m.textPreview.id,rows)}/>}
+                  {m.textPreview&&m.textPreview.kind!=='practice'&&<div className="mt-2 space-y-2" data-testid="text-correction-preview">
                     {m.textPreview.rows.map((row,j)=><div key={j} className="rounded border border-slate-600 p-2 break-words"><strong>{row.field} · {row.count}</strong><div className="whitespace-pre-wrap text-rose-200">Antes: {row.before}</div><div className="whitespace-pre-wrap text-emerald-200">Depois: {row.after}</div></div>)}
                     {m.textPreview.warnings.map((warning,j)=><p key={j} className="text-amber-200">{warning}</p>)}
                     {m.textPreview.kind==='didactic'&&m.textPreview.rows.slice(0,4).map((row,j)=><DidacticPreview key={j} row={row} projectId={projectId}/>)}
