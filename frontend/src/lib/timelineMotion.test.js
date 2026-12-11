@@ -158,3 +158,25 @@ test('exported reading HTML holds after entrance but honors explicit exits and e
     }
   } finally {global.requestAnimationFrame=old;jest.restoreAllMocks();}
 });
+
+test('exported lesson blocks stay readable past slide duration and finish delayed entrances',()=>{
+ const old=global.requestAnimationFrame;let scheduled;
+ global.requestAnimationFrame=jest.fn(fn=>{scheduled=fn;});
+ jest.spyOn(performance,'now').mockReturnValue(0);
+ try{
+  for(const patch of [{},{endTime:5},{timelineMotion:{version:1,entrance:'none',exit:'fade',duration:.45}}]){
+   const node=document.createElement('div'),iframe=document.createElement('iframe');node.append(iframe);document.body.append(node);
+   const sent=jest.spyOn(iframe.contentWindow,'postMessage');
+   const e={type:'html',didacticRichText:true,_lessonBlockClock:true,lessonBlockMotion:{version:1},timelineMotion:{version:1,entrance:'none',exit:'none',duration:.45},...patch},before=JSON.stringify(e);
+   motion.mount(node,e,5);
+   window.dispatchEvent(new MessageEvent('message',{source:iframe.contentWindow,data:{type:'scormify-lesson-motion-ready'}}));
+   for(const time of [0,16,32,6000,10000])scheduled(time);
+   expect(node.style.visibility).toBe(Object.keys(patch).length?'hidden':'visible');
+   if(!Object.keys(patch).length){
+    expect(Number(node.style.opacity)).toBe(1);
+    expect(sent.mock.calls.filter(([msg])=>msg.type==='scormify-lesson-motion-clock').pop()[0].time).toBeGreaterThan(5);
+   }
+   expect(JSON.stringify(e)).toBe(before);node.remove();scheduled(11000);sent.mockRestore();
+  }
+ }finally{global.requestAnimationFrame=old;jest.restoreAllMocks();}
+});

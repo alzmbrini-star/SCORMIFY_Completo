@@ -120,6 +120,10 @@
     // and the initial loading cover has actually disappeared (including its fade).
     function mountBlocks(node,element,duration) {
         var frameNode=node.querySelector('iframe'),ready=false,elapsed=0,last=null,presented=0;
+        // The slide duration budgets playback, not the learner's reading time.
+        // Keep the wrapper visible and keep the child clock running so delayed
+        // or scroll-revealed blocks can finish. Explicit author exits still win.
+        var holdReading=element.endTime==null && (!element.timelineMotion.exit || element.timelineMotion.exit==='none');
         node.style.transition='none'; // Do not hide the first blocks behind a second wrapper fade.
         var reduced=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
         function send(type,time,playing){
@@ -152,12 +156,13 @@
                 if(elapsed>=begin&&presented<2)elapsed=begin;
             }
             last=running?now:null;
-            var s=style(element,elapsed,duration,reduced);
+            var displayTime=holdReading?Math.min(elapsed,Math.max(0,number(duration,10)-.001)):elapsed;
+            var s=style(element,displayTime,duration,reduced);
             node.style.opacity=String(s.opacity);node.style.transform=s.transform;
             node.style.visibility=s.opacity===0?'hidden':'visible';
             var relative=Math.max(0,elapsed-number(element.startTime,0));
             send('scormify-lesson-motion-clock',relative,running&&elapsed>=number(element.startTime,0));
-            if(elapsed<=number(element.endTime,duration))requestAnimationFrame(tick);else cleanup();
+            if(holdReading||elapsed<=number(element.endTime,duration))requestAnimationFrame(tick);else cleanup();
         }
         tick(performance.now());
     }
