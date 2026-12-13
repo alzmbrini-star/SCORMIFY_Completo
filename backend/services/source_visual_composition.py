@@ -193,10 +193,13 @@ def plan(project, session):
             raise ValueError('O conteúdo original mudou; nada será sobrescrito.')
         blocks = [lookup[r] for r in original['didacticSourceBlocks']]
         context = blocks[0].get('text') or blocks[0].get('contextText') or ''
+        origin=blocks[0].get('origin') or {}
+        if origin.get('page'):
+            context=next((b['text'] for b in lookup.values() if b.get('kind')=='text' and b.get('origin',{}).get('sourceId')==origin.get('sourceId') and b.get('origin',{}).get('page')==origin['page'] and b.get('text')),context)
         lines = [line.strip() for line in context.splitlines() if line.strip()]
         if lines and lines[0].startswith('GUIA DE CRIAÇÃO DE CONTEÚDOS'):
             lines = lines[2:]
-        heading = lines[0] if lines and len(lines[0]) < 85 and not lines[0].endswith(('.', ';', ',')) else None
+        heading = lines[0] if lines and 16 < len(lines[0]) < 85 and not lines[0].endswith(('.', ';', ',')) else None
         if not heading:
             page = blocks[0].get('origin',{}).get('page')
             heading = ('Referência visual' if article.find('img') else 'Leitura do material') + (' · página '+str(page) if page else '')
