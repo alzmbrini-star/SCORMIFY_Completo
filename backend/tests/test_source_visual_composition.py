@@ -35,6 +35,7 @@ def test_long_text_manual_panels_exact_words_and_contain_images():
     raw='<main><article><p>'+text+'</p><figure><img src="/existing.png"><figcaption>Origem</figcaption></figure></article></main>'
     result,count=compose(raw,1,67)
     assert count>2 and 'Próximo trecho' in result and '/existing.png' in result
+    assert 'id="__scormify_fit_v3"' in result
     assert 'object-fit:contain' in asset('composition.css') and 'showModal' in result
     for forbidden in ('fetch(', 'setInterval(', 'setTimeout(', 'parent.', 'localStorage'):
         assert forbidden not in asset('composition.js')
