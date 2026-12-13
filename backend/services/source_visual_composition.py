@@ -84,6 +84,7 @@ def compose(document, index, count, cover_image=None, heading=None):
     original_text = normalized(article.get_text(' ', strip=True))
     original_images = [i.get('src') for i in article.find_all('img')]
     pages = []
+    inline_heading = False
     for node in article.children:
         if not getattr(node, 'name', None):
             if str(node).strip(): raise ValueError('Conteúdo de origem fora de um bloco suportado.')
@@ -95,6 +96,19 @@ def compose(document, index, count, cover_image=None, heading=None):
                 subtitle = 'Agente Editor e produção híbrida'
                 rest = text[len(opening)+len(subtitle)+2:]
                 pages.append('<section class="sv-copy sv-opening" data-original-copy><h2>'+opening+'</h2><p class="sv-subtitle">'+subtitle+'</p><p>'+html.escape(rest)+'</p></section>')
+                inline_heading = True
+                continue
+            text = normalized(node.get_text())
+            match = re.match(r'^(GUIA DE CRIAÇÃO DE CONTEÚDOS COM SCORMIFY)\s+', text)
+            if match and heading and text[match.end():].startswith(heading+' '):
+                source_heading = match[1]
+                body = text[match.end()+len(heading):].strip()
+                pieces = chunks(body,380)
+                for start in range(0,len(pieces),2):
+                    group=pieces[start:start+2]
+                    prefix='<div class="sv-original-kicker">'+html.escape(source_heading)+'</div><h2>'+html.escape(heading)+'</h2>' if start==0 else ''
+                    pages.append('<section class="sv-reading-group" data-original-copy>'+prefix+'<div class="sv-copy '+('sv-columns' if len(group)>1 else '')+'">'+''.join('<p>'+html.escape(v)+'</p>' for v in group)+'</div></section>')
+                inline_heading = True
                 continue
             pieces = chunks(node.get_text())
             # Two readable columns per panel, instead of shrinking the font.
@@ -128,7 +142,8 @@ def compose(document, index, count, cover_image=None, heading=None):
     title = 'Guia de criação de conteúdos' if index == 0 else ('Imagem de referência' if original_images else 'Conteúdo do material')
     if heading and index != 0: title=heading
     body = ''.join('<div class="sv-panel"'+(' hidden' if i else '')+'>'+v+'</div>' for i,v in enumerate(pages))
-    result = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+asset('composition.css')+'</style></head><body><main class="sv-stage" data-source-visual="'+VERSION+'"><header><div class="sv-kicker">SCORMIFY · material de origem</div><div class="sv-heading"><h1>'+html.escape(title)+'</h1><span>'+str(index+1)+' / '+str(count)+'</span></div></header><div class="sv-content '+('sv-cover' if cover else '')+'"><div class="sv-panels">'+body+'</div>'+cover+'</div><nav aria-label="Leitura do slide"><button type="button" data-prev>Trecho anterior</button><span data-progress role="status" aria-live="polite"></span><button type="button" data-next>Próximo trecho</button><button type="button" data-enlarge>Ampliar imagem</button></nav></main><dialog aria-label="Imagem original ampliada"><button type="button" data-close>Fechar imagem</button><img alt="Imagem original ampliada"></dialog><script>'+asset('composition.js')+'</script></body></html>'
+    heading_markup='' if inline_heading else '<h1>'+html.escape(title)+'</h1>'
+    result = '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+asset('composition.css')+'</style></head><body><main class="sv-stage" data-source-visual="'+VERSION+'"><header><div class="sv-kicker">SCORMIFY · material de origem</div><div class="sv-heading">'+heading_markup+'<span>'+str(index+1)+' / '+str(count)+'</span></div></header><div class="sv-content '+('sv-cover' if cover else '')+'"><div class="sv-panels">'+body+'</div>'+cover+'</div><nav aria-label="Leitura do slide"><button type="button" data-prev>Trecho anterior</button><span data-progress role="status" aria-live="polite"></span><button type="button" data-next>Próximo trecho</button><button type="button" data-enlarge>Ampliar imagem</button></nav></main><dialog aria-label="Imagem original ampliada"><button type="button" data-close>Fechar imagem</button><img alt="Imagem original ampliada"></dialog><script>'+asset('composition.js')+'</script></body></html>'
     check = BeautifulSoup(result, 'html.parser')
     copies = check.select('[data-original-copy]')
     if normalized(' '.join(c.get_text(' ',strip=True) for c in copies)) != original_text:

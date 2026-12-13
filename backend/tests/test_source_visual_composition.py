@@ -44,6 +44,15 @@ def test_cover_reuses_existing_image_and_does_not_change_words():
     text='Guia de criação de conteúdos com SCORMIFY Agente Editor e produção híbrida Para autores. Edição de 24 de outubro de 2026.'
     result,count=compose('<main><article><p>'+text+'</p></article></main>',0,67,'/saved.jpg')
     assert '<h2>Guia de criação' in result and '/saved.jpg' in result and count==1
+    assert '<h1>' not in result
+
+
+def test_original_heading_is_retained_once_and_body_sentences_not_cut():
+    text='GUIA DE CRIAÇÃO DE CONTEÚDOS COM SCORMIFY Como escolher o modo de produção Uma explicação original completa. Outro parágrafo importante.'
+    result,count=compose('<main><article><p>'+text+'</p></article></main>',3,67,heading='Como escolher o modo de produção')
+    soup=BeautifulSoup(result,'html.parser')
+    assert soup.h2.get_text()=='Como escolher o modo de produção' and soup.h1 is None
+    assert normalized(soup.select_one('[data-original-copy]').get_text(' ',strip=True))==text
 
 
 def test_split_comparison_reassembled_into_same_two_slots_exactly():
