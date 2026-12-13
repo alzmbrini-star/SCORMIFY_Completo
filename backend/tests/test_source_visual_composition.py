@@ -46,6 +46,28 @@ def test_cover_reuses_existing_image_and_does_not_change_words():
     assert '<h2>Guia de criação' in result and '/saved.jpg' in result and count==1
 
 
+def test_split_comparison_reassembled_into_same_two_slots_exactly():
+    from services.source_visual_composition import comparison_group
+    from services.didactic_structuring import source_html
+    labels=['CAMINHO','MELHOR PONTO DE PARTIDA','PAPEL DO AUTOR']
+    rows=[['Agente','Documento ou conteúdo a transformar em curso','Orientar o briefing e aprovar a proposta pedagógica'],
+          ['Editor','Roteiro pronto ou layout que exige controle','Montar slides e configurar cada recurso'],
+          ['Híbrido','Curso novo com exigências de qualidade e marca','Gerar uma base e refinar conteúdos e interações'],
+          ['Tradicional integrado','PPT vídeos ilustrações e código já produzidos','Reaproveitar materiais e acrescentar interatividade']]
+    text='Explicação original. '+' '.join(labels+sum(rows,[]))+' 02'
+    parts=[text[:230],text[230:]]
+    # Extraction splits at a space, never inside a word.
+    cut=text.rfind(' ',0,230);parts=[text[:cut],text[cut:]]
+    blocks={str(i):{'id':str(i),'kind':'text','text':part,'origin':{'sourceId':'pdf','page':2}} for i,part in enumerate(parts)}
+    slides=[{'id':'a'},{'id':'b'}];originals=[{'didacticSourceBlocks':['0']},{'didacticSourceBlocks':['1']}]
+    fixed,audit=comparison_group(slides,originals,blocks)
+    assert len(fixed)==2 and audit[0]['slideIds']==['a','b']
+    docs=[compose(fixed[i],i+3,67)[0] for i in range(2)]
+    whole=normalized(' '.join(c.get_text(' ',strip=True) for doc in docs for c in BeautifulSoup(doc,'html.parser').select('[data-original-copy]')))
+    assert whole==normalized(text) and 'sv-card-grid' in docs[1]
+    assert 'ResizeObserver(fit)' in asset('composition.js')
+
+
 @pytest.mark.parametrize('mutation',['edit','order','activity','draft','changed_source'])
 def test_changes_and_protected_content_block(mutation):
     p,s=recovered()

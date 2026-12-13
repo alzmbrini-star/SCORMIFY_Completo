@@ -7,5 +7,7 @@
  prev.addEventListener('click',()=>{if(page>0){page--;show();}});next.addEventListener('click',()=>{if(page<panels.length-1){page++;show();}});
  enlarge.addEventListener('click',()=>{const image=panels[page].querySelector('img')||document.querySelector('.sv-cover-image img');if(image){big.src=image.src;dialog.showModal();}});
  dialog.querySelector('[data-close]').addEventListener('click',()=>dialog.close());addEventListener('resize',fit);show();fit();
+ if(typeof ResizeObserver!=='undefined')new ResizeObserver(fit).observe(document.documentElement);
+ requestAnimationFrame(fit);addEventListener('load',fit);
  // No timers, autoplay, providers, generated assets or parent navigation.
 })();

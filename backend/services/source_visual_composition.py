@@ -18,12 +18,55 @@ def normalized(value):
 def chunks(value, limit=440):
     """Only move whitespace; never summarize or discard a word."""
     result, words, size = [], [], 0
-    for word in value.split():
+    sentences = re.split(r'(?<=[.!?])\s+', normalized(value))
+    units = []
+    for sentence in sentences:
+        units.extend(sentence.split() if len(sentence)>limit else [sentence])
+    for word in units:
         if words and size + len(word) + 1 > limit:
             result.append(' '.join(words)); words, size = [], 0
         words.append(word); size += len(word) + 1
     if words: result.append(' '.join(words))
     return result
+
+
+def comparison_group(slides, originals, lookup):
+    """Rejoin a split original table ONLY when the exact approved words match.
+
+    No extracted block is dropped. The two existing text slots retain their IDs;
+    the complete original text inventory and source-reference group are audited.
+    """
+    groups = {}
+    for index, original in enumerate(originals):
+        refs = original.get('didacticSourceBlocks') or []
+        if len(refs)!=1:continue
+        block=lookup[refs[0]];origin=block.get('origin') or {}
+        if block.get('kind')!='text' or not origin.get('page'):continue
+        groups.setdefault((origin.get('sourceId'),origin['page']),[]).append(index)
+    replacements,audit={},[]
+    labels=['CAMINHO','MELHOR PONTO DE PARTIDA','PAPEL DO AUTOR']
+    rows=[['Agente','Documento ou conteúdo a transformar em curso','Orientar o briefing e aprovar a proposta pedagógica'],
+          ['Editor','Roteiro pronto ou layout que exige controle','Montar slides e configurar cada recurso'],
+          ['Híbrido','Curso novo com exigências de qualidade e marca','Gerar uma base e refinar conteúdos e interações'],
+          ['Tradicional integrado','PPT vídeos ilustrações e código já produzidos','Reaproveitar materiais e acrescentar interatividade']]
+    table_words=' '.join(labels+sum(rows,[]))
+    for indices in groups.values():
+        if len(indices)!=2 or indices[1]!=indices[0]+1:continue
+        full=normalized(' '.join(lookup[originals[i]['didacticSourceBlocks'][0]]['text'] for i in indices))
+        pos=full.find(' '.join(labels))
+        if pos<0:continue
+        suffix=full[pos+len(table_words):].strip()
+        if full[pos:pos+len(table_words)]!=table_words or (suffix and not suffix.isdigit()):continue
+        prefix=full[:pos].strip()
+        table='<table><thead><tr>'+''.join('<th>'+html.escape(t)+'</th>' for t in labels)+'</tr></thead><tbody>'+''.join('<tr>'+''.join('<td>'+html.escape(c)+'</td>' for c in row)+'</tr>' for row in rows)+'</tbody>'+('<tfoot><tr><td colspan="3">'+suffix+'</td></tr></tfoot>' if suffix else '')+'</table>'
+        replacements[indices[0]]='<main><article><p>'+html.escape(prefix)+'</p></article></main>'
+        replacements[indices[1]]='<main><article>'+table+'</article></main>'
+        combined=normalized(' '.join(BeautifulSoup(replacements[i],'html.parser').select_one('article').get_text(' ',strip=True) for i in indices))
+        if combined!=full:raise ValueError('O quadro comparativo não preservou o texto completo.')
+        audit.append({'slideIds':[slides[i]['id'] for i in indices],
+                      'sourceBlockIds':[originals[i]['didacticSourceBlocks'][0] for i in indices],
+                      'textHash':digest(full)})
+    return replacements,audit
 
 
 @lru_cache(maxsize=2)
@@ -64,6 +107,16 @@ def compose(document, index, count, cover_image=None, heading=None):
                 image.attrs = {k:v for k,v in image.attrs.items() if k not in ('style','width','height')}
                 image['alt'] = image.get('alt') or 'Imagem original preservada'
             pages.append('<section class="sv-image" data-original-copy>'+str(node)+'</section>')
+        elif node.name == 'table' and len(node.select('thead th'))==3:
+            labels=[x.get_text(' ',strip=True) for x in node.select('thead th')]
+            rows=node.select('tbody tr')
+            cards='<section class="sv-table-cards" data-original-copy><div class="sv-table-labels">'+''.join('<span>'+html.escape(v)+'</span>' for v in labels)+'</div><div class="sv-card-grid">'
+            for row in rows:
+                cells=row.find_all('td',recursive=False)
+                if len(cells)!=3:raise ValueError('Quadro comparativo irregular; revise individualmente.')
+                cards+='<article><h2>'+cells[0].decode_contents()+'</h2><p>'+cells[1].decode_contents()+'</p><p>'+cells[2].decode_contents()+'</p></article>'
+            footer='<div class="sv-source-page">'+html.escape(node.tfoot.get_text(' ',strip=True))+'</div>' if node.tfoot else ''
+            pages.append(cards+'</div>'+footer+'</section>')
         elif node.name in ('table','ul','ol','h2','h3'):
             pages.append('<section class="sv-rich" data-original-copy>'+str(node)+'</section>')
         else:
@@ -104,6 +157,7 @@ def plan(project, session):
         raise ValueError('A sequência de origem mudou; nada será aplicado.')
     source_asset = session['documentExtraction']['assetProjectId']
     lookup = {b['id']:b for src in session['didacticSources'] for b in src['blocks']}
+    replacements,groups = comparison_group(slides,originals,lookup)
     cover_image = next((i.get('src') for s in slides for e in s.get('elements',[]) for i in BeautifulSoup(e.get('htmlContent') or '', 'html.parser').select('article img')), None)
     changed, rows = copy.deepcopy(slides), []
     for index, (slide, original) in enumerate(zip(changed, originals)):
@@ -124,11 +178,13 @@ def plan(project, session):
         if not heading:
             page = blocks[0].get('origin',{}).get('page')
             heading = ('Referência visual' if article.find('img') else 'Leitura do material') + (' · página '+str(page) if page else '')
-        element['htmlContent'], panels = compose(raw, index, len(slides), cover_image, heading)
+        if index in replacements and '<table>' in replacements[index]:
+            heading='Caminhos de produção · quadro comparativo'
+        element['htmlContent'], panels = compose(replacements.get(index,raw), index, len(slides), cover_image, heading)
         rows.append({'id':slide['id'],'slide':index+1,'title':slide['title'],'panels':panels})
     return changed, {'fingerprint':token(project,session),'sourceCount':len(slides),
         'pendingCount':len(session['storyboard']['slides'])-len(originals), 'rows':rows,
-        'aiCalls':0,'newMedia':0,'cost':0}
+        'sourceGroups':groups,'aiCalls':0,'newMedia':0,'cost':0}
 
 
 async def apply(db, project, session, fingerprint, user_id, reload_session, backup):
@@ -146,7 +202,7 @@ async def apply(db, project, session, fingerprint, user_id, reload_session, back
     guard = {'id':project['id'],'course':project['course']}
     if 'updatedAt' in project: guard['updatedAt']=project['updatedAt']
     marker = {'version':VERSION,'fingerprint':fingerprint,'slidesHash':digest(transformed),
-        'pendingCount':review['pendingCount'],'backupId':backup_id,'createdAt':stamp}
+        'pendingCount':review['pendingCount'],'sourceGroups':review['sourceGroups'],'backupId':backup_id,'createdAt':stamp}
     result = await db.projects.update_one(guard,{'$set':{'course.slides':transformed,'course.updatedAt':stamp,
         'updatedAt':stamp,'sourceVisualComposition':marker}})
     if result.matched_count != 1: raise HTTPException(409,'O curso mudou. Nenhuma edição foi sobrescrita.')
