@@ -75,6 +75,15 @@ def test_split_comparison_reassembled_into_same_two_slots_exactly():
     whole=normalized(' '.join(c.get_text(' ',strip=True) for doc in docs for c in BeautifulSoup(doc,'html.parser').select('[data-original-copy]')))
     assert whole==normalized(text) and 'sv-card-grid' in docs[1]
     assert 'ResizeObserver(fit)' in asset('composition.js')
+    # Same words, corrupted reading order from wrapped PDF table columns.
+    interleaved='Explicação original. '+' '.join(labels)+' '+' '.join(reversed(' '.join(sum(rows,[])).split()))+' 02'
+    cut=interleaved.rfind(' ',0,230)
+    blocks['0']['text'],blocks['1']['text']=interleaved[:cut],interleaved[cut:]
+    fixed,audit=comparison_group(slides,originals,blocks)
+    assert len(fixed)==2 and audit[0]['wordInventoryHash']
+    assert 'Orientar o briefing e aprovar a proposta pedagógica' in fixed[1]
+    blocks['1']['text']+=' palavra adicional'
+    assert comparison_group(slides,originals,blocks)==({},[])
 
 
 @pytest.mark.parametrize('mutation',['edit','order','activity','draft','changed_source'])

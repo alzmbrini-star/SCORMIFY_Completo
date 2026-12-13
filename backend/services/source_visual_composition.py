@@ -2,6 +2,7 @@
 import copy
 import html
 import re
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 from bs4 import BeautifulSoup
@@ -55,17 +56,23 @@ def comparison_group(slides, originals, lookup):
         full=normalized(' '.join(lookup[originals[i]['didacticSourceBlocks'][0]]['text'] for i in indices))
         pos=full.find(' '.join(labels))
         if pos<0:continue
-        suffix=full[pos+len(table_words):].strip()
-        if full[pos:pos+len(table_words)]!=table_words or (suffix and not suffix.isdigit()):continue
+        # PDF sort=True interleaves wrapped cell lines. Compare exact word
+        # multiplicities against the approved table, not the corrupted order.
+        tail=full[pos:]
+        ending=re.search(r'\s+(\d{1,3})$',tail)
+        suffix=ending[1] if ending else ''
+        table_source=tail[:ending.start()].strip() if ending else tail
+        if Counter(table_source.split())!=Counter(table_words.split()):continue
         prefix=full[:pos].strip()
         table='<table><thead><tr>'+''.join('<th>'+html.escape(t)+'</th>' for t in labels)+'</tr></thead><tbody>'+''.join('<tr>'+''.join('<td>'+html.escape(c)+'</td>' for c in row)+'</tr>' for row in rows)+'</tbody>'+('<tfoot><tr><td colspan="3">'+suffix+'</td></tr></tfoot>' if suffix else '')+'</table>'
         replacements[indices[0]]='<main><article><p>'+html.escape(prefix)+'</p></article></main>'
         replacements[indices[1]]='<main><article>'+table+'</article></main>'
         combined=normalized(' '.join(BeautifulSoup(replacements[i],'html.parser').select_one('article').get_text(' ',strip=True) for i in indices))
-        if combined!=full:raise ValueError('O quadro comparativo não preservou o texto completo.')
+        if Counter(combined.split())!=Counter(full.split()):raise ValueError('O quadro comparativo não preservou o texto completo.')
         audit.append({'slideIds':[slides[i]['id'] for i in indices],
                       'sourceBlockIds':[originals[i]['didacticSourceBlocks'][0] for i in indices],
-                      'textHash':digest(full)})
+                      'textHash':digest(full),'visualTextHash':digest(combined),
+                      'wordInventoryHash':digest(sorted(Counter(full.split()).items()))})
     return replacements,audit
 
 
