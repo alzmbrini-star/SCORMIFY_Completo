@@ -135,6 +135,7 @@ import {
   Gamepad2,
 } from 'lucide-react';
 import SlideCanvas from '../components/editor/SlideCanvas';
+import OriginalSlidesRecovery from '../components/editor/OriginalSlidesRecovery';
 import Timeline from '../components/editor/Timeline';
 import AnnotationToolbar from '../components/editor/AnnotationToolbar';
 import CoursePreview from '../components/editor/CoursePreview';
@@ -2140,6 +2141,8 @@ export default function Editor() {
             </div>
 
             {/* Canvas */}
+            {currentProject && !(currentProject.course?.slides || []).length && <OriginalSlidesRecovery
+              projectId={currentProject.id} onRecovered={() => fetchProject(currentProject.id)} />}
             <div className={`flex-1 bg-muted/30 overflow-auto flex items-center justify-center ${showSplitPreview ? 'p-2' : 'p-8'}`}>
               <SlideCanvas
                 slide={currentSlide}

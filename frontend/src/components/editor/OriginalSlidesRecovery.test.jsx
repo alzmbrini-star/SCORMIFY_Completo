@@ -1,0 +1,37 @@
+import React, {act} from 'react';
+import {createRoot} from 'react-dom/client';
+import axios from 'axios';
+import OriginalSlidesRecovery from './OriginalSlidesRecovery';
+jest.mock('axios');
+jest.mock('../../contexts/AuthContext', () => ({authHeaders: () => ({})}));
+jest.mock('../../utils/apiUrl', () => ({getApiUrl: () => ''}));
+const plan = {fingerprint:'hash',sourceCount:67,pendingCount:36,files:['Original.pdf'],slides:[{id:'s',title:'Origem'}]};
+globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+let container, root;
+const button = text => Array.from(container.querySelectorAll('button')).find(b => b.textContent === text);
+beforeEach(() => {container=document.createElement('div'); root=createRoot(container);});
+afterEach(async () => {await act(async () => root.unmount());});
+beforeEach(() => {jest.clearAllMocks(); axios.get.mockResolvedValue({data:plan}); axios.post.mockResolvedValue({data:{}});});
+test('read-only preview requires confirmation and applies once', async () => {
+  const done = jest.fn(); await act(async () => root.render(<OriginalSlidesRecovery projectId="target" onRecovered={done}/>));
+  expect(axios.get).not.toHaveBeenCalled();
+  await act(async () => button('Verificar recuperação dos originais — sem IA').click());
+  expect(container.textContent).toContain('67 slides originais');
+  expect(axios.post).not.toHaveBeenCalled();
+  const apply = button('Confirmar recuperação — sem IA');
+  expect(apply.disabled).toBe(true);
+  await act(async () => container.querySelector('input').click());
+  await act(async () => {apply.click(); apply.click();});
+  expect(done).toHaveBeenCalledTimes(1);
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  expect(axios.post.mock.calls[0][1]).toEqual({confirm:true,fingerprint:'hash'});
+});
+test('stale confirmation cannot be reused', async () => {
+  axios.post.mockRejectedValue({response:{status:409,data:{detail:'Curso mudou'}}});
+  await act(async () => root.render(<OriginalSlidesRecovery projectId="target" onRecovered={jest.fn()}/>));
+  await act(async () => button('Verificar recuperação dos originais — sem IA').click());
+  await act(async () => container.querySelector('input').click());
+  await act(async () => button('Confirmar recuperação — sem IA').click());
+  expect(container.querySelector('[role="alert"]').textContent).toBe('Curso mudou');
+  expect(container.querySelector('input')).toBeNull();
+});

@@ -246,6 +246,49 @@ async def astryx_project_apply(project_id: str, data: AstryxAppearanceRequest, u
     return {'changed':True,'backupId':backup,'styledElements':len(previews)}
 
 
+async def _original_recovery_source(project_id, user):
+    _astryx_editor(user)
+    await load_authorized_project(project_id, user)
+    project = await db.projects.find_one({'id': project_id}, {'_id': 0})
+    session = await db.agent_sessions.find_one(
+        {'projectId': project_id, 'userId': user.get('user_id')}, {'_id': 0})
+    if not session:
+        raise HTTPException(404, 'Não foi encontrado um rascunho de origem deste curso para seu usuário.')
+    return project, session
+
+
+@router.get('/projects/{project_id}/original-slides-recovery')
+async def original_recovery_preview(project_id: str, user: dict = Depends(require_auth)):
+    from services.original_slides_recovery import preview
+    project, session = await _original_recovery_source(project_id, user)
+    try:
+        return preview(project, session)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+
+
+class OriginalRecoveryRequest(BaseModel):
+    fingerprint: str
+    confirm: bool = False
+
+
+@router.post('/projects/{project_id}/original-slides-recovery')
+async def original_recovery_apply(project_id: str, data: OriginalRecoveryRequest,
+                                  user: dict = Depends(require_auth)):
+    if not data.confirm:
+        raise HTTPException(400, 'Confirme a recuperação após revisar a prévia.')
+    from services.original_slides_recovery import recover
+    from services.layout_recovery import backup_layout_source
+    project, session = await _original_recovery_source(project_id, user)
+    async def reload_session():
+        return (await _original_recovery_source(project_id, user))[1]
+    try:
+        return await recover(db, project, session, data.fingerprint, user['user_id'],
+                             reload_session, backup_layout_source)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+
+
 def _astryx_editor(user):
     from routes.auth import has_any_role
     if not has_any_role(user, 'editor', 'company_admin'):
