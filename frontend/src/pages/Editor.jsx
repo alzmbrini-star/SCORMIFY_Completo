@@ -136,6 +136,7 @@ import {
 } from 'lucide-react';
 import SlideCanvas from '../components/editor/SlideCanvas';
 import OriginalSlidesRecovery from '../components/editor/OriginalSlidesRecovery';
+import SourceVisualComposition from '../components/editor/SourceVisualComposition';
 import Timeline from '../components/editor/Timeline';
 import AnnotationToolbar from '../components/editor/AnnotationToolbar';
 import CoursePreview from '../components/editor/CoursePreview';
@@ -2141,6 +2142,8 @@ export default function Editor() {
             </div>
 
             {/* Canvas */}
+            {currentProject?.originalSlidesRecovery && !currentProject.sourceVisualComposition && !!currentProject.course?.slides?.length &&
+              <SourceVisualComposition project={currentProject} onSaved={() => fetchProject(currentProject.id)} />}
             {currentProject && !(currentProject.course?.slides || []).length && <OriginalSlidesRecovery
               projectId={currentProject.id} onRecovered={() => fetchProject(currentProject.id)} />}
             <div className={`flex-1 bg-muted/30 overflow-auto flex items-center justify-center ${showSplitPreview ? 'p-2' : 'p-8'}`}>

@@ -289,6 +289,38 @@ async def original_recovery_apply(project_id: str, data: OriginalRecoveryRequest
         raise HTTPException(409, str(exc))
 
 
+@router.get('/projects/{project_id}/original-slides-visual')
+async def original_visual_preview(project_id: str, previewIndex: int = 0,
+                                   user: dict = Depends(require_auth)):
+    from services.source_visual_composition import plan
+    project, session = await _original_recovery_source(project_id, user)
+    try:
+        slides, review = plan(project, session)
+        if not 0 <= previewIndex < len(slides):
+            raise HTTPException(422, 'Escolha um slide válido da revisão.')
+        return {**review, 'previewIndex':previewIndex,
+                'html':slides[previewIndex]['elements'][0]['htmlContent']}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+
+
+@router.post('/projects/{project_id}/original-slides-visual')
+async def original_visual_apply(project_id: str, data: OriginalRecoveryRequest,
+                                 user: dict = Depends(require_auth)):
+    if not data.confirm:
+        raise HTTPException(400, 'Revise a composição antes de confirmar.')
+    from services.source_visual_composition import apply
+    from services.layout_recovery import backup_layout_source
+    project, session = await _original_recovery_source(project_id, user)
+    async def reload_session():
+        return (await _original_recovery_source(project_id, user))[1]
+    try:
+        return await apply(db, project, session, data.fingerprint, user['user_id'],
+                           reload_session, backup_layout_source)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc))
+
+
 def _astryx_editor(user):
     from routes.auth import has_any_role
     if not has_any_role(user, 'editor', 'company_admin'):
