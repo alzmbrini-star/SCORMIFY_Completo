@@ -35,6 +35,39 @@ def test_docx_exact_text_table_image_bytes_duplicates_and_origin():
     s=session();assert s['structure']['duplicates'];validate(s)
     assert len([b for b in s['didacticSources'][0]['blocks'] if b['text']=='Mesmo exemplo original.'])==2
 
+@pytest.mark.parametrize('legacy',[False,True])
+def test_composed_docx_with_images_approves_without_source_changes(legacy):
+    s=session();s['config']['pedagogyComposition']=True
+    s['structure']=build_structure(s['didacticSources'],s['config'])
+    s['storyboard']=build_storyboard(s['structure'],s['didacticSources'],s['documentExtraction']['assetProjectId'])
+    lookup={b['id']:b for source in s['didacticSources'] for b in source['blocks']}
+    if legacy:
+        for slide in s['storyboard']['slides']:
+            if slide.get('derivedActivity'):
+                slide['sourceExcerpt']='\n\n'.join(lookup[r]['text'] for r in slide['sourceRefs'])
+    before=copy.deepcopy(s);validate(s);assert s==before
+    s['didacticSourceApproval']={'revision':review_revision(s)};validate(s,approved=True)
+    activity=next(sl for sl in s['storyboard']['slides'] if sl.get('derivedActivity'))
+    activity['sourceExcerpt']+=' Texto que não pertence à fonte.'
+    with pytest.raises(ValueError,match='fonte da atividade mudou'):validate(s)
+
+def test_composition_still_rejects_changed_original_text_and_invalid_activity_reference():
+    s=session();s['config']['pedagogyComposition']=True
+    s['structure']=build_structure(s['didacticSources'],s['config'])
+    s['storyboard']=build_storyboard(s['structure'],s['didacticSources'],s['documentExtraction']['assetProjectId'])
+    broken=copy.deepcopy(s);broken['didacticSources'][0]['blocks'][0]['text']+=' Alterado'
+    with pytest.raises(ValueError):validate(broken)
+    activity=next(sl for sl in s['storyboard']['slides'] if sl.get('derivedActivity'))
+    activity['sourceRefs'].append('referencia-inexistente')
+    with pytest.raises(ValueError,match='referências válidas'):validate(s)
+
+def test_tutor_explains_safe_confirmation_without_paid_generation():
+    from services.creator_guide import GUIDE
+    topic=next(t for t in GUIDE if t['id']=='didactic-source-empty-image-blocks')
+    text=' '.join(topic['steps'])
+    for term in ('Storyboard','Confirmar prévia','representação antiga exata','alterações reais','orçamento','Cursos existentes permanecem intactos'):
+        assert term in text
+
 def test_pdf_keeps_page_context_native_image_and_all_text():
     import fitz
     document=fitz.open();page=document.new_page();page.insert_text((30,30),'Existing instructional text.');page.draw_rect(fitz.Rect(20,50,200,150));page.insert_image(fitz.Rect(30,60,62,84),stream=png())

@@ -244,7 +244,8 @@ def build_structure(sources,config,groups=None):
     for module in modules:
         if module.get('pedagogyRole')=='orientation':continue
         refs=[r for s in module['slides'] for r in s['sourceRefs']]
-        excerpt='\n\n'.join(s['sourceExcerpt'] for s in module['slides'] if s['sourceExcerpt'])
+        lookup={b['id']:b for source in sources for b in source['blocks']}
+        excerpt='\n\n'.join(lookup[r]['text'] for r in refs if lookup[r]['text'])
         if not excerpt:continue
         for kind,enabled in [('quiz',resources.get('quiz',True)),('image_assessment',resources.get('interactive_assessment',True)),('scenario',resources.get('scenario',True))]:
             if not enabled:continue
@@ -320,7 +321,11 @@ def validate(session,approved=False):
             activity_refs=slide.get('sourceRefs') or []
             if not activity_refs or any(r not in lookup for r in activity_refs):raise ValueError('Atividade sem referências válidas ao material.')
             excerpt='\n\n'.join(lookup[r]['text'] for r in activity_refs if lookup[r]['text'])
-            if slide.get('sourceExcerpt')!=excerpt:raise ValueError('A fonte da atividade mudou; prepare uma nova prévia.')
+            # Earlier composition retained separators for empty image blocks.
+            # Accept only that exact source-derived legacy representation too;
+            # never normalize words, omit references or trust a mutable structure.
+            legacy_excerpt='\n\n'.join(lookup[r]['text'] for r in activity_refs)
+            if slide.get('sourceExcerpt') not in (excerpt,legacy_excerpt):raise ValueError('A fonte da atividade mudou; prepare uma nova prévia.')
         else:raise ValueError('Slide sem conteúdo de origem ou identificação de atividade derivada.')
     if sorted(seen)!=sorted(lookup):raise ValueError('A prévia não contém todos os blocos originais exatamente uma vez.')
     if approved and (session.get('didacticSourceApproval') or {}).get('revision')!=review_revision(session):raise ValueError('Revise a auditoria e confirme a prévia atual da Estruturação Didática.')
