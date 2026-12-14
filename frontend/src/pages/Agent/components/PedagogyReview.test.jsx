@@ -37,3 +37,19 @@ test('quote is read only and unavailable tariff cannot start paid proposal',asyn
  expect(button('Aprovar custo e preparar UMA proposta — sem aplicar').disabled).toBe(true);
  expect(fetch.mock.calls.some(([u])=>/draft-propose|draft-apply|generate/.test(u))).toBe(false);
 });
+
+test('written recovery validates separately without repeating failed paid proposal or applying',async()=>{
+ const saved=jest.fn();const quote={id:'q',moduleId:'m',revision:'rev',complete:true,exchange:{},estimatedBrl:.41};
+ fetch.mockImplementation(async url=>({ok:true,json:async()=>url.endsWith('pedagogy-review')?{report}:url.endsWith('pedagogy-draft-import')?{run:{id:'written_1',status:'completed',source:'written_import',lessons:[]}}:{quote,run:{id:'failed',status:'failed',error:'Tentativa anterior'}}}));
+ await act(async()=>root.render(<PedagogyReview sessionId="d" structure={structure} onSaved={saved}/>));
+ await act(async()=>button('Orçar explicações, exemplo e prática — sem chamar IA').click());
+ const textarea=host.querySelector('textarea[aria-label="Proposta pedagógica escrita em JSON"]');
+ await act(async()=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(textarea,'{"lessons":[]}');textarea.dispatchEvent(new Event('input',{bubbles:true}));});
+ const importButton=button('Validar proposta escrita — custo zero');expect(importButton.disabled).toBe(true);
+ await act(async()=>host.querySelector('details input[type="checkbox"]').click());
+ await act(async()=>{importButton.click();importButton.click()});
+ expect(fetch.mock.calls.filter(([u])=>u.endsWith('pedagogy-draft-import'))).toHaveLength(1);
+ expect(JSON.parse(fetch.mock.calls.find(([u])=>u.endsWith('pedagogy-draft-import'))[1].body)).toEqual({confirm:true,moduleId:'m',revision:'rev',lessons:[]});
+ expect(fetch.mock.calls.some(([u])=>/draft-propose|draft-apply|generate/.test(u))).toBe(false);
+ expect(saved).not.toHaveBeenCalled();expect(host.textContent).toContain('nenhuma chamada de IA nesta importação');
+});

@@ -154,6 +154,48 @@ def test_failed_provider_is_not_retried_and_ownership_is_required(client,monkeyp
     assert c.get('/agent/sessions/d/pedagogy-review').status_code==403
     assert c.get(url+'status/'+ident).status_code==403
 
+def test_written_recovery_preserves_failed_run_uses_no_provider_and_requires_separate_apply(client,monkeypatch):
+    c,s,change,runs,_=client;m,row=lesson(s);before=copy.deepcopy(s)
+    provider=AsyncMock(side_effect=AssertionError('No provider in written recovery'))
+    monkeypatch.setattr('services.pedagogy_drafting.ask',provider)
+    runs['failed-paid']={'_id':'failed-paid','id':'failed-paid','status':'failed','reservedUsd':.07,'error':'old immutable error'}
+    old=copy.deepcopy(runs['failed-paid']);url='/agent/sessions/d/pedagogy-draft-'
+    payload={'moduleId':m['id'],'revision':review.fingerprint(s),'lessons':[row]}
+    assert c.post(url+'import',json=payload).status_code==409
+    result=c.post(url+'import',json={**payload,'confirm':True})
+    assert result.status_code==200 and result.json()['aiCalls']==0 and result.json()['costBrl']==0
+    ident=result.json()['run']['id'];assert ident.startswith('written_') and runs[ident]['status']=='completed'
+    assert c.post(url+'import',json={**payload,'confirm':True}).json()['run']['id']==ident
+    assert runs['failed-paid']==old and s==before;provider.assert_not_awaited();change.assert_not_awaited()
+    assert c.post(url+'apply',json={'runId':ident}).status_code==409
+    assert c.post(url+'apply',json={'runId':ident,'confirm':True}).status_code==200
+    assert change.call_args.args[1]['$set']['storyboard'] is None
+
+@pytest.mark.parametrize('bad',['stale','omit','invalid','protected','thin'])
+def test_written_import_blocks_unsafe_proposals_without_writes(client,bad):
+    c,s,change,runs,_=client;m,row=lesson(s)
+    data={'confirm':True,'moduleId':m['id'],'revision':review.fingerprint(s),'lessons':[row]}
+    if bad=='stale':data['revision']='stale'
+    if bad=='omit':row['sourceRefs'].pop()
+    if bad=='invalid':row['sourceRefs'].append('foreign')
+    if bad=='protected':s['projectId']='existing'
+    if bad=='thin':row['explanation']=['Frase solta.']
+    assert c.post('/agent/sessions/d/pedagogy-draft-import',json=data).status_code in (409,422)
+    assert not runs;change.assert_not_awaited()
+
+def test_below_quote_never_reserves_or_sends_and_tutor_describes_written_recovery(client,monkeypatch):
+    c,s,change,runs,writes=client;m,_=lesson(s)
+    provider=AsyncMock();monkeypatch.setattr('services.pedagogy_drafting.ask',provider)
+    q=c.post('/agent/sessions/d/pedagogy-draft-quote',json={'moduleId':m['id']}).json()['quote']
+    response=c.post('/agent/sessions/d/pedagogy-draft-propose',json={'confirm':True,'moduleId':m['id'],'quoteId':q['id'],'ceilingBrl':0})
+    assert response.status_code==409 and not runs and not writes
+    provider.assert_not_awaited();change.assert_not_awaited()
+    from services.creator_guide import GUIDE
+    topic=next(t for t in GUIDE if t['id']=='pedagogy-written-recovery')
+    content=' '.join(topic['steps'])
+    for term in ('antes da reserva','sourceRefs','não reseta','inclusão final'):
+        assert term in content
+
 def test_traditional_renderer_is_real_quiz_with_bank_and_no_image_column():
     from services.agent_assessments import apply_media_assessments
     source={'id':'s','type':'quiz','title':'Quiz tradicional','derivedActivity':'quiz','sourceExcerpt':'Conceitos ensinados.',

@@ -81,6 +81,29 @@ def register(router):
         if claimed.upserted_id is not None:background_tasks.add_task(run,db,record,copy.deepcopy(session))
         return {'runId':ident,'status':'processing','applied':False,'message':'Acompanhe a mesma proposta; não há novo envio ao repetir esta requisição.'}
 
+    @router.post('/agent/sessions/{session_id}/pedagogy-draft-import')
+    async def import_written(session_id:str,request:Request,user:dict=Depends(require_agent_access)):
+        session=await owned(session_id,user);data=await body(request);mutable(session)
+        if data.get('confirm') is not True or data.get('revision')!=review.fingerprint(session):
+            raise HTTPException(409,'Confirme a proposta escrita na revisão atual; não haverá chamada de IA.')
+        try:
+            _,blocks=review.source_input(session,data.get('moduleId'))
+            lessons=review.validate_teaching({'lessons':data.get('lessons')},blocks)
+            proposal=review.apply_teaching(session,data['moduleId'],lessons)
+            if session.get('continuation'):
+                from services.pilot_continuation import teaching_scope
+                teaching_scope(session,proposal)
+        except ValueError as exc:raise HTTPException(422,str(exc))
+        ident='written_'+review.digest([user['user_id'],session_id,data['revision'],data['moduleId'],lessons])
+        record={'_id':ident,'id':ident,'sessionId':session_id,'userId':user['user_id'],'companyId':session.get('companyId'),
+            'moduleId':data['moduleId'],'revision':data['revision'],'status':'completed','lessons':lessons,
+            'source':'written_import','aiCalls':0,'costBrl':0,'reservedUsd':0,
+            'completedAt':datetime.now(timezone.utc).isoformat(),
+            'notice':'Proposta escrita importada e validada sem provedor. Tentativas pagas anteriores permanecem intactas; isso não comprova estorno nem aplica o texto automaticamente.'}
+        await db.agent_pedagogy_runs.update_one({'_id':ident},{'$setOnInsert':record},upsert=True)
+        saved=await db.agent_pedagogy_runs.find_one({'_id':ident,'sessionId':session_id,'userId':user['user_id']},{'_id':0})
+        return {'run':saved,'applied':False,'aiCalls':0,'costBrl':0}
+
     @router.get('/agent/sessions/{session_id}/pedagogy-draft-status/{run_id}')
     async def status(session_id:str,run_id:str,user:dict=Depends(require_agent_access)):
         await owned(session_id,user)
