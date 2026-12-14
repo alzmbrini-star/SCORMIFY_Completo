@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {agentSlideLabel} from '../utils/agentSlideLabels';
 import {waitForStoryboard} from '../utils/storyboardPolling';
+import PilotModulesPanel,{PilotStoryboardGate} from './Agent/components/PilotModulesPanel';
 import {runCourseAnalysis, courseAnalysisError} from '../utils/courseAnalysisTransport';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
@@ -113,6 +114,7 @@ export default function Agent() {
   const [showAstryxPrototype,setShowAstryxPrototype]=useState(false);
   const canUseAstryx = [...(authUser?.roles || []), authUser?.role].some(r => ['editor','company_admin','super_admin'].includes(r));
   const [sessionId, setSessionId] = useState(null);
+  const [pilotMeta,setPilotMeta] = useState(null);
   const [currentStep, setCurrentStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [accessChecked, setAccessChecked] = useState(false);
@@ -321,6 +323,7 @@ export default function Agent() {
     } catch { /* fall back to the light session */ }
     setSessionId(session.id);
     setMode('create');
+    setPilotMeta(session.pilot || null);
     setFileName(session.fileName || '');
     setContentText(session.contentText || '');
     if (session.analysis) setAnalysis(session.analysis);
@@ -1577,9 +1580,10 @@ export default function Agent() {
               {/* CREATE MODE */}
               {mode === 'create' && currentStep === 0 && <DidacticImportPanel ensureSession={ensureSession} onReady={data=>{setConfig(data.config);setStructure(data.structure);setStoryboard(null);setAnalysis(data.analysis);setFileName(data.fileName);setSelectedTemplate(null);setSelectedDesignTemplate(null);setMediaConfig({});setCurrentStep(3);addChatMsg('agent','Estruturação Didática preparada sem IA. Revise módulos, depois o Storyboard e a auditoria. Atividades derivadas só serão concluídas após aprovar os custos em Mídia.');}} />}
               {mode === 'create' && currentStep === 0 && <UploadPanel contentText={contentText} setContentText={setContentText} contentUrl={contentUrl} setContentUrl={setContentUrl} fileName={fileName} fileInputRef={fileInputRef} handleFileUpload={handleFileUpload} handleTextSubmit={handleTextSubmit} handleUrlSubmit={handleUrlSubmit} loading={loading} agentCompanyId={agentCompanyId} setAgentCompanyId={setAgentCompanyId} />}
+              {mode === 'create' && pilotMeta && <div className="border border-cyan-700 rounded-xl p-4 bg-cyan-950/30 text-sm space-y-2" role="status"><strong>PILOTO · {pilotMeta.selectedModules} de {pilotMeta.originalModules} módulos · {pilotMeta.selectedSlides} slides planejados</strong><p>Rascunho separado. Storyboard e mídias exigem aprovações próprias. A seleção não altera o curso completo nem outros projetos.</p><a className="underline" href={'/agent?draft='+pilotMeta.sourceSessionId} target="_blank" rel="noopener noreferrer">Abrir rascunho completo preservado</a></div>}
               {mode === 'create' && currentStep === 1 && <AnalyzePanel analysis={analysis} recovery={analysisRecovery} loading={loading} onAnalyze={handleAnalyze} sessionId={sessionId} apiBase={API} />}
               {mode === 'create' && currentStep === 2 && <ConfigPanel config={config} setConfig={setConfig} analysis={analysis} loading={loading} onGenerate={handleGenerateStructure} templates={templates} selectedTemplate={selectedTemplate} setSelectedTemplate={setSelectedTemplate} designTemplates={designTemplates} selectedDesignTemplate={selectedDesignTemplate} setSelectedDesignTemplate={setSelectedDesignTemplate} sessionId={sessionId} onReuseInFilm={()=>{setStorytellingFilmSeed({title:String(config.title||analysis?.title||'Filme educativo').slice(0,160),audience:String(config.audience||'Adultos em treinamento').slice(0,300),goal:String(config.objectives||config.description||analysis?.summary||'Compreender e aplicar os conceitos do tema.').slice(0,1000),context:config.storytellingContext||''});setShowFilmStudio(true);}} />}
-              {mode === 'create' && currentStep === 3 && <StructurePanel structure={structure} loading={loading} onApprove={handleGenerateStoryboard} progressMsg={storyboardProgressMsg} />}
+              {mode === 'create' && currentStep === 3 && <StructurePanel structure={structure} loading={loading} onApprove={handleGenerateStoryboard} progressMsg={storyboardProgressMsg} sessionId={sessionId} pilot={pilotMeta} />}
               {mode === 'create' && currentStep === 3 && structure?.didacticMode && <DidacticOrganizationReview sessionId={sessionId} structure={structure} onSaved={value=>{setStructure(value);setStoryboard(null);}} />}
               {mode === 'create' && currentStep === 4 && <StoryboardPanel storyboard={storyboard} loading={loading} onApprove={handleApproveStoryboard} onSubmitForApproval={handleSubmitForApproval} config={config} setConfig={setConfig} sessionId={sessionId} companies={companiesList} onDidacticPrepared={setStoryboard} />}
               {mode === 'create' && currentStep === 5 && <MediaConfigPanel storyboard={storyboard} mediaConfig={mediaConfig} setMediaConfig={setMediaConfig} loading={loading} onConfirm={handleSaveMediaConfig} heygenConfig={heygenConfig} setHeygenConfig={setHeygenConfig} bgConfig={bgConfig} setBgConfig={setBgConfig} sessionId={sessionId} globalTextColor={globalTextColor} setGlobalTextColor={setGlobalTextColor} globalFontSize={globalFontSize} setGlobalFontSize={setGlobalFontSize} globalAnimation={globalAnimation} setGlobalAnimation={setGlobalAnimation} isEditMode={!!editMediaProjectId} originalMediaConfig={originalMediaConfig} originalBgConfig={originalBgConfig} projectId={editMediaProjectId} selectedDesignTemplate={selectedDesignTemplate} setSelectedDesignTemplate={setSelectedDesignTemplate} useBrandLibrary={useBrandLibrary} setUseBrandLibrary={setUseBrandLibrary} brandLibraryMode={brandLibraryMode} setBrandLibraryMode={setBrandLibraryMode} brandLibraryCount={brandLibraryCount} brandLibraryCompanyId={agentCompanyId || authUser?.companyId}
@@ -1921,11 +1925,15 @@ function AnalyzePanel({ analysis, recovery, loading, onAnalyze, sessionId, apiBa
   );
 }
 
-function StructurePanel({ structure, loading, onApprove, progressMsg }) {
+function StructurePanel({ structure, loading, onApprove, progressMsg, sessionId, pilot }) {
+  const [pilotMode,setPilotMode]=useState(!!pilot);
+  useEffect(()=>setPilotMode(!!pilot),[sessionId,pilot]);
   if (!structure) return null;
   return (
     <div className="space-y-4" data-testid="structure-panel">
       <h2 className="text-lg font-semibold flex items-center gap-2"><Layers className="w-5 h-5 text-emerald-400" /> Estrutura do Curso</h2>
+      {!pilot&&<div className="flex gap-3 flex-wrap" aria-label="Modo de produção"><Button type="button" variant={pilotMode?'outline':'default'} disabled={loading} onClick={()=>setPilotMode(false)}>Produzir curso completo</Button><Button type="button" variant={pilotMode?'default':'outline'} disabled={loading} onClick={()=>setPilotMode(true)}>Testar módulos · modo piloto</Button></div>}
+      {pilotMode&&sessionId&&(pilot?<PilotStoryboardGate sessionId={sessionId} onGenerate={onApprove} loading={loading}/>:<PilotModulesPanel sessionId={sessionId} structure={structure}/>)}
       {structure.sourceCoverage && <div className="rounded-lg border border-cyan-800 bg-cyan-950/40 p-3 text-sm text-cyan-100" data-testid="source-coverage-summary">
         <strong>Escopo do material: {structure.sourceCoverage.sections} seções · {structure.sourceCoverage.items} itens distribuídos.</strong>
         <p>Revise as telas antes de aprovar. A quantidade de módulos e a duração são metas, não permissão para omitir assuntos. Este indicador verifica o planejamento, não certifica a profundidade do conteúdo.</p>
@@ -1942,7 +1950,7 @@ function StructurePanel({ structure, loading, onApprove, progressMsg }) {
           )}
         </CardContent>
       </Card>
-      {structure.modules?.map((mod, mi) => (
+      {!pilotMode && structure.modules?.map((mod, mi) => (
         <Card key={mi} className="bg-slate-900/50 border-slate-800">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm flex items-center gap-2">
@@ -1981,10 +1989,10 @@ function StructurePanel({ structure, loading, onApprove, progressMsg }) {
         </Card>
       )}
 
-      <Button onClick={onApprove} disabled={loading} className="w-full bg-emerald-600 hover:bg-emerald-700" data-testid="approve-structure-btn">
+      {!pilotMode&&<Button onClick={onApprove} disabled={loading} className="w-full bg-emerald-600 hover:bg-emerald-700" data-testid="approve-structure-btn">
         {loading ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <BookOpen className="w-4 h-4 mr-1" />}
         {loading ? 'Gerando Storyboard...' : 'Aprovar e Gerar Storyboard'}
-      </Button>
+      </Button>}
     </div>
   );
 }

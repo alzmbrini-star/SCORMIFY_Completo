@@ -1000,12 +1000,16 @@ REGRAS GERAIS:
     return _premiumize_course_structure(ensure_coverage(_build_fallback_structure(content_text, config, last_error), content_text), config)
 
 
-async def generate_storyboard(session_id: str, content_text: str, structure: dict, config: dict, progress_callback=None, checkpoint_store=None) -> dict:
+async def generate_storyboard(session_id: str, content_text: str, structure: dict, config: dict, progress_callback=None, checkpoint_store=None, pilot_scope=None) -> dict:
     """Step 3: Generate detailed storyboard - processes slides in batches to avoid timeouts."""
     from services.agent_language import normalize_structure_language
     from services.storytelling import plan_storytelling, instructions as storytelling_instructions
+    if pilot_scope:
+        from services.didactic_structuring import digest
+        if digest(structure)!=pilot_scope.get('structureHash'):
+            raise ValueError('A estrutura do piloto não corresponde à seleção aprovada.')
     structure = plan_storytelling(normalize_structure_language(structure, config), config)
-    planned = ensure_coverage(structure, content_text)
+    planned = structure if pilot_scope else ensure_coverage(structure, content_text)
     original_count = sum(len(m.get('slides', [])) for m in structure.get('modules', []))
     if planned.get('totalSlides', original_count) > original_count:
         raise StoryboardActivityError('conteúdo', 'Cobertura da ementa', ValueError('A estrutura aprovada não distribui todos os itens do material. Gere novamente a Estrutura para revisar o escopo completo antes do Storyboard.'))
@@ -1023,6 +1027,8 @@ async def generate_storyboard(session_id: str, content_text: str, structure: dic
     for mod in structure.get("modules", []):
         for sl in mod.get("slides", []):
             flat_slides.append({**sl, "moduleName": mod.get("title", "")})
+    if pilot_scope and [sl.get('id') for sl in flat_slides]!=pilot_scope.get('slideIds'):
+        raise ValueError('O planejamento alterou os slides selecionados do piloto; nenhuma geração foi iniciada.')
     storyboard_batches = None
     if structure.get('guidedPath') or any(s.get('assessmentRequest') for s in flat_slides):
         storyboard_batches = []
@@ -1468,7 +1474,7 @@ PARA TODOS OS SLIDES:
                 prompt += '\nVISUAL COM ÊNFASE: use títulos semânticos h1/h2, subtítulos h3/h4 e strong apenas nos conceitos prioritários, não em parágrafos inteiros. A camada visual aplicará fontes Georgia/Arial, tamanhos hierárquicos, cores contrastantes, fundos azul-claro nos títulos e âmbar nos termos-chave e uma entrada suave do bloco. Não gere imagens de texto, scripts de animação, fontes remotas ou estilos arbitrários. Preserve avaliações e exemplos reais; o autor revisará e confirmará a proposta.'
         prompt += storytelling_instructions(config, structure.get('storytellingPlan'), batch)
         retries = 0
-        max_retries = 2
+        max_retries = 0 if pilot_scope else 2
         batch_success = False
         last_batch_error = ''
         quality_type = batch[0].get("type") if len(batch) == 1 else ""
@@ -1632,6 +1638,8 @@ licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas exte
 
         # If batch failed, use fallback content
         if not batch_success:
+            if pilot_scope:
+                raise StoryboardActivityError('piloto',batch[0].get('title'),ValueError('O lote não pôde ser concluído. Não haverá fallback genérico ou nova chamada automática. '+last_batch_error))
             if config.get('narrativeMode') == 'storytelling':
                 raise StoryboardActivityError('storytelling',batch[0].get('title'),ValueError('O lote narrativo não pôde ser concluído. '+last_batch_error+' Os lotes válidos foram preservados; revise e retome.'))
             if config.get('adaptiveAssessments') is True and any(s.get('type')=='quiz' for s in batch):
@@ -1743,6 +1751,10 @@ licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas exte
         _normalize_visual_content_slide(slide)
         if slide.get('type')=='quiz':
             validate_generated_levels(slide.get('quizQuestions',[]),config.get('adaptiveAssessments') is True)
+    if pilot_scope:
+        if len(all_slides)!=len(flat_slides):raise ValueError('O Storyboard retornou slides fora do escopo do piloto.')
+        for slide,source in zip(all_slides,flat_slides):
+            slide['id']=source['id'];slide['moduleName']=source.get('moduleName','')
     result = {
         "slides": all_slides,
         **({'storytellingPlan': structure['storytellingPlan']} if structure.get('storytellingPlan') else {}),

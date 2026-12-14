@@ -125,6 +125,11 @@ class LlmChat:
         from litellm import acompletion
 
         kwargs = dict(self.params)
+        from services.agent_pilot_budget import active_pilot_budget
+        pilot_budget=active_pilot_budget.get()
+        if pilot_budget is not None:
+            pilot_budget.reserve(self.session_id,self.provider,self.model,self._messages(message),kwargs.get('max_tokens',16000))
+            kwargs['num_retries']=0
         response = await acompletion(
             model=self._litellm_model(),
             messages=self._messages(message),

@@ -28,6 +28,8 @@ logger = logging.getLogger("server")
 router = APIRouter(tags=["Agent"])
 from routes.didactic_structuring import register as register_didactic_structuring
 register_didactic_structuring(router)
+from routes.agent_pilot import register as register_agent_pilot
+register_agent_pilot(router)
 
 
 # =============================================================================
@@ -851,6 +853,8 @@ async def _convert_api_extract(file_name: str, file_bytes: bytes, ext: str) -> s
 async def agent_analyze(session_id: str, background_tasks: BackgroundTasks, force: bool = False, resume: bool = False, request_id: Optional[str] = None, user: dict = Depends(require_agent_access)):
     """Step 1: Analyze content with AI (async background processing to avoid 504 timeout)."""
     s = await _owned_diagnostic_session(session_id,user)
+    if s.get('pilot'):
+        return {'status':'already_done','analysis':s.get('analysis') or {},'message':'O piloto reutiliza a análise original; nenhuma chamada de IA foi iniciada.'}
     if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
         return {'status':'already_done','analysis':s.get('analysis') or {},'message':'Estruturação Didática usa a auditoria dos originais; não executa análise criativa de conteúdo.'}
     if (force or resume) and not request_id:raise HTTPException(400,'Atualize o Agente antes de confirmar uma nova tentativa.')
@@ -942,6 +946,8 @@ async def agent_configure(session_id: str, data: AgentConfigUpdate, user: dict =
 async def agent_generate_structure(session_id: str, request: Request, user: dict = Depends(require_agent_access)):
     """Step 2: Generate course structure (async background to avoid 504 timeout)."""
     s = await _owned_diagnostic_session(session_id,user)
+    if s.get('pilot'):
+        raise HTTPException(409,'A seleção do piloto é fixa. Abra o rascunho completo para escolher outra amostra, sem substituir o original.')
     from services.simulator_permissions import restrict_config,restrict_structure
     s['config']=restrict_config(s.get('config'),user)
     if not s:
@@ -1097,6 +1103,15 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
         raise HTTPException(404, "Session not found")
     if not s.get("structure"):
         raise HTTPException(400, "Structure not generated yet")
+    if s.get('pilot'):
+        from services.agent_pilot import assert_scope
+        from services.agent_pilot_budget import consume_storyboard
+        try:assert_scope(s)
+        except ValueError as exc:raise HTTPException(409,str(exc))
+        if force:raise HTTPException(409,'O piloto não refaz Storyboards automaticamente. Revise a tentativa salva.')
+        if s.get('step')=='storyboarding':return {'status':'processing','message':'Acompanhando o piloto em andamento, sem duplicar chamadas.'}
+        if s.get('storyboard'):return {'status':'already_done','message':'Storyboard selecionado já salvo; nenhuma geração iniciada.'}
+        await consume_storyboard(db,s,user['user_id'])
     if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
         from services.didactic_structuring import build_storyboard
         storyboard=build_storyboard(s['structure'],s['didacticSources'],s['documentExtraction']['assetProjectId'])
@@ -1137,8 +1152,12 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
         import asyncio as _asyncio
         loop = _asyncio.new_event_loop()
         _asyncio.set_event_loop(loop)
+        pilot_token = None
         try:
             from services.ai_agent import generate_storyboard
+            if s.get('pilot'):
+                from services.agent_pilot_budget import active_pilot_budget,PilotTextBudget,recorder
+                pilot_token=active_pilot_budget.set(PilotTextBudget(s['pilotStoryboardApproval'],recorder(_get_bg_db(),s)))
 
             async def _progress(batch_num, total, message):
                 store.check()
@@ -1157,9 +1176,11 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
                 'sessionId': session_id, 'ownerId': s.get('userId'), 'status': {'$in': ['accepted','failed']},
                 'expiresAt': {'$gt': datetime.now(timezone.utc)}}))
             from services.simulator_object_images import image_scope
-            with store, diagnostic_scope(_simulator_diagnostic_sink(diagnostic_db, s), cached), image_scope(diagnostic_db, {'user_id':s.get('userId'),'companyId':s.get('companyId')}, synchronous=True):
+            from contextlib import nullcontext
+            artwork_scope = nullcontext() if s.get('pilot') else image_scope(diagnostic_db, {'user_id':s.get('userId'),'companyId':s.get('companyId')}, synchronous=True)
+            with store, diagnostic_scope(_simulator_diagnostic_sink(diagnostic_db, s), cached), artwork_scope:
                 storyboard = loop.run_until_complete(
-                    generate_storyboard(session_id, s["contentText"], s["structure"], s.get("config", {}), progress_callback=_progress, checkpoint_store=store)
+                    generate_storyboard(session_id, s["contentText"], s["structure"], s.get("config", {}), progress_callback=_progress, checkpoint_store=store, pilot_scope=s.get('pilot'))
                 )
                 store.check()
                 changed = _get_bg_db().agent_sessions.update_one(
@@ -1182,6 +1203,9 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
             except Exception:
                 pass
         finally:
+            if pilot_token is not None:
+                from services.agent_pilot_budget import active_pilot_budget
+                active_pilot_budget.reset(pilot_token)
             loop.close()
 
     # Run in thread pool - this keeps the main event loop free for other requests
@@ -2316,6 +2340,12 @@ async def approve_generation_budget(session_id: str, request: Request, user: dic
 async def agent_generate_course(session_id: str, request: Request, user:dict=Depends(require_agent_access)):
     """Step 5: Generate actual Scormfy project from storyboard with media (background thread)."""
     s = await _owned_diagnostic_session(session_id,user)
+    if s.get('pilot'):
+        from services.agent_pilot import assert_scope
+        try:assert_scope(s)
+        except ValueError as exc:raise HTTPException(409,str(exc))
+        if not s.get('generationBudgetApproval'):
+            raise HTTPException(409,'Aprove separadamente o orçamento real de mídias deste piloto antes de gerar o curso.')
     if not s:
         raise HTTPException(404, "Session not found")
     if not s.get("storyboard"):
@@ -3362,6 +3392,8 @@ async def agent_narration_status(project_id: str, user: dict = Depends(require_a
 async def agent_chat_endpoint(session_id: str, data: AgentChatMessage,user:dict=Depends(require_agent_access)):
     """Chat with the agent for adjustments."""
     s = await _owned_diagnostic_session(session_id,user)
+    if s.get('pilot'):
+        return {'response':'Piloto isolado: revise os módulos e o orçamento na Estrutura. O Storyboard exige confirmação própria e as mídias exigem aprovação separada. Para mudar a seleção, volte ao rascunho completo. Nenhuma chamada de IA foi feita neste Chat.'}
     if not s:
         raise HTTPException(404, "Session not found")
     if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
