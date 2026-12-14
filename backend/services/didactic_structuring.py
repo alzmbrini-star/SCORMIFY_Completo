@@ -116,7 +116,10 @@ def extract(filename, raw):
                 else:
                     flush_list()
                     heading=style.startswith(('heading','título','titulo')) or style=='title'
-                    add('heading' if heading else 'text',item.text,('<h2>' if heading else '<p>')+paragraph_markup(item)+('</h2>' if heading else '</p>'))
+                    block=add('heading' if heading else 'text',item.text,('<h2>' if heading else '<p>')+paragraph_markup(item)+('</h2>' if heading else '</p>'))
+                    if heading:
+                        level=re.search(r'(\d+)\s*$',style)
+                        block['headingLevel']=int(level.group(1)) if level else 0 if style=='title' else 1
             pictures(item._element,doc.part)
         flush_list()
         # Headers/footers and unplaced package pictures remain catalogued, never lost.
@@ -183,6 +186,9 @@ def public_source(source):
 
 def build_structure(sources,config,groups=None):
     """Use exact blocks and original order. Duplicate occurrences remain distinct."""
+    if groups is None and config.get('pedagogyComposition') is True and not any(s.get('pptxLayoutVersion') for s in sources):
+        from services.pedagogical_review import source_groups
+        groups=[g for source in sources for g in source_groups(source)]
     modules=[];current=None;seen={};duplicates=[]
     for source in sources:
         current=None;size=0
@@ -229,9 +235,14 @@ def build_structure(sources,config,groups=None):
                 lesson=teaching[bid]
                 if not set(lesson['didacticSourceBlocks']).issubset(g['blockIds']):raise ValueError('Não separe os objetos de um slide PPTX entre módulos.')
                 if lesson['id'] not in seen_lessons:lessons.append(copy.deepcopy(lesson));seen_lessons.add(lesson['id'])
-            modules.append({'id':'organized_'+str(i)+'_'+digest(g)[:10],'title':g['title'],'objective':'','slides':lessons})
+            modules.append({'id':'organized_'+str(i)+'_'+digest(g)[:10],'title':g['title'],'objective':'','slides':lessons,
+                **({'pedagogyRole':g['role']} if g.get('role') else {})})
+    if config.get('pedagogyComposition') is True:
+        from services.pedagogical_review import consolidate_lessons
+        modules=[consolidate_lessons(m) for m in modules]
     resources=config.get('enabledResources') or {}
     for module in modules:
+        if module.get('pedagogyRole')=='orientation':continue
         refs=[r for s in module['slides'] for r in s['sourceRefs']]
         excerpt='\n\n'.join(s['sourceExcerpt'] for s in module['slides'] if s['sourceExcerpt'])
         if not excerpt:continue
@@ -240,7 +251,9 @@ def build_structure(sources,config,groups=None):
             item={'id':str(uuid.uuid4()),'title':{'quiz':'Quiz','image_assessment':'Avaliação com imagens','scenario':'Cenário de decisão'}[kind]+' — '+module['title'],
                   'type':'scenario' if kind=='scenario' else 'quiz','derivedActivity':kind,'sourceRefs':refs,'sourceExcerpt':excerpt,
                   'purpose':'Atividade derivada do material — proposta para revisão; não integra o texto original.', 'estimatedDuration':120}
-            if kind!='scenario':item['assessmentRequest']={'questionCount':config.get('assessmentQuestionCount',3),'images':kind=='image_assessment','enabled':True}
+            if kind!='scenario':
+                item['assessmentRequest']={'questionCount':config.get('assessmentQuestionCount',3),'images':kind=='image_assessment','enabled':True}
+                if kind=='quiz' and config.get('pedagogyComposition') is True:item['assessmentRequest']['presentation']='traditional'
             module['slides'].append(item)
     title=config.get('title') or Path(sources[0]['filename']).stem
     return {'title':title,'courseTitle':title,'courseDescription':'Conteúdo original organizado, com atividades derivadas propostas separadamente.','modules':modules,'totalSlides':sum(len(m['slides']) for m in modules),
@@ -269,6 +282,9 @@ def build_storyboard(structure,sources,asset_project):
             slide={**copy.deepcopy(item),'moduleName':module['title'],'sourceModuleId':module['id'],'quizQuestions':[],'narrationScript':'','notes':'','elements':[]}
             if item.get('didacticSourceBlocks'):
                 body=source_html([lookup[i] for i in item['didacticSourceBlocks']],asset_project)
+                if item.get('pedagogyTeaching'):
+                    from services.pedagogical_review import render_teaching
+                    body=render_teaching(item['pedagogyTeaching'],body)
                 slide['elements']=[{'type':'text','content':body,'htmlContent':body,'x':60,'y':110,'width':1800,'height':700}]
             elif item['type']=='scenario':
                 slide['elements']=[{'type':'scenario','scenarioTheme':item['title'],'scenarioObjectives':'Aplicar somente o conteúdo fornecido. Identificar situações hipotéticas como atividade derivada; não inventar regras, fatos ou procedimentos.',
@@ -294,6 +310,10 @@ def validate(session,approved=False):
         if refs:
             if any(r not in lookup for r in refs):raise ValueError('Referência de origem inválida.')
             expected=source_html([lookup[r] for r in refs],session['documentExtraction']['assetProjectId'])
+            if slide.get('pedagogyTeaching'):
+                from services.pedagogical_review import validate_teaching,render_teaching
+                validate_teaching({'lessons':[slide['pedagogyTeaching']]},[lookup[r] for r in refs])
+                expected=render_teaching(slide['pedagogyTeaching'],expected)
             if [e.get('content') for e in slide.get('elements',[])]!=[expected]:raise ValueError('O conteúdo original mudou na prévia. Reprepare a Estruturação Didática antes de gerar.')
             seen.extend(refs)
         elif slide.get('derivedActivity'):

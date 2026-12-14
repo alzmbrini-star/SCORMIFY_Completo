@@ -54,10 +54,10 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
         if options.get('enabled'):
             count = options['questionCount']
             existing = slide.get('assessmentActivity') or {}
-            saved = reusable_assessment(existing, options)
+            saved = options.get('presentation')!='traditional' and reusable_assessment(existing, options)
             if saved: saved_questions += count
             else: quantities['assessment_text'] += 1
-            if options['images'] or include_assessment_images:
+            if options['images'] or (include_assessment_images and options.get('presentation')!='traditional'):
                 quantities['assessment_image'] += count
         if config.get('narrationEnabled'):
             enabled = config.get('narrationSlides') or {}

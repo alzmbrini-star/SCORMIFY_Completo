@@ -10,7 +10,7 @@ export function assessmentMediaSettings(slide, media = {}, defaultImages = true)
 export function assessmentMediaSummary(storyboard, mediaConfig) {
   return (storyboard?.slides || []).reduce((total,slide,index)=>{
     const settings=assessmentMediaSettings(slide,mediaConfig[String(index)] || {},storyboard.guidedPath?.assessmentImages !== false);
-    if (settings.enabled) {
+    if (settings.enabled && slide.assessmentRequest?.presentation!=='traditional') {
       const count=slide.guidedActivity?.questions?.length || settings.questionCount;
       total.assessments+=1; total.questions+=count;
       if(settings.images)total.images+=count;
@@ -24,6 +24,12 @@ export default function MediaAssessmentOptions({slide, media, onChange, defaultI
   if (!guided && !slide.assessmentRequest && !['content','quiz'].includes(slide.type)) return null;
   const settings = assessmentMediaSettings(slide, media, defaultImages);
   const update = values => onChange({...settings, ...values});
+  if(slide.assessmentRequest?.presentation==='traditional')return <section className="border border-amber-500/40 bg-amber-950/20 rounded-lg p-3 space-y-3" aria-label="Quiz tradicional">
+    <label className="flex gap-2"><input type="checkbox" checked={settings.enabled} onChange={e=>onChange({enabled:e.target.checked,questionCount:settings.questionCount,images:false})}/>Incluir Quiz tradicional</label>
+    <p className="text-sm">Componente Quiz, fontes de 24 px, alternativas, pontuação e feedback. Não usa o painel de Avaliação com Imagens nem deixa uma coluna de imagem vazia.</p>
+    {settings.enabled&&<label>Quantidade de questões<input aria-label="Quantidade de questões do Quiz tradicional" type="number" min="1" max="10" value={settings.questionCount} onChange={e=>onChange({enabled:true,questionCount:Number(e.target.value),images:false})} className="ml-3 w-20 bg-slate-900 border rounded p-1"/></label>}
+    <p className="text-xs text-amber-200">Questões novas têm orçamento textual próprio. A Avaliação com Imagens e o Cenário são atividades distintas, configuradas separadamente.</p>
+  </section>;
   return <section className="rounded-lg border border-teal-500/40 bg-teal-950/30 p-3 space-y-3" aria-label="Avaliações interativas com imagens">
     {guided ? <strong className="text-sm text-teal-200">Avaliação interativa do percurso</strong> : <label className="flex gap-2 items-center text-sm text-teal-100"><input type="checkbox" checked={settings.enabled} onChange={e=>update({enabled:e.target.checked})}/>{slide.type === 'quiz' ? 'Converter este Quiz em Avaliação interativa' : slide.assessmentRequest ? 'Incluir esta Avaliação interativa' : 'Acrescentar Avaliação interativa após este slide'}</label>}
     {(guided || settings.enabled) && <>

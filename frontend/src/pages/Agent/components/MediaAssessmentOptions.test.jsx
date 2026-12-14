@@ -4,6 +4,14 @@ import {createRoot} from 'react-dom/client';
 import {act} from 'react';
 import MediaAssessmentOptions,{assessmentMediaSettings,assessmentMediaSummary} from './MediaAssessmentOptions';
 
+test('new traditional Quiz uses its own renderer and is not an image assessment',()=>{
+ const slide={type:'quiz',assessmentRequest:{presentation:'traditional',questionCount:3,images:false}};
+ const html=renderToStaticMarkup(<MediaAssessmentOptions slide={slide} media={{}} onChange={()=>{}}/>);
+ expect(html).toContain('Incluir Quiz tradicional');expect(html).toContain('24 px');
+ expect(html).not.toContain('Converter este Quiz');expect(html).not.toContain('Gerar imagem IA');
+ expect(assessmentMediaSummary({slides:[slide,{assessmentRequest:{questionCount:3,images:true}}]},{})).toEqual({assessments:1,questions:3,images:3});
+});
+
 test('initial adaptive choice flows to Media without converting traditional quiz and explicit override wins',()=>{
  expect(assessmentMediaSettings({type:'quiz',adaptiveMode:true},{})).toMatchObject({enabled:false,adaptiveMode:true});
  const planned={assessmentRequest:{questionCount:3,images:true,adaptiveMode:true}};

@@ -13,8 +13,10 @@ BUSY={'analyzing','structuring','storyboarding','generating_course','generating_
 
 
 def source_revision(s):
-    return digest({k:s.get(k) for k in ('id','userId','companyId','contentText','fileName','config',
-        'structure','storyboard','mediaConfig','didacticSources','documentExtraction','updatedAt','step','projectId')})
+    value={k:s.get(k) for k in ('id','userId','companyId','contentText','fileName','config',
+        'structure','storyboard','mediaConfig','didacticSources','documentExtraction','updatedAt','step','projectId')}
+    if s.get('pedagogyPolicyVersion') is not None:value['pedagogyPolicyVersion']=s['pedagogyPolicyVersion']
+    return digest(value)
 
 
 def catalog(s):
@@ -35,7 +37,8 @@ def scoped(s, keys):
     selected=[r for r in rows if r['key'] in keys]
     if len(selected)!=len(keys):raise ValueError('A estrutura mudou. Reabra a seleção dos módulos.')
     child={k:copy.deepcopy(s[k]) for k in ('userId','companyId','contentText','fileName','documentExtraction',
-        'didacticSources','analysis','config','useBrandLibrary','brandLibraryMode') if k in s}
+        'didacticSources','analysis','config','useBrandLibrary','brandLibraryMode','pedagogyPolicyVersion') if k in s}
+    child['pedagogyPolicyVersion']=1
     child['structure']=copy.deepcopy(s['structure'])
     child['structure']['modules']=[copy.deepcopy(s['structure']['modules'][r['number']-1]) for r in selected]
     flat=[x for m in child['structure']['modules'] for x in m.get('slides') or []]

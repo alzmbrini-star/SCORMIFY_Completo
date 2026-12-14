@@ -38,6 +38,12 @@ def plan_assessments(structure, config):
 def media_options(slide, media):
     """Absent settings retain the author's approved storyboard; no implicit opt-in."""
     base = slide.get('assessmentRequest') or {}
+    if base.get('presentation')=='traditional':
+        chosen=media.get('interactiveAssessment') or {}
+        count=chosen.get('questionCount',base.get('questionCount',3));enabled=chosen.get('enabled',True)
+        if type(count) is not int or not 1<=count<=10 or type(enabled) is not bool:raise ValueError('Escolha de 1 a 10 questões para o Quiz tradicional.')
+        if chosen.get('images') is True or chosen.get('adaptiveMode') is True:raise ValueError('Quiz tradicional e Avaliação com Imagens são formatos separados; não há conversão implícita.')
+        return {'enabled':enabled,'questionCount':count,'images':False,'presentation':'traditional','adaptiveMode':False}
     if slide.get('adaptiveMode') is True and 'adaptiveMode' not in base:
         base={**base,'adaptiveMode':True}
     options = media.get('interactiveAssessment')
@@ -79,13 +85,24 @@ def render_assessment(spec, width=1920, height=820):
     return element
 
 
-async def apply_media_assessments(project_slides, storyboard_slides, media, ask):
+async def apply_media_assessments(project_slides, storyboard_slides, media, ask, traditional_questions=None):
     """Append after the source lesson; only explicitly selected quizzes are replaced."""
     if len(project_slides)!=len(storyboard_slides):
         raise ValueError('A numeração dos slides mudou antes de preparar as avaliações. Nenhum conteúdo foi descartado.')
     result = []
     for index, (slide, source) in enumerate(zip(project_slides, storyboard_slides)):
         options = media_options(source, media.get(str(index), {}))
+        if options.get('presentation')=='traditional':
+            if not options['enabled']:continue
+            if traditional_questions is None:raise ValueError('Banco do Quiz tradicional indisponível antes de qualquer chamada.')
+            context=assessment_context(source)
+            request=assessment_request(source,options['questionCount'],False)
+            request['moduleName']=source.get('moduleName','')
+            spec=await generate_assessment(request,context,ask,options)
+            from services.traditional_derived_quiz import render
+            element,ids=render(spec,source,traditional_questions)
+            result.append({**slide,'elements':[element],'quizQuestionIds':ids,'contentType':'quiz','duration':120})
+            continue
         if source.get('derivedActivity') in ('quiz','image_assessment') and not options['enabled']:continue
         if source.get('derivedActivity')=='scenario' and media.get(str(index),{}).get('scenarioEnabled') is False:continue
         if source.get('guidedActivity'):

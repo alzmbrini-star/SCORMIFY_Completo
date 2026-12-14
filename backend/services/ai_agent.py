@@ -61,6 +61,7 @@ FALLBACK_MODEL = PRIMARY_MODEL
 IMAGE_MODEL = ("gemini", "gemini-3-pro-image-preview")
 
 SYSTEM_PROMPT = """Você é um Agente de Design Instrucional Sênior especializado em criar cursos digitais.
+Organize unidades completas, mantendo subtópicos, exemplos, prática e imagens associados à mesma unidade. Não trate um título, carga horária, objetivo ou frase isolada como aula. Desenvolva explicações com relações lógicas, exemplos fictícios identificados e pequenas práticas de raciocínio; tópicos de ementa não são conteúdo já ensinado. Não invente procedimentos, telas ou regras do cliente ausentes nas fontes; explicite lacunas para revisão. Quiz tradicional, Avaliação com Imagens e Cenário são formatos distintos e não se substituem. O autor revisa e confirma antes de aplicar complementações ou autorizar mídias.
 
 Você atua simultaneamente como:
 - Designer Instrucional Sênior
@@ -4472,7 +4473,7 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
         provider,model=(PRIMARY_MODEL,FALLBACK_MODEL)[attempt]
         chat=_new_chat(f'{session_id}_media_assessment_{uuid.uuid4().hex}_{attempt}',provider=provider,model=model)
         return _extract_json(await asyncio.wait_for(chat.send_message(UserMessage(text=prompt)),timeout=150))
-    project_slides = await apply_media_assessments(project_slides, slides_data, media_config, ask_media_assessment)
+    project_slides = await apply_media_assessments(project_slides, slides_data, media_config, ask_media_assessment,traditional_questions=quiz_questions)
     positions={slide['id']:index for index,slide in enumerate(project_slides)}
     for queue in (heygen_pending,kling_pending,narration_pending):
         for item in queue:

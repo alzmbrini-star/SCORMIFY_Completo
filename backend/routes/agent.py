@@ -30,6 +30,8 @@ from routes.didactic_structuring import register as register_didactic_structurin
 register_didactic_structuring(router)
 from routes.agent_pilot import register as register_agent_pilot
 register_agent_pilot(router)
+from routes.pedagogy import register as register_pedagogy
+register_pedagogy(router)
 
 
 # =============================================================================
@@ -566,6 +568,7 @@ async def create_agent_session(data: AgentSessionCreate, request: Request, user:
             "fileName": data.fileName or "",
             "analysis": None,
             "config": {},
+            "pedagogyPolicyVersion": 1,
             "structure": None,
             "storyboard": None,
             "projectId": None,
@@ -934,6 +937,8 @@ async def agent_configure(session_id: str, data: AgentConfigUpdate, user: dict =
         raise HTTPException(409,'Estruturação Didática exige os arquivos originais em um novo rascunho; não altera cursos existentes.')
     if config.get('contentMode')=='didactic_structuring':
         config.update(narrativeMode='standard',visualCourseMode='standard',narrationEnabled=False,didacticHighlights=False,lessonBlockSuggestions=False)
+        if s.get('pedagogyPolicyVersion')==1 or (s.get('config') or {}).get('pedagogyComposition') is True:
+            config['pedagogyComposition']=True
     from services.simulator_permissions import restrict_config
     config=restrict_config(config,user)
     await db.agent_sessions.update_one(
@@ -2344,6 +2349,9 @@ async def approve_generation_budget(session_id: str, request: Request, user: dic
 async def agent_generate_course(session_id: str, request: Request, user:dict=Depends(require_agent_access)):
     """Step 5: Generate actual Scormfy project from storyboard with media (background thread)."""
     s = await _owned_diagnostic_session(session_id,user)
+    from services.pedagogical_review import require_ready
+    try:require_ready(s)
+    except ValueError as exc:raise HTTPException(409,str(exc))
     if s.get('pilot'):
         from services.agent_pilot import assert_scope
         try:assert_scope(s)

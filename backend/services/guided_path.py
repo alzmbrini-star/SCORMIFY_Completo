@@ -332,5 +332,8 @@ async def populate_assessments(course, project, database, projects_dir, progress
             if progress: await progress(done,len(entries))
     await asyncio.gather(*(prepare(q) for q in entries))
     refresh_assessment_documents({'course':course})
-    course.setdefault('metadata',{})['guidedAssessmentImages']={'total':len(entries),'ready':sum(q.get('imageGenerationStatus')=='ready' for q in entries),'failed':failed}
+    enabled_entries=[q for q in entries if q.get('imageGenerationStatus')!='disabled']
+    course.setdefault('metadata',{})['guidedAssessmentImages']={'total':len(enabled_entries),'ready':sum(q.get('imageGenerationStatus')=='ready' for q in enabled_entries),'failed':failed}
+    if len(enabled_entries)!=len(entries):
+        course['metadata']['guidedAssessmentImages'].update(disabled=len(entries)-len(enabled_entries),questionsTotal=len(entries))
     return course['metadata']['guidedAssessmentImages']

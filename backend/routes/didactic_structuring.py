@@ -162,7 +162,7 @@ def register(router):
             from routes.agent import AgentConfigUpdate
             config=AgentConfigUpdate(**json.loads(settings)).model_dump()
             config.update(contentMode='didactic_structuring',narrativeMode='standard',visualCourseMode='standard',narrationEnabled=False,
-                          didacticHighlights=False,lessonBlockSuggestions=False)
+                          didacticHighlights=False,lessonBlockSuggestions=False,pedagogyComposition=True)
         except (ValueError,TypeError):raise HTTPException(400,'Configuração inválida.')
         token=uuid.uuid4().hex
         claim=await db.agent_sessions.update_one({'id':session_id,'step':session.get('step'),'projectId':None,'didacticImportToken':session.get('didacticImportToken')},
