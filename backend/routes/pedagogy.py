@@ -11,8 +11,13 @@ async def owned(ident,user):
     return await _owned_diagnostic_session(ident,user)
 
 def mutable(session):
-    if session.get('projectId') or session.get('pilot') or session.get('step') not in ('structured','storyboarded'):
+    continuation=bool(session.get('continuation'))
+    if session.get('projectId') or (session.get('pilot') and not continuation) or session.get('step') not in ('structured','storyboarded'):
         raise HTTPException(409,'Somente rascunhos completos sem curso vinculado ou geração ativa; cursos e pilotos existentes não são modificados.')
+    if continuation:
+        from services.pilot_continuation import teaching_scope
+        try:teaching_scope(session,session['structure'])
+        except ValueError as exc:raise HTTPException(409,str(exc))
 
 async def body(request):
     raw=await request.body()
@@ -91,9 +96,14 @@ def register(router):
             raise HTTPException(409,'A proposta precisa estar concluída e corresponder ao rascunho atual.')
         try:proposal=review.apply_teaching(session,saved['moduleId'],saved['lessons'])
         except ValueError as exc:raise HTTPException(409,str(exc))
+        scope={}
+        if session.get('continuation'):
+            from services.pilot_continuation import teaching_scope
+            try:scope={'pilot':teaching_scope(session,proposal),'pilotStoryboardApproval':None}
+            except ValueError as exc:raise HTTPException(409,str(exc))
         changed=await db.agent_sessions.update_one({'id':session_id,'userId':user['user_id'],'projectId':None,
             'structure':session['structure'],'storyboard':session.get('storyboard'),'config':session.get('config'),'didacticSources':session.get('didacticSources'),'step':session.get('step')},
             {'$set':{'structure':proposal,'storyboard':None,'step':'structured','didacticSourceApproval':None,'generationBudgetApproval':None,
-                'pedagogyPolicyVersion':1,'pedagogyTeachingApproval':{'runId':saved['id'],'approvedBy':user['user_id'],'revision':review.digest(proposal)}}})
+                **scope,'pedagogyPolicyVersion':1,'pedagogyTeachingApproval':{'runId':saved['id'],'approvedBy':user['user_id'],'revision':review.digest(proposal)}}})
         if changed.matched_count!=1:raise HTTPException(409,'O rascunho mudou; nada foi aplicado.')
         return {'structure':proposal,'applied':True}

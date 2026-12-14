@@ -32,6 +32,8 @@ from routes.agent_pilot import register as register_agent_pilot
 register_agent_pilot(router)
 from routes.pedagogy import register as register_pedagogy
 register_pedagogy(router)
+from routes.pilot_continuation import register as register_pilot_continuation
+register_pilot_continuation(router)
 
 
 # =============================================================================
@@ -1101,6 +1103,9 @@ async def approve_practice_pauses(session_id:str,data:dict,user:dict=Depends(req
 async def agent_generate_storyboard(session_id: str, background_tasks: BackgroundTasks, force: bool = False, user: dict = Depends(require_agent_access)):
     """Step 3: Generate detailed storyboard (runs in thread pool to avoid blocking event loop)."""
     s = await _owned_diagnostic_session(session_id, user)
+    from services.pilot_continuation import generation_guard
+    try:generation_guard(s)
+    except ValueError as exc:raise HTTPException(409,str(exc))
     from services.simulator_permissions import restrict_config,restrict_structure
     if not s:
         raise HTTPException(404, "Session not found")
@@ -2326,6 +2331,9 @@ async def approve_generation_budget(session_id: str, request: Request, user: dic
     media = body.get('mediaConfig')
     if not isinstance(media, dict) or any(not isinstance(v, dict) for v in media.values()):
         raise HTTPException(400, 'Configuração de mídia inválida.')
+    from services.pilot_continuation import generation_guard
+    try:generation_guard({**s,'mediaConfig':media})
+    except ValueError as exc:raise HTTPException(409,str(exc))
     current = quote(s, await usd_brl_reference(), configured_rates(os.environ), media)
     ceiling = money(body.get('ceilingBrl'))
     if not current['complete'] or current['id'] != body.get('quoteId'):
@@ -2349,6 +2357,9 @@ async def approve_generation_budget(session_id: str, request: Request, user: dic
 async def agent_generate_course(session_id: str, request: Request, user:dict=Depends(require_agent_access)):
     """Step 5: Generate actual Scormfy project from storyboard with media (background thread)."""
     s = await _owned_diagnostic_session(session_id,user)
+    from services.pilot_continuation import generation_guard
+    try:generation_guard(s)
+    except ValueError as exc:raise HTTPException(409,str(exc))
     from services.pedagogical_review import require_ready
     try:require_ready(s)
     except ValueError as exc:raise HTTPException(409,str(exc))

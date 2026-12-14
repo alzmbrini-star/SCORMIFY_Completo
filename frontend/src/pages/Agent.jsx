@@ -116,6 +116,7 @@ export default function Agent() {
   const canUseAstryx = [...(authUser?.roles || []), authUser?.role].some(r => ['editor','company_admin','super_admin'].includes(r));
   const [sessionId, setSessionId] = useState(null);
   const [pilotMeta,setPilotMeta] = useState(null);
+  const [continuationMeta,setContinuationMeta] = useState(null);
   const [currentStep, setCurrentStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [accessChecked, setAccessChecked] = useState(false);
@@ -325,6 +326,7 @@ export default function Agent() {
     setSessionId(session.id);
     setMode('create');
     setPilotMeta(session.pilot || null);
+    setContinuationMeta(session.continuation || null);
     setFileName(session.fileName || '');
     setContentText(session.contentText || '');
     if (session.analysis) setAnalysis(session.analysis);
@@ -1582,6 +1584,7 @@ export default function Agent() {
               {mode === 'create' && currentStep === 0 && <DidacticImportPanel ensureSession={ensureSession} onReady={data=>{setConfig(data.config);setStructure(data.structure);setStoryboard(null);setAnalysis(data.analysis);setFileName(data.fileName);setSelectedTemplate(null);setSelectedDesignTemplate(null);setMediaConfig({});setCurrentStep(3);addChatMsg('agent','Estruturação Didática preparada sem IA. Revise módulos, depois o Storyboard e a auditoria. Atividades derivadas só serão concluídas após aprovar os custos em Mídia.');}} />}
               {mode === 'create' && currentStep === 0 && <UploadPanel contentText={contentText} setContentText={setContentText} contentUrl={contentUrl} setContentUrl={setContentUrl} fileName={fileName} fileInputRef={fileInputRef} handleFileUpload={handleFileUpload} handleTextSubmit={handleTextSubmit} handleUrlSubmit={handleUrlSubmit} loading={loading} agentCompanyId={agentCompanyId} setAgentCompanyId={setAgentCompanyId} />}
               {mode === 'create' && pilotMeta && <div className="border border-cyan-700 rounded-xl p-4 bg-cyan-950/30 text-sm space-y-2" role="status"><strong>PILOTO · {pilotMeta.selectedModules} de {pilotMeta.originalModules} módulos · {pilotMeta.selectedSlides} slides planejados</strong><p>Rascunho separado. Storyboard e mídias exigem aprovações próprias. A seleção não altera o curso completo nem outros projetos.</p><a className="underline" href={'/agent?draft='+pilotMeta.sourceSessionId} target="_blank" rel="noopener noreferrer">Abrir rascunho completo preservado</a></div>}
+              {mode === 'create' && continuationMeta && <aside className="border border-emerald-700 rounded-xl p-4 space-y-2" aria-label="Recorte de módulos"><strong>{continuationMeta.mode==='track'?'TRILHA INDEPENDENTE PARA O LMS':'CONTINUAÇÃO DO PILOTO'} · unidades {continuationMeta.moduleNumbers.join(', ')}</strong><p>Desenvolva e confirme as explicações na revisão pedagógica. Storyboard e mídias têm aprovações separadas; nada substitui o curso atual. {continuationMeta.mode==='track'?'O curso gerado será separado, para exportar ao LMS.':'Depois de revisar o curso preparado, volte ao Editor do piloto → Ferramentas → Módulos e trilhas para preparar e confirmar a inclusão final.'}</p><a className="underline" target="_blank" rel="noopener noreferrer" href={'/editor/'+continuationMeta.targetProjectId}>Abrir piloto preservado</a></aside>}
               {mode === 'create' && currentStep === 1 && <AnalyzePanel analysis={analysis} recovery={analysisRecovery} loading={loading} onAnalyze={handleAnalyze} sessionId={sessionId} apiBase={API} />}
               {mode === 'create' && currentStep === 2 && <ConfigPanel config={config} setConfig={setConfig} analysis={analysis} loading={loading} onGenerate={handleGenerateStructure} templates={templates} selectedTemplate={selectedTemplate} setSelectedTemplate={setSelectedTemplate} designTemplates={designTemplates} selectedDesignTemplate={selectedDesignTemplate} setSelectedDesignTemplate={setSelectedDesignTemplate} sessionId={sessionId} onReuseInFilm={()=>{setStorytellingFilmSeed({title:String(config.title||analysis?.title||'Filme educativo').slice(0,160),audience:String(config.audience||'Adultos em treinamento').slice(0,300),goal:String(config.objectives||config.description||analysis?.summary||'Compreender e aplicar os conceitos do tema.').slice(0,1000),context:config.storytellingContext||''});setShowFilmStudio(true);}} />}
               {mode === 'create' && currentStep === 3 && <StructurePanel structure={structure} loading={loading} onApprove={handleGenerateStoryboard} progressMsg={storyboardProgressMsg} sessionId={sessionId} pilot={pilotMeta} />}

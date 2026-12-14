@@ -21,6 +21,7 @@ import AstryxPrototypeDialog from '../components/AstryxPrototypeDialog';
 import AstryxAppearanceDialog from '../components/AstryxAppearanceDialog';
 import AstryxRevisionDialog from '../components/AstryxRevisionDialog';
 import QualityReviewDialog from '../components/QualityReviewDialog';
+import PilotContinuationDialog from '../components/PilotContinuationDialog';
 import GammaRefreshDialog from '../components/GammaRefreshDialog';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -312,6 +313,7 @@ export default function Editor() {
   const [showAstryxAppearance,setShowAstryxAppearance]=useState(false);
   const [showAstryxRevision,setShowAstryxRevision]=useState(false);
   const [showQualityReview,setShowQualityReview]=useState(false);
+  const [showPilotContinuation,setShowPilotContinuation]=useState(false);
   // Background opacity slider: local draft + debounced save. Without this
   // every 1% tick fired a PUT and any failure (e.g. project deleted in
   // another tab) surfaced as an uncaught runtime error overlay.
@@ -1441,6 +1443,7 @@ export default function Editor() {
       {canUseAstryx&&showAstryxAppearance&&currentProject?.id&&<AstryxAppearanceDialog projectId={currentProject.id} onClose={()=>setShowAstryxAppearance(false)} onSaved={()=>fetchProject(currentProject.id)}/>}
       {canUseAstryx&&showAstryxRevision&&currentProject?.id&&<AstryxRevisionDialog projectId={currentProject.id} onClose={()=>setShowAstryxRevision(false)} onCreated={id=>{setShowAstryxRevision(false);navigate(`/editor/${id}`);}}/>}
       {showQualityReview && currentProject?.id && <QualityReviewDialog projectId={currentProject.id} onClose={()=>setShowQualityReview(false)} onSaved={()=>fetchProject(currentProject.id)}/>}
+      {showPilotContinuation && currentProject?.id && <PilotContinuationDialog projectId={currentProject.id} onClose={()=>setShowPilotContinuation(false)} onBeforeReview={saveCourse} onSaved={()=>fetchProject(currentProject.id)}/>}
       {/* Course Preview Modal */}
       {showPreview && (
         <CoursePreview
@@ -1539,6 +1542,7 @@ export default function Editor() {
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={()=>setShowQualityReview(true)}>Revisar qualidade do curso</DropdownMenuItem>
+                <DropdownMenuItem onClick={()=>setShowPilotContinuation(true)} disabled={!currentProject?.agentSessionId}>Módulos e trilhas · continuar piloto</DropdownMenuItem>
                 {canUseAstryx&&<DropdownMenuItem onClick={()=>setShowAstryxPrototype(true)} data-testid="editor-astryx-prototype">Astryx — laboratório de slides</DropdownMenuItem>}
                 {canUseAstryx&&<DropdownMenuItem onClick={()=>setShowAstryxAppearance(true)}>Astryx — estilos, cores e legendas</DropdownMenuItem>}
                 {canUseAstryx&&<DropdownMenuItem onClick={()=>setShowAstryxRevision(true)}>Aplicar design Astryx — criar cópia para revisão</DropdownMenuItem>}

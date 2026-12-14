@@ -4002,7 +4002,7 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
         palette = _palette_for_slide(base_palette, slide_custom_bg, bool(global_text_color))
 
         # Process quiz questions FIRST (before building slide elements)
-        if stype == 'quiz':
+        if stype == 'quiz' and not sb_slide.get('assessmentRequest'):
             validate_generated_levels(sb_slide.get('quizQuestions',[]),config.get('adaptiveAssessments') is True)
         slide_question_ids = []
         if stype == "quiz" and not (media_config.get(str(i), {}).get('interactiveAssessment') or {}).get('enabled'):

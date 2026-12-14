@@ -112,7 +112,8 @@ def report(session):
             'reasons':reasons,'visualNeedsHumanReview':visual})
     return {'version':VERSION,'revision':fingerprint(session),'modules':modules,'needsTeaching':sum(m['needsTeaching'] for m in modules),
         'notice':'Triagem heurística do material, não nota de aprendizagem ou garantia de qualidade. Confira explicação, exemplo, prática e aderência às fontes.',
-        'policyEnforced':session.get('pedagogyPolicyVersion')==VERSION,'projectProtected':bool(session.get('projectId'))}
+        'policyEnforced':session.get('pedagogyPolicyVersion')==VERSION,'projectProtected':bool(session.get('projectId')),
+        'continuationDraft':bool(session.get('continuation')) and not session.get('projectId')}
 
 def require_ready(session):
     if session.get('pedagogyPolicyVersion')!=VERSION:return
