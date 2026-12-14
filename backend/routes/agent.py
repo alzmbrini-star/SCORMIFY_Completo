@@ -1097,8 +1097,6 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
     """Step 3: Generate detailed storyboard (runs in thread pool to avoid blocking event loop)."""
     s = await _owned_diagnostic_session(session_id, user)
     from services.simulator_permissions import restrict_config,restrict_structure
-    s['config']=restrict_config(s.get('config'),user)
-    s['structure']=restrict_structure(s.get('structure') or {},user)
     if not s:
         raise HTTPException(404, "Session not found")
     if not s.get("structure"):
@@ -1108,10 +1106,16 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
         from services.agent_pilot_budget import consume_storyboard
         try:assert_scope(s)
         except ValueError as exc:raise HTTPException(409,str(exc))
+        if restrict_structure(s['structure'],user)!=s['structure']:
+            raise HTTPException(403,'Sua permissão atual não permite todas as atividades selecionadas. Revise o piloto antes de aprovar outra produção.')
         if force:raise HTTPException(409,'O piloto não refaz Storyboards automaticamente. Revise a tentativa salva.')
         if s.get('step')=='storyboarding':return {'status':'processing','message':'Acompanhando o piloto em andamento, sem duplicar chamadas.'}
         if s.get('storyboard'):return {'status':'already_done','message':'Storyboard selecionado já salvo; nenhuma geração iniciada.'}
         await consume_storyboard(db,s,user['user_id'])
+    # Validate approval against the saved author snapshot, before adding transient
+    # permission flags. Scope-changing permission restrictions still fail above.
+    s['config']=restrict_config(s.get('config'),user)
+    s['structure']=restrict_structure(s.get('structure') or {},user)
     if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
         from services.didactic_structuring import build_storyboard
         storyboard=build_storyboard(s['structure'],s['didacticSources'],s['documentExtraction']['assetProjectId'])
