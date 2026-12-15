@@ -122,3 +122,45 @@ async def test_shared_media_plan_blocks_unquoted_chat_before_provider(monkeypatc
         with pytest.raises(ValueError,match='fora do plano'):
             await LlmChat(api_key='fake',session_id='s',system_message='test')._completion(UserMessage(text='not budgeted'))
     finally:active_budget.reset(token)
+
+
+@pytest.mark.asyncio
+async def test_media_only_compilation_reuses_saved_game_and_case_without_new_questions(monkeypatch):
+    from services import ai_agent
+    from unittest.mock import AsyncMock
+    _,approval=prepared();records=[]
+    game={'type':'game','title':'Jogo salvo','moduleName':'Módulo','elements':[]}
+    questions=[{'id':'saved-question-'+str(i),'question':'Pergunta preservada '+str(i),
+                'alternatives':[{'id':'A','text':'Fato'},{'id':'B','text':'Suposição'}],
+                'correctAnswer':'A','explanation':'Feedback salvo.'} for i in range(6)]
+    game['elements']=[{'type':'html','htmlContent':ai_agent._build_game_fallback_html(game,questions)}]
+    case={'type':'case_study','title':'Caso salvo','elements':[]}
+    case['elements']=[{'type':'html','htmlContent':ai_agent._build_case_study_fallback_html(case)}]
+    sb={'slides':[game,case]};before=copy.deepcopy(sb)
+    monkeypatch.setattr(ai_agent,'_generate_course_game_questions',AsyncMock(side_effect=AssertionError('No new questions')))
+    monkeypatch.setattr(ai_agent,'_resilient_send',AsyncMock(side_effect=AssertionError('No new text')))
+    token=active_budget.set(PaidPlan(approval,records.append))
+    try:
+        result=await ai_agent.generate_course_from_storyboard('synthetic',sb,{},project_id='synthetic',media_config={'0':{'type':'none'},'1':{'type':'none'}})
+    finally:active_budget.reset(token)
+    assert len(result['slides'])==2 and sb==before and records==[]
+    assert 'saved-question-0' in result['slides'][0]['elements'][0]['htmlContent']
+    saved_logic=case['elements'][0]['htmlContent'].split('<script>')[1].split('</script>')[0]
+    assert saved_logic in result['slides'][1]['elements'][0]['htmlContent']
+    ai_agent._generate_course_game_questions.assert_not_awaited()
+    ai_agent._resilient_send.assert_not_awaited()
+
+
+def test_recovery_discloses_and_reserves_unsent_narration_in_same_ceiling():
+    from test_agent_generation_recovery import fixture
+    from services.agent_generation_recovery import verify_checkpoint
+    s,p,assets,scenarios,builder=fixture()
+    s['config'].update(narrationEnabled=True,narrationVoiceId='saved')
+    s['storyboard']['slides'][0]['narrationScript']='a'*4004
+    q=quote(s,{'available':True,'rate':5.6853},configured_rates({'OPENAI_API_KEY':'fake'}))
+    s['generationBudgetApproval'].update(quote=q,revision=revision(s),ceilingBrl=10)
+    check=verify_checkpoint(s,p,assets,scenarios,builder)
+    assert check['available'] and check['pendingNarrationCharacters']==4004
+    assert check['remainingEstimatedBrl']>4
+    s['generationPaidOperations'].append({'kind':'narration_character','ordinal':1,'units':4004,'reservedUsd':.32032})
+    assert not verify_checkpoint(s,p,assets,scenarios,builder)['available']

@@ -4166,11 +4166,18 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
             # Each new Agent game gets its own grounded questions. Never sample
             # unrelated company questions or silently substitute generic ones.
             if stype == "game":
-                contextual_questions = await _generate_course_game_questions(
-                    sb_slide, slides_data, config, project_id, company_id, f"{session_id}-game-{i}")
-                html_content = _build_game_fallback_html(sb_slide, contextual_questions)
-                game_questions.extend(contextual_questions)
-                sb_slide["gameQuestionIds"] = [question["id"] for question in contextual_questions]
+                from services.agent_generation_budget import active_budget
+                if active_budget.get() is not None:
+                    # A media-only approval does not buy another question set.
+                    # Preserve the functional game already reviewed in Storyboard.
+                    if not _interactive_html_is_functional(html_content,'game'):
+                        raise ValueError('O jogo salvo precisa de revisão; perguntas extras não estão no orçamento de mídia. Nenhuma chamada enviada.')
+                else:
+                    contextual_questions = await _generate_course_game_questions(
+                        sb_slide, slides_data, config, project_id, company_id, f"{session_id}-game-{i}")
+                    html_content = _build_game_fallback_html(sb_slide, contextual_questions)
+                    game_questions.extend(contextual_questions)
+                    sb_slide["gameQuestionIds"] = [question["id"] for question in contextual_questions]
                 if not _interactive_html_is_functional(html_content, "game"):
                     raise ValueError("O game contextualizado não pôde ser montado. Revise a atividade e gere novamente.")
             if stype == "game" and _game_html_uses_legacy_single_stage(html_content):
@@ -4226,7 +4233,10 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
                     if content and ("<!DOCTYPE" in content or "<html" in content or "<script" in content):
                         html_content = content
                         break
-            if stype == "case_study" and 'data-case-study-version="2"' not in html_content:
+            from services.agent_generation_budget import active_budget
+            if stype == 'case_study' and active_budget.get() is not None and not _interactive_html_is_functional(html_content,stype):
+                raise ValueError('O estudo de caso salvo precisa de revisão; nenhuma regeneração de texto foi autorizada pelo orçamento de mídia.')
+            if stype == "case_study" and 'data-case-study-version="2"' not in html_content and active_budget.get() is None:
                 from services.case_studies import generate_case_study
                 generated = await generate_case_study(
                     json.dumps({"slideTitle": sb_slide.get("title"), "module": module_name,

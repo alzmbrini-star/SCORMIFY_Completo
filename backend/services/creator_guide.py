@@ -6,6 +6,10 @@ def entry(ident,title,keywords,steps,target='editor',action='',access='author'):
     return dict(id=ident,title=title,keywords=keywords,steps=steps,target=target,action=action,access=access)
 
 GUIDE=[
+ entry('agent-reuse-approved-activities','Montar mídia sem recriar jogos e estudos de caso','orçamento mídia jogo perguntas extras repetir storyboard reaproveitar cenário narração retomada',[
+  'Uma produção com orçamento aprovado reutiliza o HTML funcional dos jogos e estudos de caso já revisados no Storyboard. Não cria outro conjunto de perguntas nem substitui a atividade por um jogo genérico. Se a atividade salva estiver ausente ou inválida, interrompe para revisão sem enviar texto fora do plano.',
+  'Após uma interrupção, Mídia mostra Retomar apenas itens pendentes — mesmo projeto somente quando comprova as imagens e cenários já pagos. Mantém o mesmo teto e as reservas; o valor restante inclui os caracteres de narração ainda não enviados. Fila de áudio já enviada ou resultado incerto bloqueia essa recuperação completa. Não use uma nova geração completa nem uma nova aprovação para zerar reservas.'
+ ],target='agent'),
  entry('agent-unified-media-budget','Limite conjunto de imagens, cenários e narração','orçamento limite teto conjunto narração imagens cenário duplicar saldo reais',[
   'Em Mídia, consulte o orçamento do trabalho restante, informe o limite em reais e registre a aprovação. Só a confirmação de mídia inicia a produção. Novas aprovações usam um único registro persistente para imagens, texto de cenários/avaliações e caracteres dos roteiros de áudio. A voz e os roteiros fazem parte da revisão aprovada. Consultas não reservam nem geram.',
   'Antes de cada envio, reserva o valor de referência da operação dentro do mesmo limite, mesmo quando a narração roda em outra fila. Quantidade, proprietário, revisão, saldo e identificador único são conferidos atomicamente. Envio repetido, roteiro/modelo diferente ou saldo insuficiente bloqueiam antes do provedor. Tentativas ambíguas não liberam saldo nem recebem retry automático; aprovação consumida não é zerada por outra aprovação.',

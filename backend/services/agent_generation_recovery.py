@@ -81,12 +81,15 @@ def verify_checkpoint(session, project, assets, scenarios, prompt_builder, media
     planned = sum(Decimal(str(op['reservedUsd'])) for op in operations)
     remaining = Decimal(str(q['pricing']['contextual_image']['unitUsd'])) * pending_images
     remaining += Decimal(str(q['pricing'].get('assessment_text', {}).get('unitUsd', 0))) * pending_text
+    pending_audio=quantities.get('narration_character',0)
+    remaining += Decimal(str(q['pricing'].get('narration_character',{}).get('unitUsd',0)))*pending_audio
     fx = Decimal(str(q['exchange']['rate']))
     if (planned + remaining) * fx > Decimal(str(approval['ceilingBrl'])):
         return blocked('Os itens pendentes excedem o limite original aprovado.')
     value = {'available': True, 'projectId': project_id, 'readyImages': sorted(expected),
              'scenarioIds': reused_scenarios, 'reusedImages': len(expected), 'reusedScenarios': len(reused_scenarios),
              'pendingImages': pending_images, 'pendingAssessmentCalls': pending_text,
+             'pendingNarrationCharacters':pending_audio,
              'remainingEstimatedBrl': round(float(remaining * fx), 2), 'ceilingBrl': approval['ceilingBrl'],
              'reason': 'Reutiliza arquivos e cenários confirmados. Não repete envios pagos ou altera cursos existentes.'}
     if needs_approval and not authorize_additional:
