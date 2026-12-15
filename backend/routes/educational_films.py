@@ -45,6 +45,11 @@ class BudgetApproval(Approval):
     ceilingUsd:float=Field(ge=0,le=1000,allow_inf_nan=False)
     consent:bool=False
 
+class CreditReconciliation(Approval):
+    operation:str=Field(pattern=r'^video_[0-9]{1,2}$')
+    requestId:uuid.UUID
+    verifiedNoTask:bool=False
+
 async def authorized(film_id,user):
     can_edit(user)
     film=await db.educational_films.find_one({'id':film_id},{'_id':0})
@@ -73,7 +78,8 @@ def editable(film,rev):
 async def config(user=Depends(require_auth)):
     can_edit(user)
     return {'runway':runway_ai.configured(),'narration':runway_narration.available() and narration_allowed(user),
-            'mediaTools':bool(all(runway_narration.media_tools())),'ratesVersion':'2026-11-18-v1'}
+            'mediaTools':bool(all(runway_narration.media_tools())),'ratesVersion':'2026-11-18-v1',
+            'creditReconciliation':has_role(user,'super_admin')}
 
 
 class ScriptDraft(BaseModel):
@@ -290,11 +296,30 @@ async def prepare_recovery(film_id:str,body:Approval,user=Depends(require_auth))
     if not done.matched_count:raise HTTPException(409,'O filme mudou. Atualize a tela antes de preparar a recuperação.')
     return view({**film,**values})
 
+@router.post('/films/{film_id}/reconcile-credit-rejection')
+async def reconcile_credit(film_id:str,body:CreditReconciliation,user=Depends(require_auth)):
+    film=await authorized(film_id,user)
+    if not has_role(user,'super_admin'):raise HTTPException(403,'A reconciliação legada exige super_admin e conferência no histórico Runway.')
+    if not body.verifiedNoTask or film['revision']!=body.revision:
+        raise HTTPException(409,'Confirme a recusa por saldo, sem tarefa aceita, na versão atual.')
+    from services.film_credit_recovery import reconcile_credit_rejection
+    try:op,limit=reconcile_credit_rejection(film,body.operation,body.requestId,str(user.get('user_id') or user.get('id')),now())
+    except ValueError as exc:raise HTTPException(409,str(exc)) from None
+    values={f'operations.{body.operation}':op,'recoveryBudget':limit,'status':'failed','runId':None,
+        'error':'Recusa por saldo reconciliada após conferência administrativa. Mídias preservadas; prepare e aprove somente o orçamento restante.','updatedAt':now()}
+    done=await db.educational_films.update_one({'id':film_id,'revision':body.revision,'status':'unknown',
+        'updatedAt':film['updatedAt'],f'operations.{body.operation}.status':'unknown',
+        f'operations.{body.operation}.taskId':{'$exists':False}},{'$set':values})
+    if not done.modified_count:raise HTTPException(409,'O filme mudou. Atualize, sem reenviar.')
+    return view({**film,**values})
+
 @router.post('/films/{film_id}/approve-budget')
 async def approve_budget(film_id:str,body:BudgetApproval,user=Depends(require_auth)):
     film=await authorized(film_id,user);editable(film,body.revision)
     try:
         priced=quote(film)
+        if film.get('recoveryBudget') and body.ceilingUsd>film['recoveryBudget']['remainingCeilingUsd']+1e-9:
+            raise ValueError('O limite restante não pode ultrapassar o teto original descontadas as mídias já produzidas.')
         if not body.consent or body.quoteId!=priced['id'] or body.ceilingUsd<priced['estimatedUsd']:
             raise ValueError('Confirme o orçamento atual e um limite suficiente para as chamadas planejadas.')
     except ValueError as exc:raise HTTPException(400,str(exc)) from None
@@ -325,6 +350,14 @@ async def generate(film_id:str,body:Approval,user=Depends(require_auth)):
     voice_required=film['board'].get('narrationEnabled',True)
     if not runway_ai.configured() or not all(runway_narration.media_tools()) or (voice_required and (not runway_narration.available() or not narration_allowed(user))):
         raise HTTPException(503,'Confira Runway, ElevenLabs, vozes PT-BR, FFmpeg/FFprobe e as permissões da empresa. Nenhuma mídia foi solicitada.')
+    if film['board'].get('workflow')=='runway_script':
+        try:
+            balance=await runway_ai.request('GET','organization')
+            required=sum(i['usd'] for i in quote(film)['items'] if 'ElevenLabs' not in i['label'])*100
+            if float(balance['creditBalance'])+1e-6<required:
+                raise HTTPException(409,f'Saldo Runway insuficiente: são necessários {required:.0f} créditos para as etapas restantes. Nenhuma chamada paga foi iniciada.')
+        except HTTPException:raise
+        except Exception:raise HTTPException(503,'Não foi possível conferir o saldo Runway. Nenhuma chamada paga foi iniciada.') from None
     run_id=str(uuid.uuid4());values={'status':'generating','runId':run_id,'heartbeat':now(),'error':None,'progress':'Na fila de produção','updatedAt':now()}
     claim=await db.educational_films.update_one({'id':film_id,'revision':body.revision,'status':'budget_approved',
         'budgetApproval.token':film['budgetApproval']['token']},{'$set':values})

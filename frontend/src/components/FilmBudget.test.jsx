@@ -6,7 +6,7 @@ let host,root,request,approve;
 const fx={available:true,rate:5.8102,asOfDate:'2026-11-18',stale:false};
 const quote={id:'q',duration:60,ratesVersion:'test',estimatedUsd:.01,suggestedCeilingUsd:.02,
  items:[{label:'Voz PT-BR',quantity:84,unit:'caracteres',usd:.01},{label:'Mídias reaproveitadas',quantity:20,unit:'mídias',usd:0}],disclaimer:'Estimativa em USD.'};
-function View({q=quote,locked=false}){const [consent,setConsent]=useState(false);return <FilmBudget quote={q} locked={locked} request={request} onApprove={approve} budgetConsent={consent} setBudgetConsent={setConsent} inputClass=""/>;}
+function View({q=quote,locked=false,maxCeilingUsd}){const [consent,setConsent]=useState(false);return <FilmBudget quote={q} locked={locked} maxCeilingUsd={maxCeilingUsd} request={request} onApprove={approve} budgetConsent={consent} setBudgetConsent={setConsent} inputClass=""/>;}
 beforeEach(()=>{global.IS_REACT_ACT_ENVIRONMENT=true;host=document.createElement('div');document.body.appendChild(host);root=createRoot(host);request=jest.fn(async()=>fx);approve=jest.fn();});
 afterEach(()=>{act(()=>root.unmount());host.remove();jest.restoreAllMocks();});
 async function render(props={}){await act(async()=>root.render(<View {...props}/>));}
@@ -67,4 +67,12 @@ test('cent rounding never enlarges a typed BRL spending limit',()=>{
   expect(usd*rate).toBeLessThanOrEqual(brl+1e-8);
  }
  expect(brlCeiling(.02,5.8102)).toBe('0.12');expect(usdWithinBrl('',5.8)).toBeNull();
+});
+
+test('recovery defaults to original remaining ceiling without reserve and rejects larger approvals',async()=>{
+ await render({q:{...quote,estimatedUsd:1.26,suggestedCeilingUsd:1.52},maxCeilingUsd:1.26});
+ expect(host.querySelector('[aria-label="Limite do orçamento do filme"]').value).toBe(brlCeiling(1.26,fx.rate));
+ confirm();expect(host.querySelector('[data-testid="film-approve-budget"]').disabled).toBe(false);
+ enter('10.88');confirm();expect(host.querySelector('[data-testid="film-approve-budget"]').disabled).toBe(true);
+ expect(approve).not.toHaveBeenCalled();
 });

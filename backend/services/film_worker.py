@@ -97,6 +97,10 @@ async def run(film_id,run_id,database,projects_dir):
                 op={'status':'sending','signature':signature,'approval':film['budgetApproval']['token'],'kind':kind}
                 operations[key]=op;await write({f'operations.{key}':op,'progress':key})
                 try:result=await submit()
+                except runway_ai.CreditRejection as exc:
+                    op.update(status='failed',rejection='INSUFFICIENT_CREDITS',noTaskAccepted=True)
+                    await write({f'operations.{key}':op})
+                    raise KnownFailure(str(exc)) from None
                 except Exception as exc:
                     op.update(status='unknown');await write({f'operations.{key}':op})
                     raise UncertainSubmission('Não foi possível confirmar uma chamada paga. Confira o provedor antes de tentar outra geração.') from exc

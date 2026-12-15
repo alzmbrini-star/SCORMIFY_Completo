@@ -8,9 +8,9 @@ export function usdWithinBrl(value,rate){
  return Math.floor((Number(value)/rate+1e-9)*100)/100;
 }
 
-export default function FilmBudget({quote,locked,request,budgetConsent,setBudgetConsent,onApprove,inputClass}){
+export default function FilmBudget({quote,locked,request,budgetConsent,setBudgetConsent,onApprove,inputClass,maxCeilingUsd=1000}){
  const [fx,setFx]=useState(null),[loading,setLoading]=useState(true);
- const [usdLimit,setUsdLimit]=useState(quote.suggestedCeilingUsd),[brlLimit,setBrlLimit]=useState('');
+ const [usdLimit,setUsdLimit]=useState(Math.min(quote.suggestedCeilingUsd,maxCeilingUsd)),[brlLimit,setBrlLimit]=useState('');
  const valid=fx?.available&&Number.isFinite(fx.rate)&&fx.rate>=.1&&fx.rate<=100&&/^\d{4}-\d{2}-\d{2}$/.test(fx.asOfDate||'');
  const acceptRate=data=>{setFx(data);setBrlLimit(data.available&&Number.isFinite(data.rate)&&usdLimit!==null?brlCeiling(usdLimit,data.rate):'');};
  useEffect(()=>{
@@ -29,7 +29,7 @@ export default function FilmBudget({quote,locked,request,budgetConsent,setBudget
   finally{setLoading(false);}
  }
  const asBrl=value=>valid?money(value*fx.rate,'BRL'):'Cotação indisponível';
- const canApprove=valid&&!loading&&!locked&&budgetConsent&&usdLimit!==null&&Number.isFinite(usdLimit)&&usdLimit>=quote.estimatedUsd&&usdLimit<=1000;
+ const canApprove=valid&&!loading&&!locked&&budgetConsent&&usdLimit!==null&&Number.isFinite(usdLimit)&&usdLimit>=quote.estimatedUsd&&usdLimit<=maxCeilingUsd;
  return <div className="space-y-3" data-testid="film-budget-brl">
   <p className="text-sm">{quote.duration}s · tabela {quote.ratesVersion}</p>
   <div className="rounded border border-amber-700/70 bg-slate-950/60 p-3 text-xs space-y-2" aria-label="Cotação usada no orçamento">
@@ -45,7 +45,7 @@ export default function FilmBudget({quote,locked,request,budgetConsent,setBudget
   {quote.items.map(item=><div key={item.label} className="text-xs flex justify-between gap-2"><span>{item.label}<small className="block text-slate-400">{item.quantity} {item.unit}</small></span><span className="text-right shrink-0"><strong className="block text-sm">{asBrl(item.usd)}</strong><small className="block text-slate-400">{money(item.usd,'USD')}</small></span></div>)}
   <div className="rounded bg-amber-950/50 p-3"><p className="font-bold text-lg" data-testid="film-budget-total-brl">Estimativa restante: {asBrl(quote.estimatedUsd)}</p><p className="text-xs text-slate-300">Referência: {money(quote.estimatedUsd,'USD')}</p></div>
   <p className="text-xs text-slate-300">Conversão aproximada, sem IOF, spread, impostos ou infraestrutura. Os provedores cobram em dólares; a fatura em reais pode variar. {quote.disclaimer}</p>
-  <label className="block text-sm font-semibold">Limite para aprovação (R$)<input aria-label="Limite do orçamento do filme" className={inputClass} type="number" min={valid?brlCeiling(quote.estimatedUsd,fx.rate):0} max={valid?brlCeiling(1000,fx.rate):0} step="0.01" disabled={locked||loading||!valid} value={brlLimit} onChange={e=>{setBrlLimit(e.target.value);setUsdLimit(usdWithinBrl(e.target.value,fx?.rate));setBudgetConsent(false);}}/></label>
+  <label className="block text-sm font-semibold">Limite para aprovação (R$)<input aria-label="Limite do orçamento do filme" className={inputClass} type="number" min={valid?brlCeiling(quote.estimatedUsd,fx.rate):0} max={valid?brlCeiling(maxCeilingUsd,fx.rate):0} step="0.01" disabled={locked||loading||!valid} value={brlLimit} onChange={e=>{setBrlLimit(e.target.value);setUsdLimit(usdWithinBrl(e.target.value,fx?.rate));setBudgetConsent(false);}}/></label>
   <p className="text-xs text-slate-300" data-testid="film-budget-limit-usd">Limite equivalente enviado ao servidor: {usdLimit===null?'—':money(usdLimit,'USD')}. A conversão do limite digitado é arredondada para baixo em centavos de dólar, sem exceder o valor em reais informado.</p>
   <label className="flex gap-2 text-xs"><input aria-label="Confirmar orçamento do filme" type="checkbox" checked={budgetConsent} disabled={locked||loading||!valid} onChange={e=>setBudgetConsent(e.target.checked)}/>Li a estimativa em reais, a cotação e o limite equivalente em dólares. Autorizo as chamadas planejadas desta versão até esse limite em USD; a fatura em reais pode variar.</label>
   <Button data-testid="film-approve-budget" disabled={!canApprove} onClick={()=>onApprove(usdLimit)}>Aprovar orçamento — ainda não gera mídias</Button>

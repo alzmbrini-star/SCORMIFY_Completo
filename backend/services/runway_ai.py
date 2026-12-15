@@ -11,6 +11,11 @@ MODELS = {'gen4_turbo': 5, 'gen4.5': 12}  # credits/second; indicative, not a qu
 RATIOS = {'16:9': '1280:720', '9:16': '720:1280'}
 
 
+class CreditRejection(ValueError):
+    """Explicit synchronous credit refusal, not a lost or accepted submission."""
+    pass
+
+
 def configured():
     return bool(os.getenv('RUNWAYML_API_SECRET', '').strip())
 
@@ -57,6 +62,11 @@ async def request(method, path, payload=None):
     async with httpx.AsyncClient(timeout=httpx.Timeout(70, connect=15)) as client:
         response = await client.request(method, f'{BASE_URL}/{path}', headers=headers, json=payload)
     if response.status_code >= 400:
+        if method == 'POST' and response.status_code in (400, 402):
+            try: insufficient = response.json().get('error') == 'You do not have enough credits to run this task.'
+            except (ValueError, AttributeError): insufficient = False
+            if insufficient:
+                raise CreditRejection('Saldo insuficiente na API Runway. Recarregue a carteira e prepare a retomada; nenhuma tarefa foi aceita neste envio.')
         messages = {401: 'Chave Runway inválida.', 402: 'Verifique os créditos da API Runway.',
                     403: 'A conta Runway não permite esta operação.', 429: 'Limite Runway atingido. Aguarde antes de consultar novamente.'}
         raise ValueError(messages.get(response.status_code, f'Runway retornou HTTP {response.status_code}. Confira os parâmetros e os créditos da conta.'))

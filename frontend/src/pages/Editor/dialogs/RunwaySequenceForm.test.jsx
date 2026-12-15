@@ -41,3 +41,25 @@ test('DOCX yields editable reordered scenes and requires explicit save, storyboa
  await act(async()=>{host.querySelector('[data-testid="generate-runway-sequence"]').click();host.querySelector('[data-testid="generate-runway-sequence"]').click()});
  expect(fetch.mock.calls.filter(([p])=>p.endsWith('/generate'))).toHaveLength(1);
 });
+
+test('legacy reconciliation requires administrator capability, receipt and explicit verification and never generates',async()=>{
+ const base=global.fetch;
+ const old={id:'old',revision:'same',board:{...scenes,scenes,characters:[],title:'Yamaha',narrationEnabled:false,music:false},status:'unknown',operations:{video_1:{status:'unknown'}}};
+ global.fetch=jest.fn(async(path,opts)=>{
+  if(path==='/api/films/config')return{ok:true,json:async()=>({creditReconciliation:true})};
+  if(path.startsWith('/api/films?'))return{ok:true,json:async()=>({films:[{...old,board:{...old.board,workflow:'runway_script'}}]})};
+  if(path==='/api/films/old')return{ok:true,json:async()=>old};
+  if(path.endsWith('reconcile-credit-rejection'))return{ok:true,json:async()=>({...old,status:'failed'})};
+  return base(path,opts);
+ });
+ await open();await act(async()=>find('Yamaha · unknown').click());
+ expect(find('Registrar recusa de video_1 — sem gerar').disabled).toBe(true);
+ await act(async()=>{const e=host.querySelector('[aria-label="ID da recusa Runway"]');Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,'6df154af-89da-4b25-8f40-9ec35101518e');e.dispatchEvent(new Event('input',{bubbles:true}))});
+ expect(find('Registrar recusa de video_1 — sem gerar').disabled).toBe(true);
+ await act(async()=>host.querySelector('[aria-label="Conferir recusa sem tarefa"]').click());
+ await act(async()=>find('Registrar recusa de video_1 — sem gerar').click());
+ const calls=fetch.mock.calls.filter(([p,o])=>o?.method==='POST');
+ expect(calls).toHaveLength(1);expect(calls[0][0]).toContain('/reconcile-credit-rejection');
+ expect(JSON.parse(calls[0][1].body)).toMatchObject({operation:'video_1',revision:'same',verifiedNoTask:true});
+ expect(fetch.mock.calls.some(([p])=>p.endsWith('/generate'))).toBe(false);
+});
