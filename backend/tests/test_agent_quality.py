@@ -22,9 +22,17 @@ def test_card_content_and_interaction_preserved():
     fixed = repair_html(original)
     pattern = r'<script id="resource-layout-data" type="application/json">([\s\S]*?)</script>'
     assert re.search(pattern, original)[1] == re.search(pattern, fixed)[1]
-    assert 'Math.min(3,Math.floor((innerWidth*.92)/410))' in fixed
-    assert "face.onclick" in fixed and "known.add(i)" in fixed and "reviewOnly" in fixed
+    assert 'columns*rows' in fixed and 'innerWidth>=1100?3' in fixed
+    assert "flip.onclick" in fixed and "(ok?known:missed).add(i)" in fixed and "reviewOnly" in fixed
+    assert re.findall(r'<script\b[\s\S]*?</script>', original) == re.findall(r'<script\b[\s\S]*?</script>', fixed)
     assert repair_html(fixed) == fixed
+
+
+def test_legacy_card_pagination_is_still_supported_without_new_visual_migration():
+    source='<html data-resource-layout="study-resources-v1"><body><script>const capacity=Math.min(5,Math.floor((innerWidth*.92)/280));</script></body></html>'
+    fixed=repair_html(source)
+    assert 'Math.min(3,Math.floor((innerWidth*.92)/410))' in fixed
+    assert 'flashcard-visual-v2' not in fixed
 
 
 def test_only_course_html_is_patched_preserving_19_slides_and_6_questions():

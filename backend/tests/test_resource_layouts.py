@@ -6,39 +6,42 @@ from bs4 import BeautifulSoup
 from services.resource_layouts import prepare_resource_slide, render_layout, validate_layout, layout_ready, VERSION
 
 
-def test_whole_card_colours_are_css_only_and_preserve_data_and_behaviour():
- from services.resource_layouts import FULL_CARD_STYLE, CARD_FILL_PALETTE
+def test_approved_card_visual_preserves_data_and_review_behaviour():
+ from services.flashcard_visual import STYLE
  raw={'kind':'cards','title':'Qualquer tema','items':[{'front':f'Questão {i}','back':f'Explicação {i}'} for i in range(9)]}
  html=render_layout(raw);doc=BeautifulSoup(html,'html.parser')
- assert doc.select_one('head #flashcard-full-colors-v1')
+ assert doc.select_one('head #flashcard-visual-v2')
  assert json.loads(doc.select_one('#resource-layout-data').string)['items']==raw['items']
  assert len(doc.find_all('script'))==2
- assert 'background:var(--card-fill' in FULL_CARD_STYLE
- assert '.resource-card .back' in FULL_CARD_STYLE and ':focus-visible' in FULL_CARD_STYLE
- for accent,fill in CARD_FILL_PALETTE.items():
-  assert f'[style*="{accent}"]{{--card-fill:{fill}}}' in FULL_CARD_STYLE
- # No new scripting or migration: the original stable item index owns the colour.
- assert "colors[i%colors.length]" in html
- assert 'known.add(i);missed.delete(i)' in html
- assert 'known.delete(i);missed.add(i)' in html
- assert "face.setAttribute('aria-expanded',face.getAttribute('aria-expanded')!=='true')" in html
- assert '<script' not in FULL_CARD_STYLE
+ assert '.resource-card.revealed{background:var(--accent);color:white' in STYLE
+ assert 'font-weight:800' in STYLE and 'text-align:center' in STYLE
+ assert '.revealed .back{display:flex}' in STYLE and ':focus-visible' in STYLE
+ # Stable item identity owns the colour, independent of pagination and review.
+ assert 'palette[i%palette.length]' in html
+ assert '(ok?known:missed).add(i);(ok?missed:known).delete(i)' in html
+ assert "flip.setAttribute('aria-expanded',String(faces.has(i)))" in html
+ assert 'columns*rows' in html and 'list.slice(page*capacity,(page+1)*capacity)' in html
+ assert "'CONCEITO · FRENTE'" in html and "'RESPOSTA · VERSO'" in html
+ assert '+15 XP' not in html and 'fetch(' not in html and 'localStorage' not in html
+ assert '<script' not in STYLE
 
 
 @pytest.mark.parametrize('kind',['flow','note'])
 def test_whole_card_fill_does_not_recolour_other_resource_formats(kind):
  html=render_layout({'kind':kind,'title':'Tema','items':[{'front':'Etapa','back':'Detalhe'}]})
  assert 'flashcard-full-colors-v1' not in html
+ assert 'flashcard-visual-v2' not in html
 
 
 def test_all_card_fill_colours_have_accessible_text_contrast():
- from services.resource_layouts import CARD_FILL_PALETTE, CARD_TEXT_COLOR
+ from services.flashcard_visual import PALETTE
  def luminance(color):
   rgb=[int(color[i:i+2],16)/255 for i in (1,3,5)]
   linear=[v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4 for v in rgb]
   return sum(a*b for a,b in zip(linear,(.2126,.7152,.0722)))
- for fill in CARD_FILL_PALETTE.values():
-  assert (luminance(fill)+.05)/(luminance(CARD_TEXT_COLOR)+.05)>=7
+ for accent,fill in PALETTE:
+  assert (luminance(fill)+.05)/(luminance('#101a30')+.05)>=7
+  assert (1+.05)/(luminance(accent)+.05)>=4.5
 
 
 @pytest.mark.parametrize('theme',['Qualificação e auditoria','Panificação artesanal','Manutenção de automóveis','Comunicação em equipe'])
@@ -109,7 +112,7 @@ def test_storyboard_and_final_generation_skip_old_shrink_wrapper():
  normalized=_normalize_interactive_storyboard_slide(slide)
  doc=normalized['elements'][0]['htmlContent'];assert _interactive_html_is_functional(doc,'flashcard')
  assert _wrap_interactive_fullbleed(doc)==doc and '__scormify_fit' not in doc
- assert "className='resource-'+data.kind" in doc
+ assert 'class="resource-cards"' in doc
  assert prepare_resource_slide(normalized)==normalized
 
 

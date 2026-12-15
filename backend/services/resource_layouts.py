@@ -10,23 +10,6 @@ import re
 from bs4 import BeautifulSoup
 
 VERSION = 'study-resources-v1'
-# Presentation only: the accent is assigned by the existing stable item index,
-# so a card keeps its colour after pagination and filtering for review.
-CARD_FILL_PALETTE = {
-    '#2563eb': '#bfdbfe', '#7c3aed': '#ddd6fe', '#087e91': '#a5f3fc',
-    '#05835e': '#a7f3d0', '#c04b08': '#fed7aa',
-}
-CARD_TEXT_COLOR = '#152b47'
-FULL_CARD_STYLE = '<style id="flashcard-full-colors-v1">' + '''
-.resource-cards .resource-card{background:var(--card-fill,#bfdbfe)!important;color:#152b47!important;border-color:var(--accent)!important;box-shadow:0 8px 20px #193b5b20}
-''' + ''.join(
-    f'.resource-cards .resource-card[style*="{accent}"]{{--card-fill:{fill}}}'
-    for accent, fill in CARD_FILL_PALETTE.items()
-) + '''
-.resource-cards .resource-card .flip,.resource-cards .resource-card .front,.resource-cards .resource-card .back,.resource-cards .resource-card .hint,.resource-cards .resource-card .number{color:#152b47!important}
-.resource-cards .resource-card>div>button{background:#ffffffd9!important;color:#152b47!important;border-color:#64748b!important}
-.resource-cards .resource-card .flip:focus-visible,.resource-cards .resource-card>div>button:focus-visible{outline:3px solid #152b47!important;outline-offset:3px}
-</style>'''
 TYPES = {'flashcard', 'reinforcement', 'visual_summary', 'narration'}
 PROMPT = '''CONTRATO DE LAYOUT DOS RECURSOS (qualquer tema): para flashcard,
 reinforcement, visual_summary e narration, inclua resourceLayout no slide:
@@ -108,6 +91,9 @@ def _legacy_layout(slide):
 
 def render_layout(raw):
     data = validate_layout(raw)
+    if data['kind'] == 'cards':
+        from services.flashcard_visual import render_flashcards
+        return render_flashcards(data)
     serialized = json.dumps(data, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
     template = '''<!doctype html><html lang="pt-BR" data-resource-layout="study-resources-v1"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 *{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Arial,sans-serif;color:#152b47;background:#f3f7fc}body{font-size:clamp(20px,1.65vw,32px)}main{height:100dvh;min-height:460px;padding:4vh 4vw;display:flex;flex-direction:column;gap:3vh}.eyebrow{color:#087484;font-size:clamp(17px,1.25vw,24px);letter-spacing:.12em;font-weight:700}h1{font-size:clamp(28px,2.7vw,52px);line-height:1.2;margin:.4em 0}header p{font-size:clamp(20px,1.5vw,29px);margin:0;color:#45617e}.cards{display:grid;grid-template-columns:repeat(var(--columns,1),minmax(0,1fr));gap:1.3vw;flex:1;min-height:180px;overflow:auto;padding:6px 6px 18px}.resource-card{font:inherit;color:inherit;text-align:left;border:1px solid #ccd9e9;border-top:7px solid var(--accent);background:white;border-radius:22px;padding:clamp(20px,1.8vw,36px);cursor:pointer;box-shadow:0 8px 20px #193b5b16;display:flex;flex-direction:column;gap:2vh;min-width:0;overflow:auto;overflow-wrap:anywhere}.resource-card>.number{font-weight:bold;color:var(--accent)}.resource-card>.front,.resource-card>.back,.flip>.front,.flip>.back{line-height:1.4;margin:auto 0;white-space:pre-wrap}.resource-card>.front,.flip>.front{font-weight:700}.resource-card>.back,.flip>.back{display:none}.flip[aria-expanded=true]>.front{display:none}.flip[aria-expanded=true]>.back{display:block}.flip>.hint{font-size:clamp(17px,1.1vw,22px);color:#51677d}.flip{border:0;background:transparent;color:inherit;font:inherit;display:flex;flex-direction:column;gap:2vh;text-align:left;min-height:210px;flex:1;cursor:pointer}.flip:focus-visible,footer button:focus-visible{outline:4px solid #2563eb;outline-offset:3px}.resource-flow .resource-card,.resource-note .resource-card{cursor:default}.resource-flow .back,.resource-note .back{display:block}.resource-flow .front,.resource-note .front{margin:0}.resource-flow .back,.resource-note .back{margin:0}.resource-note .cards{grid-template-columns:1fr}.resource-note .back{max-width:80ch}footer{display:flex;gap:16px;flex-wrap:wrap;align-items:center;justify-content:space-between;font-size:clamp(18px,1.2vw,24px);color:#45617e}footer button{font:inherit;border:1px solid #bdcde0;border-radius:10px;padding:10px 18px;background:white;color:#152b47;cursor:pointer}footer button:disabled{opacity:.45;cursor:default}#mastery{display:flex;gap:12px;flex-wrap:wrap}.resource-card>div>button{font:inherit;font-size:clamp(17px,1.1vw,22px);border:1px solid #bdcde0;padding:8px 12px;border-radius:8px;background:#edf3fb;color:#152b47;cursor:pointer}.resource-card>div>button:focus-visible{outline:3px solid #2563eb}.resource-flow #mastery,.resource-note #mastery{display:none}@media(max-width:700px){main{padding:22px;gap:18px;height:auto;min-height:100dvh}.cards{flex:none;min-height:0;gap:20px}.resource-card{height:clamp(300px,45dvh,430px);min-height:300px}.resource-note .resource-card{height:auto;max-height:65dvh}footer{gap:12px}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
@@ -118,10 +104,7 @@ function render(){const list=indices();capacity=data.kind==='note'?1:Math.max(1,
 function updateProgress(list,total){if(reviewOnly&&!missed.size){reviewOnly=false;page=0;$('review').textContent='Revisar marcados';render();return;}$('progress').textContent=`Página ${page+1} de ${total} · ${data.items.length} itens`+(data.kind==='cards'?` · ${known.size} dominados · ${missed.size} para revisar`:'');$('review').disabled=missed.size===0}
 $('prev').onclick=()=>{page=Math.max(0,page-1);render()};$('next').onclick=()=>{page++;render()};$('review').onclick=()=>{reviewOnly=!reviewOnly;page=0;$('review').textContent=reviewOnly?'Ver todos':'Revisar marcados';render()};$('restart').onclick=()=>{reviewOnly=false;known.clear();missed.clear();page=0;$('review').textContent='Revisar marcados';render()};addEventListener('resize',()=>{page=0;render()});render()})();
 </script></body></html>'''
-    document = template.replace('__DATA__', serialized)
-    if data['kind'] == 'cards':
-        document = document.replace('</head>', FULL_CARD_STYLE + '</head>', 1)
-    return document
+    return template.replace('__DATA__', serialized)
 
 
 def prepare_resource_slide(slide):
