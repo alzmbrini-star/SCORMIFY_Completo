@@ -6,6 +6,11 @@ def entry(ident,title,keywords,steps,target='editor',action='',access='author'):
     return dict(id=ident,title=title,keywords=keywords,steps=steps,target=target,action=action,access=access)
 
 GUIDE=[
+ entry('adaptive-storyboard-recovery','Recuperar Storyboard e validar questões adaptativas','storyboard falha avaliação adaptativa níveis recuperar lotes chamadas repetidas',[
+  'No Agente, etapa Estrutura, Recuperar Storyboard salvo — sem IA ou novas cobranças usa somente lotes concluídos e respostas persistidas da mesma estrutura/configuração. Não gera questões, imagens ou conteúdo faltante. Se faltar uma resposta, interrompe e informa o primeiro lote ausente; não reenvia à IA. Não use Aprovar e Gerar Storyboard como recuperação gratuita: esse fluxo pode gerar lotes ainda não salvos.',
+  'Nas novas respostas de lotes regulares, o texto recebido fica salvo antes da validação. Falha adaptativa não inicia outra tentativa automaticamente. Tentativas antigas podem não possuir a resposta rejeitada e não são recuperáveis só pelo erro. Nenhum estorno é presumido; nova geração precisa de autorização específica.',
+  'Questões adaptativas precisam de pelo menos três perguntas, níveis 1, 2 e 3, learningObjective e reinforcement. Os números em texto JSON, como "1", são aceitos sem mudar a dificuldade pedagógica. Não são inventadas perguntas nem níveis para aprovar o lote. Estrutura, gabaritos e lotes salvos permanecem preservados.'
+ ],target='agent'),
  entry('slidekiln-only-integration','Conversão PPTX e painel de integrações','slidekiln importar integração pptx configurações',[
   'Painel de projetos → Import PPT abre somente SlideKiln. PPT antigo precisa ser salvo como PPTX. Preparar orçamento e acompanhar resultados não reconvertem; aprovação de conversão e direitos mantém as restrições existentes de Super Admin. Cursos e pacotes já importados continuam disponíveis, sem migração, reenvio ou cobrança automática.',
   'Administração → Integrações mostra SlideKiln como Configurado se SLIDEKILN_API_KEY estiver presente no servidor, ou Não configurado se estiver ausente. Esse teste é apenas local: não confirma chave válida, conexão, saldo ou franquia e não envia arquivos nem cria jobs. Gerencie credenciais somente no servidor e confira cotas no provedor. A alteração no SCORMIFY não cancela assinaturas externas.',

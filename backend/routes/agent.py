@@ -1079,8 +1079,10 @@ async def approve_practice_pauses(session_id:str,data:dict,user:dict=Depends(req
     return await review(db,session,user,data)
 
 @router.post("/agent/sessions/{session_id}/generate-storyboard")
-async def agent_generate_storyboard(session_id: str, background_tasks: BackgroundTasks, force: bool = False, user: dict = Depends(require_agent_access)):
+async def agent_generate_storyboard(session_id: str, background_tasks: BackgroundTasks, force: bool = False, reuse_only: bool = False, user: dict = Depends(require_agent_access)):
     """Step 3: Generate detailed storyboard (runs in thread pool to avoid blocking event loop)."""
+    if reuse_only and force:
+        raise HTTPException(400,'Recuperação sem IA não permite descartar os lotes salvos.')
     s = await _owned_diagnostic_session(session_id, user)
     from services.pilot_continuation import generation_guard
     try:generation_guard(s)
@@ -1100,7 +1102,8 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
         if force:raise HTTPException(409,'O piloto não refaz Storyboards automaticamente. Revise a tentativa salva.')
         if s.get('step')=='storyboarding':return {'status':'processing','message':'Acompanhando o piloto em andamento, sem duplicar chamadas.'}
         if s.get('storyboard'):return {'status':'already_done','message':'Storyboard selecionado já salvo; nenhuma geração iniciada.'}
-        await consume_storyboard(db,s,user['user_id'])
+        if not reuse_only:
+            await consume_storyboard(db,s,user['user_id'])
     # Validate approval against the saved author snapshot, before adding transient
     # permission flags. Scope-changing permission restrictions still fail above.
     s['config']=restrict_config(s.get('config'),user)
@@ -1173,7 +1176,7 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
             artwork_scope = nullcontext() if s.get('pilot') else image_scope(diagnostic_db, {'user_id':s.get('userId'),'companyId':s.get('companyId')}, synchronous=True)
             with store, diagnostic_scope(_simulator_diagnostic_sink(diagnostic_db, s), cached), artwork_scope:
                 storyboard = loop.run_until_complete(
-                    generate_storyboard(session_id, s["contentText"], s["structure"], s.get("config", {}), progress_callback=_progress, checkpoint_store=store, pilot_scope=s.get('pilot'))
+                    generate_storyboard(session_id, s["contentText"], s["structure"], s.get("config", {}), progress_callback=_progress, checkpoint_store=store, pilot_scope=s.get('pilot'), reuse_only=reuse_only)
                 )
                 store.check()
                 changed = _get_bg_db().agent_sessions.update_one(

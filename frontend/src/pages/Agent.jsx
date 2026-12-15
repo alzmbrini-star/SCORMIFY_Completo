@@ -780,7 +780,8 @@ export default function Agent() {
     finally { setLoading(false); }
   };
 
-  const handleGenerateStoryboard = async () => {
+  const handleGenerateStoryboard = async (reuseOnly = false) => {
+    reuseOnly = reuseOnly === true;
     setLoading(true);
     setStoryboardProgressMsg('Verificando status...');
     try {
@@ -802,8 +803,8 @@ export default function Agent() {
       }
 
       setStoryboardProgressMsg('Iniciando geração do storyboard...');
-      addChatMsg('agent', 'Criando storyboard detalhado. Lotes concluídos ficam salvos para retomada; cursos extensos e atividades interativas podem levar mais tempo.');
-      const res = await fetch(`${API}/api/agent/sessions/${sessionId}/generate-storyboard`, { method: 'POST', headers: authHeaders() });
+      addChatMsg('agent', reuseOnly ? 'Recuperando somente respostas e lotes salvos, sem chamadas de IA. Se faltar um lote, a recuperação será interrompida sem gerar.' : 'Criando storyboard detalhado. Lotes concluídos ficam salvos para retomada; cursos extensos e atividades interativas podem levar mais tempo.');
+      const res = await fetch(`${API}/api/agent/sessions/${sessionId}/generate-storyboard${reuseOnly?'?reuse_only=true':''}`, { method: 'POST', headers: authHeaders() });
       if (!res.ok) {const detail=await res.json().catch(()=>({}));throw new Error(detail.detail||'Não foi possível iniciar ou retomar o Storyboard.');}
       storyboardPoll.current?.abort();
       const controller=new AbortController();storyboardPoll.current=controller;
@@ -1592,6 +1593,7 @@ export default function Agent() {
               {mode === 'create' && currentStep === 1 && <AnalyzePanel analysis={analysis} recovery={analysisRecovery} loading={loading} onAnalyze={handleAnalyze} sessionId={sessionId} apiBase={API} />}
               {mode === 'create' && currentStep === 2 && <ConfigPanel config={config} setConfig={setConfig} analysis={analysis} loading={loading} onGenerate={handleGenerateStructure} templates={templates} selectedTemplate={selectedTemplate} setSelectedTemplate={setSelectedTemplate} designTemplates={designTemplates} selectedDesignTemplate={selectedDesignTemplate} setSelectedDesignTemplate={setSelectedDesignTemplate} sessionId={sessionId} onReuseInFilm={()=>{setStorytellingFilmSeed({title:String(config.title||analysis?.title||'Filme educativo').slice(0,160),audience:String(config.audience||'Adultos em treinamento').slice(0,300),goal:String(config.objectives||config.description||analysis?.summary||'Compreender e aplicar os conceitos do tema.').slice(0,1000),context:config.storytellingContext||''});setShowFilmStudio(true);}} />}
               {mode === 'create' && currentStep === 3 && <StructurePanel structure={structure} loading={loading} onApprove={handleGenerateStoryboard} progressMsg={storyboardProgressMsg} sessionId={sessionId} pilot={pilotMeta} />}
+              {mode === 'create' && currentStep === 3 && structure && <Button disabled={loading} onClick={()=>handleGenerateStoryboard(true)} data-testid="recover-storyboard-without-ai">Recuperar Storyboard salvo — sem IA ou novas cobranças</Button>}
               {mode === 'create' && currentStep === 3 && structure?.didacticMode && <DidacticOrganizationReview sessionId={sessionId} structure={structure} onSaved={value=>{setStructure(value);setStoryboard(null);}} />}
               {mode === 'create' && [3,4].includes(currentStep) && structure && <PedagogyReview sessionId={sessionId} structure={structure} pilot={pilotMeta} onSaved={value=>{setStructure(value);setStoryboard(null);setCurrentStep(3);}}/>}
               {mode === 'create' && currentStep === 4 && <StoryboardPanel storyboard={storyboard} loading={loading} onApprove={handleApproveStoryboard} onSubmitForApproval={handleSubmitForApproval} config={config} setConfig={setConfig} sessionId={sessionId} companies={companiesList} onDidacticPrepared={setStoryboard} />}

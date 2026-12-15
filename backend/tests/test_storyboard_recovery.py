@@ -148,7 +148,7 @@ async def test_generator_restarts_from_last_complete_batch_without_rebilling(mon
     monkeypatch.setattr(ai_agent,'_new_chat',lambda *a,**k:Chat())
     db=Database();run=jobs.acquire_run(db,'s','f');store=jobs.BatchStore(db,'s',run)
     with pytest.raises(RuntimeError,match='reinício'):await ai_agent.generate_storyboard('s','Referência',source,{},checkpoint_store=store)
-    assert len(db.agent_storyboard_batches.docs)==1
+    assert len([d for d in db.agent_storyboard_batches.docs.values() if 'slides' in d])==1
     store.finish('failed')
     async def restored_game(slide,content,config,ask):calls.append('game');return await original(slide,content,config,once)
     monkeypatch.setattr(storyboard_game_plan,'plan_game',restored_game)
@@ -156,7 +156,7 @@ async def test_generator_restarts_from_last_complete_batch_without_rebilling(mon
     result=await ai_agent.generate_storyboard('s','Referência',source,{},checkpoint_store=resumed)
     assert [s['id'] for s in result['slides']]==['a','b']
     assert calls.count('content')==1
-    assert len(db.agent_storyboard_batches.docs)==2
+    assert len([d for d in db.agent_storyboard_batches.docs.values() if 'slides' in d])==2
     assert 'data-game-plan' in result['slides'][1]['elements'][0]['htmlContent']
     assert 'gamePlan' in result['slides'][1]
 

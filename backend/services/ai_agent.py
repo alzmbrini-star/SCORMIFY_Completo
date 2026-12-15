@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from datetime import datetime, timezone
 from typing import Optional
-from services.adaptive_assessment import generation_instructions, validate_generated_levels, difficulty
+from services.adaptive_assessment import generation_instructions, validate_generated_levels, difficulty, AdaptiveValidationError
 from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
 
 logger = logging.getLogger(__name__)
@@ -1001,7 +1001,7 @@ REGRAS GERAIS:
     return _premiumize_course_structure(ensure_coverage(_build_fallback_structure(content_text, config, last_error), content_text), config)
 
 
-async def generate_storyboard(session_id: str, content_text: str, structure: dict, config: dict, progress_callback=None, checkpoint_store=None, pilot_scope=None) -> dict:
+async def generate_storyboard(session_id: str, content_text: str, structure: dict, config: dict, progress_callback=None, checkpoint_store=None, pilot_scope=None, reuse_only=False) -> dict:
     """Step 3: Generate detailed storyboard - processes slides in batches to avoid timeouts."""
     from services.agent_language import normalize_structure_language
     from services.storytelling import plan_storytelling, instructions as storytelling_instructions
@@ -1085,12 +1085,18 @@ async def generate_storyboard(session_id: str, content_text: str, structure: dic
                                     validate_generated_levels(spec['questions'],True)
                                     if spec.get('adaptiveMode') is not True:
                                         raise ValueError('Retomar a configuração adaptativa do recurso.')
-                except ValueError:
-                    cached_batch=None  # Regenerate only this incomplete batch.
+                except ValueError as exc:
+                    raise StoryboardActivityError('lote salvo',batch[0].get('title'),ValueError('O lote salvo exige revisão, sem reenvio automático: '+str(exc))) from exc
                 if cached_batch is not None:
                     all_slides.extend(cached_batch)
                     await save_batch(batch_num, batch, saved_start)
                     continue
+        candidate = (await checkpoint_store.load_candidate(batch_num,batch)
+                     if checkpoint_store and hasattr(checkpoint_store,'load_candidate') else None)
+        if reuse_only and candidate is None:
+            raise StoryboardActivityError('recuperação sem IA',batch[0].get('title'),ValueError(
+                f'Lote {batch_num} sem resposta recuperável salva. Nenhuma chamada de IA foi iniciada; '
+                'os lotes concluídos e a estrutura permanecem preservados. Uma nova geração exige autorização separada.'))
         if len(batch) == 1 and batch[0].get('sourceImageOnly'):
             all_slides.append({**batch[0], 'elements':[], 'notes':'Captura original da fonte; sem recriação por IA.', 'quizQuestions':[]})
             await save_batch(batch_num, batch, saved_start)
@@ -1287,6 +1293,7 @@ SLIDES DE TÍTULO (type="title"):
 
 SLIDES DE QUIZ (type="quiz"):
 {generation_instructions(config.get('adaptiveAssessments') is True)}
+{('No JSON de cada pergunta inclua explicitamente difficulty: 1, 2 ou 3, learningObjective e reinforcement. O exemplo abaixo omite esses campos apenas quando o modo adaptativo está desligado.' if config.get('adaptiveAssessments') is True else '')}
 - OBRIGATÓRIO: inclua exatamente 3 perguntas no campo "quizQuestions"
 - Cada pergunta DEVE ter: "text" (pergunta clara), "type": "multiple_choice", "alternatives" (4 opções, exatamente 1 com "isCorrect":true), "explanation" (explicação detalhada de por que a resposta está correta)
 - Não escreva letras A), B), C) ou D) no texto das opções, nem cite letras no feedback: o player embaralha as alternativas e acrescenta os rótulos. Explique pelo conteúdo da resposta. Não use títulos provisórios como "Subtítulo da Seção". Imagens em recursos devem usar somente URLs/arquivos reais fornecidos no contexto, nunca image1.jpg ou endereços inventados.
@@ -1487,17 +1494,16 @@ PARA TODOS OS SLIDES:
             _required_game_mechanic(batch[0]) if quality_type == "game" else ""
         )
         models = [PRIMARY_MODEL, FALLBACK_MODEL, FALLBACK_MODEL]  # Fallback chain
-        if quality_type == "simulator":
+        if quality_type == "simulator" and candidate is None:
             # Check the configured provider before retries and preserve simulator quality.
             _new_simulator_chat(f"{session_id}_simulator_preflight")
         while retries <= max_retries:
+            response_received = False
             provider, model = models[min(retries, len(models)-1)]
             if quality_type == "simulator":
                 provider, _, model = simulator_generation_config()
             try:
                 chat_id = f"{session_id}_story_b{batch_start}_r{retries}"
-                chat = (_new_simulator_chat(chat_id) if quality_type == "simulator"
-                        else _new_chat(chat_id, provider=provider, model=model))
                 from services.resource_layouts import PROMPT as resource_layout_prompt
                 attempt_prompt = prompt + '\n\n' + resource_layout_prompt
                 if last_batch_error:
@@ -1547,7 +1553,15 @@ REVISAO OBRIGATORIA DO ESTUDO DE CASO:
 A tentativa anterior ficou superficial. Entregue contexto realista, dados e evidencias,
 pelo menos 3 perguntas de reflexao/decisao com consequencias, analise revelavel e debrief com
 licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas externas."""
-                response = await asyncio.wait_for(chat.send_message(UserMessage(text=attempt_prompt)), timeout=150)
+                if candidate is not None:
+                    response=candidate
+                else:
+                    chat = (_new_simulator_chat(chat_id) if quality_type == "simulator"
+                            else _new_chat(chat_id, provider=provider, model=model))
+                    response = await asyncio.wait_for(chat.send_message(UserMessage(text=attempt_prompt)), timeout=150)
+                    response_received = True
+                    if checkpoint_store and hasattr(checkpoint_store,'save_candidate'):
+                        await checkpoint_store.save_candidate(batch_num,batch,response)
                 data = decode_batch(response, batch)
                 if data and isinstance(data.get("slides"), list) and len(data['slides']) == len(batch) and all(isinstance(item, dict) for item in data['slides']):
                     for j, slide_data in enumerate(data["slides"]):
@@ -1591,6 +1605,8 @@ licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas exte
                             validate_layout(data['slides'][0]['resourceLayout'])
                             complexity = max(complexity, 8)
                         if complexity < 6:
+                            if checkpoint_store or candidate is not None or reuse_only:
+                                raise ValueError('O recurso salvo requer revisão de qualidade, sem repetir a chamada.')
                             logger.warning(
                                 "%s storyboard batch %s scored %s/10; regenerating with richer constraints",
                                 quality_type,
@@ -1624,6 +1640,8 @@ licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas exte
                 if retries <= max_retries:
                     await asyncio.sleep(2)
             except Exception as e:
+                if isinstance(e,AdaptiveValidationError) or candidate is not None or reuse_only or (checkpoint_store and response_received):
+                    raise StoryboardActivityError('avaliação adaptativa' if isinstance(e,AdaptiveValidationError) else 'lote salvo',batch[0].get('title'),ValueError(str(e)+' Nenhuma repetição automática foi autorizada.')) from e
                 error_str = str(e)
                 last_batch_error = error_str[:600]
                 if "Budget has been exceeded" in error_str:

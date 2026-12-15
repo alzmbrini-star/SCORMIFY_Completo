@@ -23,12 +23,28 @@ def generation_instructions(enabled):
             'A dificuldade deve corresponder à exigência cognitiva real, não apenas ao rótulo; preserve o conteúdo da fonte.' if enabled else '')
 
 
+class AdaptiveValidationError(ValueError):
+    """Invalid provider output must not silently authorize another paid call."""
+
+
 def validate_generated_levels(questions, enabled):
     """Only validate new AI output; never relabel saved banks to fabricate variety."""
     if not enabled:
         return
-    if len(questions) < 3 or any(type(q.get('difficulty')) is not int for q in questions) or {q.get('difficulty') for q in questions} != {1, 2, 3}:
-        raise ValueError('Avaliação adaptativa: gere pelo menos três questões e contemple os níveis 1, 2 e 3.')
+    if not isinstance(questions, list) or len(questions) < 3:
+        raise AdaptiveValidationError('Avaliação adaptativa: faltam questões; são necessárias pelo menos três.')
+    levels=[]
+    for index,q in enumerate(questions,1):
+        value=q.get('difficulty') if isinstance(q,dict) else None
+        # Numeric JSON strings are equivalent representations, not invented levels.
+        if isinstance(value,str) and value.strip() in ('1','2','3'):
+            value=int(value.strip())
+        if type(value) is not int or value not in (1,2,3):
+            raise AdaptiveValidationError(f'Avaliação adaptativa: questão {index} sem difficulty válida (1, 2 ou 3).')
+        levels.append(value)
+    missing={1,2,3}-set(levels)
+    if missing:
+        raise AdaptiveValidationError('Avaliação adaptativa: faltam os níveis '+', '.join(map(str,sorted(missing)))+'. Não foram atribuídos níveis artificiais.')
     if any(not str(q.get('learningObjective') or '').strip() or not str(q.get('reinforcement') or '').strip() for q in questions):
-        raise ValueError('Avaliação adaptativa: cada questão precisa de conceito e reforço didático.')
+        raise AdaptiveValidationError('Avaliação adaptativa: cada questão precisa de conceito e reforço didático.')
 

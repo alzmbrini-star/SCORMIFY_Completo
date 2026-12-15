@@ -128,6 +128,26 @@ class BatchStore:
             self.db.agent_storyboard_runs.update_one(self.owner_filter(), {'$addToSet': {'completedBatches': index}})
         await asyncio.to_thread(write)
 
+    async def load_candidate(self, index, source_batch):
+        def read():
+            self.check()
+            saved=self.db.agent_storyboard_batches.find_one({'_id':self._key(index)+':candidate'})
+            if saved and saved.get('sourceIds')==[s.get('id') for s in source_batch]:
+                return saved.get('response')
+        return await asyncio.to_thread(read)
+
+    async def save_candidate(self, index, source_batch, response):
+        """Keep the received text before validation, private and input-scoped."""
+        def write():
+            self.check()
+            if not isinstance(response,str) or len(response.encode('utf-8'))>8*1024*1024:
+                raise ValueError('Resposta fora do limite seguro para recuperação; nenhum reenvio automático autorizado.')
+            self.db.agent_storyboard_batches.update_one({'_id':self._key(index)+':candidate'},
+                {'$setOnInsert':{'sessionId':self.session_id,'cacheKey':self.run['cacheKey'],
+                 'batch':index,'sourceIds':[s.get('id') for s in source_batch],
+                 'response':response,'createdAt':utcnow()}},upsert=True)
+        await asyncio.to_thread(write)
+
     def heartbeat(self):
         while not self.stop.wait(HEARTBEAT_SECONDS):
             try:
