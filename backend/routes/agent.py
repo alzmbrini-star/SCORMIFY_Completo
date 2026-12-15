@@ -3284,14 +3284,23 @@ async def agent_generate_narration(project_id: str, background_tasks: Background
     return {"status": "ok", "slides": len(narration_tasks), "voiceId": voice_id}
 
 
+async def _new_narration_db():
+    """A Motor client belongs to this worker's loop, never a shared other loop."""
+    from motor.motor_asyncio import AsyncIOMotorClient
+    client=AsyncIOMotorClient(os.environ['MONGO_URL'],serverSelectionTimeoutMS=30000,
+                             connectTimeoutMS=30000,socketTimeoutMS=120000,maxPoolSize=2)
+    return client,client[os.environ.get('DB_NAME','scormify')]
+
+
 async def _generate_narrations(project_id: str, tasks: list, voice_id: str):
     """Background task: generate ElevenLabs narration for each slide."""
+    local_client=None
     try:
         import aiofiles as _aiofiles
         from elevenlabs import ElevenLabs
         from elevenlabs.types import VoiceSettings
 
-        _db = await _get_bg_motor_db()
+        local_client,_db = await _new_narration_db()
 
         # Audio runs in its own thread, but reservations belong to the same
         # persisted approval as images/scenarios, never to a fresh local balance.
@@ -3382,6 +3391,8 @@ async def _generate_narrations(project_id: str, tasks: list, voice_id: str):
 
     except Exception as e:
         logger.error(f"Narration generation failed: {e}")
+    finally:
+        if local_client is not None:local_client.close()
 
 
 @router.get("/agent/projects/{project_id}/narration-status")

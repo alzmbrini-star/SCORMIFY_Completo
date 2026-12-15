@@ -114,7 +114,23 @@ async def test_worker_does_not_send_when_task_already_claimed(monkeypatch):
  convert=Mock(side_effect=AssertionError('No duplicate send'))
  monkeypatch.setattr(elevenlabs,'ElevenLabs',lambda **kw:SimpleNamespace(text_to_speech=SimpleNamespace(convert=convert)))
  database=SimpleNamespace(projects=SimpleNamespace(find_one=AsyncMock(return_value=None),update_one=AsyncMock(return_value=SimpleNamespace(matched_count=0))))
- monkeypatch.setattr(agent,'_get_bg_motor_db',AsyncMock(return_value=database))
+ client=SimpleNamespace(close=Mock())
+ monkeypatch.setattr(agent,'_new_narration_db',AsyncMock(return_value=(client,database)))
  await agent._generate_narrations('p',[task],'voice')
  convert.assert_not_called()
  assert database.projects.update_one.await_count==1
+ client.close.assert_called_once()
+
+
+def test_audio_workers_create_independent_clients_in_independent_loops(monkeypatch):
+ import asyncio
+ import motor.motor_asyncio
+ from routes import agent
+ clients=[]
+ class Client:
+  def __init__(self,*args,**kwargs):self.loop=asyncio.get_running_loop();clients.append(self)
+  def __getitem__(self,name):return SimpleNamespace(client=self,name=name)
+ monkeypatch.setattr(motor.motor_asyncio,'AsyncIOMotorClient',Client)
+ monkeypatch.setenv('MONGO_URL','mongodb://synthetic-not-contacted')
+ a=asyncio.run(agent._new_narration_db());b=asyncio.run(agent._new_narration_db())
+ assert len(clients)==2 and a[0] is not b[0] and a[0].loop is not b[0].loop
