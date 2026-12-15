@@ -6,7 +6,7 @@ This is not an invoice/FX/tax guarantee. Ambiguous sends stay consumed.
 import contextvars
 import hashlib
 import json
-from decimal import Decimal
+from decimal import Decimal,ROUND_CEILING
 
 active_budget = contextvars.ContextVar('agent_generation_budget', default=None)
 
@@ -37,13 +37,14 @@ def revision(session, media=None):
     config = session.get('config') or {}
     value = {'storyboard': session.get('storyboard'),
              'media': media if media is not None else session.get('mediaConfig') or {},
-             'paidConfig': {k: config.get(k) for k in ('narrationEnabled', 'narrationSlides', 'narrativeMode', 'storyContext')}}
+             'paidConfig': {k: config.get(k) for k in ('narrationEnabled', 'narrationSlides', 'narrationVoiceId', 'narrativeMode', 'storyContext')}}
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
 class PaidPlan:
     def __init__(self, approval, record, previous=None, recovery=None):
         quote = approval['quote']
+        self.approval=approval
         self.limits = {i['kind']: i['quantity'] for i in quote['items']}
         extra = approval.get('additionalAssessmentAttempt') or {}
         if (recovery and extra.get('count') == 1 and extra.get('revision') == approval.get('revision')
@@ -54,9 +55,10 @@ class PaidPlan:
         image_count=sum(self.limits.get(k,0) for k in ('content_image','assessment_image','scenario_image'))
         if image_count and not image_rate:raise ValueError('Falta a tarifa verificada das imagens; revise o orçamento antes de enviar.')
         self.rates = {'image': Decimal(str(image_rate['unitUsd'])) if image_rate else Decimal(0),
-                      **{k: Decimal(str(quote['pricing'][k]['unitUsd'])) for k in ('scenario_text', 'assessment_text') if k in quote['pricing']}}
+                      **{k: Decimal(str(quote['pricing'][k]['unitUsd'])) for k in ('scenario_text', 'assessment_text','narration_character') if k in quote['pricing']}}
         self.ceiling = Decimal(str(approval['ceilingBrl'])) / Decimal(str(quote['exchange']['rate']))
         self.counts = {}
+        self.used={}
         self.reserved = Decimal(0)
         self.record = record
         self.blocked = False
@@ -68,18 +70,36 @@ class PaidPlan:
             if event['ordinal'] != self.counts.get(kind, 0) + 1:
                 raise ValueError('Registro pago inconsistente; retomada bloqueada.')
             self.counts[kind] = event['ordinal']
+            self.used[kind]=self.used.get(kind,0)+event.get('units',1)
             self.reserved += Decimal(str(event['reservedUsd']))
 
-    def reserve(self, kind):
+    def reserve(self, kind,units=1,operation=None):
         count = self.counts.get(kind, 0)
         price = self.rates.get(kind)
-        if self.blocked or price is None or count >= self.limits.get(kind, 0) or self.reserved + price > self.ceiling:
+        if type(units) is not int or units<=0:raise ValueError('Quantidade inválida; nenhum envio autorizado.')
+        price=price*units if price is not None else None
+        if self.blocked or price is None or self.used.get(kind,0)+units>self.limits.get(kind,0) or self.reserved + price > self.ceiling:
             raise ValueError('Plano pago esgotado ou fora do orçamento aprovado; nenhuma nova chamada foi enviada.')
         # Synchronous pre-send persistence serializes event-loop reservations.
         # Failure to persist aborts the request. Never release uncertain sends.
-        self.record({'kind': kind, 'ordinal': count + 1, 'reservedUsd': float(price), 'status': 'reserved_before_send'})
+        event={'kind':kind,'ordinal':count+1,'units':units,'reservedUsd':float(price),'status':'reserved_before_send'}
+        if operation:event['operation']=operation
+        try:self.record(event)
+        except Exception:self.blocked=True;raise
         self.counts[kind] = count + 1
+        self.used[kind]=self.used.get(kind,0)+units
         self.reserved += price
+
+    def narration(self,task):
+        from services.agent_narration import MODEL,synthesis_args
+        if self.approval.get('ledgerVersion')!=2:raise ValueError('A narração exige o limite conjunto atualizado; nenhum envio.')
+        args=synthesis_args(task,task.get('voiceId'),None)
+        rate=self.approval['quote']['pricing'].get('narration_character') or {}
+        expected=next((s for s in self.approval['quote'].get('narration',{}).get('scripts',[])
+                       if s['slide']==task.get('sourceIndex',-1)+1),None)
+        if (rate.get('model')!=MODEL or not expected or expected['hash']!=task['scriptHash']
+                or expected['characters']!=len(args['text'])):raise ValueError('Roteiro/modelo fora do orçamento aprovado; nenhum envio.')
+        self.reserve('narration_character',len(args['text']),'narration:'+task['slideId']+':'+task['scriptHash'])
 
     def image(self, payload):
         if (payload.get('model'), payload.get('size'), payload.get('quality'), payload.get('n')) != ('gpt-image-2', '1536x1024', 'medium', 1):
@@ -121,3 +141,34 @@ class PaidPlan:
             parsed['questions'] = [parsed['questions'][key] for key in ('easy', 'intermediate', 'advanced')]
             return json.dumps(parsed, ensure_ascii=False)
         return content
+
+
+def reservation_update(session_id,approval,event,source=None):
+    """One atomic ledger shared across media worker and audio threads."""
+    q=approval['quote'];kind=event['kind'];units=event.get('units',1)
+    limits={i['kind']:i['quantity'] for i in q['items']}
+    limits['image']=sum(limits.get(k,0) for k in ('content_image','assessment_image','scenario_image'))
+    rate_key='contextual_image' if kind=='image' else kind
+    if kind not in ('image','scenario_text','assessment_text','narration_character') or type(units) is not int or units<=0:
+        raise ValueError('Operação fora do plano aprovado.')
+    rate=Decimal(str(q['pricing'][rate_key]['unitUsd']))
+    amount=int((rate*units*1000000).to_integral_value(rounding=ROUND_CEILING))
+    limit=int(Decimal(str(approval['ceilingBrl']))/Decimal(str(q['exchange']['rate']))*1000000)
+    if approval.get('ledgerVersion')!=2 or amount>limit or units>limits.get(kind,0):raise ValueError('Limite conjunto insuficiente; nenhum envio.')
+    operation=hashlib.sha256(str(event.get('operation') or f"{kind}:{event['ordinal']}").encode()).hexdigest()
+    base='generationBudgetApproval.'
+    query={'id':session_id,'userId':approval['approvedBy'],base+'id':approval['id'],base+'revision':approval['revision'],
+           base+'consumedAt':{'$exists':True},base+'operationIds':{'$ne':operation},
+           base+'reservedMicroUsd':{'$lte':limit-amount},base+'ledgerCalls.'+kind:event['ordinal']-1,
+           base+'ledgerUnits.'+kind:{'$lte':limits[kind]-units}}
+    if source:query.update(source)
+    stored=dict(event,operation=operation,reservedMicroUsd=amount,reservedUsd=float(Decimal(amount)/1000000))
+    update={'$inc':{base+'reservedMicroUsd':amount,base+'ledgerCalls.'+kind:1,base+'ledgerUnits.'+kind:units},
+            '$push':{base+'operationIds':operation,'generationPaidOperations':stored}}
+    return query,update
+
+
+def persist_reservation(database,session_id,approval,event,source=None):
+    query,update=reservation_update(session_id,approval,event,source)
+    if database.agent_sessions.update_one(query,update).matched_count!=1:
+        raise ValueError('Envio duplicado, rascunho alterado ou teto conjunto atingido; nenhuma nova chamada.')

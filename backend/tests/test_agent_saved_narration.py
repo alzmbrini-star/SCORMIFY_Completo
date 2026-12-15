@@ -113,7 +113,7 @@ async def test_worker_does_not_send_when_task_already_claimed(monkeypatch):
        'slideId':'project-slide','slideIndex':0}
  convert=Mock(side_effect=AssertionError('No duplicate send'))
  monkeypatch.setattr(elevenlabs,'ElevenLabs',lambda **kw:SimpleNamespace(text_to_speech=SimpleNamespace(convert=convert)))
- database=SimpleNamespace(projects=SimpleNamespace(update_one=AsyncMock(return_value=SimpleNamespace(matched_count=0))))
+ database=SimpleNamespace(projects=SimpleNamespace(find_one=AsyncMock(return_value=None),update_one=AsyncMock(return_value=SimpleNamespace(matched_count=0))))
  monkeypatch.setattr(agent,'_get_bg_motor_db',AsyncMock(return_value=database))
  await agent._generate_narrations('p',[task],'voice')
  convert.assert_not_called()

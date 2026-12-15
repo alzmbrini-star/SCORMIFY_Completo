@@ -2363,6 +2363,8 @@ async def approve_generation_budget(session_id: str, request: Request, user: dic
     if not s: raise HTTPException(404, 'Session not found')
     if s.get('projectId') or s.get('step') == 'generating_course':
         raise HTTPException(409, 'Já há um projeto ou geração nesta sessão. Confira o resultado salvo; não repita a produção.')
+    if (s.get('generationBudgetApproval') or {}).get('consumedAt') or s.get('generationPaidOperations'):
+        raise HTTPException(409,'Esta produção já tem envios reservados; não haverá aprovação nova ou zeragem automática.')
     body = await request.json()
     media = body.get('mediaConfig')
     if not isinstance(media, dict) or any(not isinstance(v, dict) for v in media.values()):
@@ -2378,7 +2380,9 @@ async def approve_generation_budget(session_id: str, request: Request, user: dic
         raise HTTPException(400, 'O limite autorizado não cobre a estimativa atual.')
     approval = {'id': str(uuid.uuid4()), 'revision': revision(s, media), 'quote': current,
                 'ceilingBrl': float(ceiling), 'approvedAt': datetime.now(timezone.utc).isoformat(),
-                'approvedBy': user.get('user_id') or user.get('id')}
+                'approvedBy': user.get('user_id') or user.get('id'),'ledgerVersion':2,'reservedMicroUsd':0,'operationIds':[],
+                'ledgerCalls':{k:0 for k in ('image','scenario_text','assessment_text','narration_character')},
+                'ledgerUnits':{k:0 for k in ('image','scenario_text','assessment_text','narration_character')}}
     changes={'$set': {'generationBudgetApproval': approval}}
     if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
         from services.approved_budgets import snapshot
@@ -2469,6 +2473,8 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
     from services.agent_narration import plan as saved_narration_plan
     try:narration_selection=saved_narration_plan(s['storyboard'],s.get('config') or {},s.get('mediaConfig'))
     except ValueError as exc:raise HTTPException(409,str(exc))
+    if any(not t.get('voiceId') for t in narration_selection):
+        raise HTTPException(409,'Escolha e salve a voz dos roteiros antes de iniciar mídias; nenhuma chamada paga foi enviada.')
     if narration_selection and approval and approval.get('quote',{}).get('version')!='remaining-work-v2-saved-narration':
         raise HTTPException(409,'Confira e aprove o orçamento atualizado dos roteiros salvos antes de gerar; nenhuma mídia foi iniciada.')
     recovery = None
@@ -2519,9 +2525,14 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
             from services.slide_layouts import check_agent_approval
             check_agent_approval(_s)
             if _s.get('generationBudgetApproval'):
-                from services.agent_generation_budget import active_budget, PaidPlan
+                from services.agent_generation_budget import active_budget, PaidPlan,persist_reservation
+                import copy as _copy
+                source_guard={k:_copy.deepcopy(_s.get(k)) for k in ('config','storyboard','mediaConfig')}
                 def record_paid(event):
                     event['at'] = datetime.now(timezone.utc).isoformat()
+                    if _s['generationBudgetApproval'].get('ledgerVersion')==2:
+                        persist_reservation(_get_bg_db(),session_id,_s['generationBudgetApproval'],event,source_guard)
+                        return
                     outcome = _get_bg_db().agent_sessions.update_one(
                         {'id': session_id, 'generationBudgetApproval.id': _s['generationBudgetApproval']['id']},
                         {'$push': {'generationPaidOperations': event}})
@@ -2697,6 +2708,7 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
             if narration_tasks:
                 loop.run_until_complete(_db.projects.update_one({'id':project.id},{'$set':{
                     'narrationPending':narration_tasks,'narrationPlanVersion':1,
+                    'narrationBudgetScope':{'sessionId':session_id,'approvalId':(_s.get('generationBudgetApproval') or {}).get('id')},
                     'narrationVoiceId':config.get('narrationVoiceId') or narration_tasks[0].get('voiceId','')}}))
 
             # Update session with result
@@ -2767,7 +2779,8 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
 
             # Suggestions in background
             import threading
-            threading.Thread(target=lambda: asyncio.run(_generate_improvement_suggestions(session_id, project.id)), daemon=True).start()
+            if not _s.get('generationBudgetApproval'):
+                threading.Thread(target=lambda: asyncio.run(_generate_improvement_suggestions(session_id, project.id)), daemon=True).start()
 
             # Log usage for reporting
             try:
@@ -3275,6 +3288,22 @@ async def _generate_narrations(project_id: str, tasks: list, voice_id: str):
 
         _db = await _get_bg_motor_db()
 
+        # Audio runs in its own thread, but reservations belong to the same
+        # persisted approval as images/scenarios, never to a fresh local balance.
+        project=await _db.projects.find_one({'id':project_id},{'agentSessionId':1,'userId':1,'narrationBudgetScope':1})
+        audio_budget=None
+        scope=(project or {}).get('narrationBudgetScope') or {}
+        if scope.get('approvalId'):
+            session=await _db.agent_sessions.find_one({'id':scope['sessionId'],'userId':project.get('userId')})
+            approval=(session or {}).get('generationBudgetApproval') or {}
+            if approval.get('id')!=scope['approvalId'] or approval.get('ledgerVersion')!=2 or not approval.get('consumedAt'):
+                raise ValueError('Aprovação conjunta ausente ou alterada; áudio não enviado.')
+            from services.agent_generation_budget import PaidPlan,persist_reservation,revision
+            if revision(session)!=approval.get('revision'):
+                raise ValueError('Rascunho alterado após a aprovação; áudio não enviado.')
+            source_guard={k:session.get(k) for k in ('config','storyboard','mediaConfig')}
+            audio_budget=PaidPlan(approval,lambda event:persist_reservation(_get_bg_db(),session['id'],approval,event,source_guard),
+                                 previous=session.get('generationPaidOperations') or [])
         el_client = ElevenLabs(api_key=ELEVENLABS_API_KEY)
         voice_settings = VoiceSettings(stability=0.5, similarity_boost=0.75, style=0.0, use_speaker_boost=True)
 
@@ -3286,6 +3315,7 @@ async def _generate_narrations(project_id: str, tasks: list, voice_id: str):
                     'slideId':task['slideId'],'status':'pending','scriptHash':task['scriptHash'],'text':text}}},
                     {'$set':{'narrationPending.$.status':'processing'}})
                 if claim.matched_count!=1:continue
+                if audio_budget:audio_budget.narration(task)
                 # Generate TTS
                 audio_generator = el_client.text_to_speech.convert(**args)
                 audio_data = b""
@@ -3326,8 +3356,9 @@ async def _generate_narrations(project_id: str, tasks: list, voice_id: str):
                     "duration": len(audio_data) / 16000,  # Approximate
                 }
                 await _db.projects.update_one(
-                    {"id": project_id},
-                    {"$push": {f"course.slides.{task['slideIndex']}.audio": slide_audio}}
+                    {"id": project_id,'course.slides.id':task['slideId']},
+                    {"$push": {"course.slides.$[target].audio": slide_audio}},
+                    array_filters=[{'target.id':task['slideId']}]
                 )
 
                 # Update status

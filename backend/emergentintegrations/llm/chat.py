@@ -116,6 +116,9 @@ class LlmChat:
         return messages
 
     async def _completion(self, message: UserMessage) -> Any:
+        from services.agent_generation_budget import active_budget
+        if active_budget.get() is not None:
+            raise ValueError('Chamada de texto fora do plano aprovado; nenhuma chamada enviada.')
         api_key = self._provider_api_key()
         if not api_key:
             raise RuntimeError(
