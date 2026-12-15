@@ -65,6 +65,7 @@ class PaidPlan:
         self.recovering = bool(recovery)
         self.ready_images = set((recovery or {}).get('readyImages') or [])
         self.project_id = (recovery or {}).get('projectId')
+        self.saved_game_questions={str(r['gameIndex']):r['questions'] for r in (recovery or {}).get('savedGameProposal',[]) } if (recovery or {}).get('reuseSavedQuizQuestions') is True else {}
         for event in previous or []:
             kind = event['kind']
             if event['ordinal'] != self.counts.get(kind, 0) + 1:

@@ -15,6 +15,7 @@ export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode, 
   const [approval, setApproval] = useState('');
   const [approving, setApproving] = useState(false);
   const [recovery, setRecovery] = useState(null);
+  const [reuseGame,setReuseGame]=useState(false);
   useEffect(() => {
     const abort = new AbortController();
     setEstimate(null); setError(''); setApproval(''); setRecovery(null); setLoading(true);
@@ -76,7 +77,9 @@ export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode, 
         <p>Reutilizar: {recovery.reusedImages} imagens e {recovery.reusedScenarios} cenários.</p>
         <p>Pendentes: {recovery.pendingImages} imagens das avaliações e {recovery.pendingAssessmentCalls} adaptação(ões) textual(is).</p>
         <p>Restante estimado: {brl(recovery.remainingEstimatedBrl)}. Mantém o limite original de {brl(recovery.ceilingBrl)}, incluindo o trabalho já enviado.</p>
-        <button type="button" onClick={() => onResumeBudget?.(recovery.id)} disabled={!onResumeBudget || loading || isEditMode} className="border border-emerald-500 rounded px-3 py-2">Retomar apenas itens pendentes — mesmo projeto</button>
+        {recovery.pendingNarrationCharacters>0&&<p>Narração pendente: {recovery.pendingNarrationCharacters} caracteres dos roteiros salvos, incluídos no limite original.</p>}
+        {recovery.savedGameProposal?.length>0&&<><details><summary>Perguntas salvas para concluir o jogo — sem IA paga</summary>{recovery.savedGameProposal.map(g=><div key={g.gameIndex}><p>{g.title} · {g.questions.length} perguntas dos quizzes do mesmo módulo.</p>{g.questions.map((q,i)=><p key={q.id}>{i+1}. {q.question}</p>)}</div>)}</details><label><input type="checkbox" aria-label="Reutilizar perguntas salvas no jogo" checked={reuseGame} onChange={e=>setReuseGame(e.target.checked)}/> Autorizo montar o jogo com estas perguntas salvas, sem criar novas perguntas nem alterar os quizzes.</label></>}
+        <button type="button" onClick={() => onResumeBudget?.(recovery.id,reuseGame)} disabled={!onResumeBudget || loading || isEditMode || (recovery.savedGameProposal?.length>0&&!reuseGame)} className="border border-emerald-500 rounded px-3 py-2">Retomar apenas itens pendentes — mesmo projeto</button>
       </>}
     </div>}
     {estimate && !recovery && <>

@@ -3207,7 +3207,7 @@ Uma única resposta correta; seis enunciados diferentes e explicações específ
     raise ValueError("Não foi possível gerar questões vinculadas ao conteúdo do curso: " + error)
 
 
-def _build_game_fallback_html(sb_slide: dict, bank_questions: list | None = None) -> str:
+def _build_game_fallback_html(sb_slide: dict, bank_questions: list | None = None, strict_bank=False) -> str:
     """Build a premium question-driven game when AI game HTML is unusable.
 
     Question data and game mechanics are deliberately separated by the local
@@ -3302,7 +3302,7 @@ def _build_game_fallback_html(sb_slide: dict, bank_questions: list | None = None
         "Memorizar termos sem relacioná-los à prática",
         "Adiar qualquer análise até o problema desaparecer",
     ]
-    for index, fact in enumerate(facts[len(questions):], start=len(questions)):
+    for index, fact in enumerate([] if strict_bank else facts[len(questions):], start=len(questions)):
         if len(questions) >= 5:
             break
         questions.append({
@@ -4168,6 +4168,9 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
             if stype == "game":
                 from services.agent_generation_budget import active_budget
                 if active_budget.get() is not None:
+                    reused=getattr(active_budget.get(),'saved_game_questions',{}).get(str(i))
+                    if reused:
+                        html_content=_build_game_fallback_html(sb_slide,reused,strict_bank=True)
                     # A media-only approval does not buy another question set.
                     # Preserve the functional game already reviewed in Storyboard.
                     if not _interactive_html_is_functional(html_content,'game'):

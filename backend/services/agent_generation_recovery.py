@@ -95,6 +95,9 @@ def verify_checkpoint(session, project, assets, scenarios, prompt_builder, media
     if needs_approval and not authorize_additional:
         value.update(available=False, requiresAdditionalApproval=True,
                      reason='Uma adaptação já foi enviada. Autorize explicitamente uma única tentativa adicional; o envio anterior continua incluído no limite original.')
+    from services.agent_saved_game import proposal
+    try:value['savedGameProposal']=proposal(session.get('storyboard') or {})
+    except ValueError as exc:return blocked(str(exc))
     value['id'] = hashlib.sha256(json.dumps({'plan': approval['id'], 'revision': approval['revision'], 'operations': operations, 'recovery': value}, sort_keys=True).encode()).hexdigest()
     return value
 

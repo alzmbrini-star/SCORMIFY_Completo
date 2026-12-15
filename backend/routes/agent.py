@@ -2442,11 +2442,13 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
     mode = None
     resume_plan = False
     recovery_id = None
+    reuse_saved_quiz_questions=False
     try:
         body = await request.json()
         mode = (body.get("mode") or "").lower() or None
         resume_plan = body.get('resumePaidPlan') is True
         recovery_id = body.get('recoveryId')
+        reuse_saved_quiz_questions=body.get('reuseSavedQuizQuestions') is True
     except Exception:
         pass
 
@@ -2483,6 +2485,9 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
         recovery = await prepare_checkpoint(s, db)
         if not recovery.get('available') or recovery.get('id') != recovery_id:
             raise HTTPException(409, recovery.get('reason') or 'A recuperação mudou; confira os arquivos prontos antes de retomar.')
+        if recovery.get('savedGameProposal') and not reuse_saved_quiz_questions:
+            raise HTTPException(409,'Confirme reutilizar as perguntas salvas do mesmo módulo para montar o jogo sem nova chamada paga.')
+        recovery['reuseSavedQuizQuestions']=reuse_saved_quiz_questions
     if approval:
         from services.agent_generation_budget import revision
         if (approval.get('consumedAt') and not recovery) or approval.get('revision') != revision(s) or mode == 'replace':

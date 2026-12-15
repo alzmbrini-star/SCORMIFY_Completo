@@ -4,6 +4,17 @@ import RemainingCostCard from './RemainingCostCard';
 jest.mock('../../../contexts/AuthContext',()=>({authHeaders:()=>({'X-Test':'owner'})}));
 jest.mock('../../../utils/apiUrl',()=>({getApiUrl:()=>''}));
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+test('saved-game recovery requires explicit consent and uses the original recovery only',async()=>{
+ const host=document.createElement('div');document.body.appendChild(host);const root=createRoot(host),resume=jest.fn();
+ global.fetch=jest.fn(async()=>({ok:true,json:async()=>({estimate:{},generationRecovery:{available:true,id:'original',reusedImages:7,reusedScenarios:1,pendingNarrationCharacters:4004,remainingEstimatedBrl:1.84,ceilingBrl:4.41,savedGameProposal:[{gameIndex:5,title:'Jogo salvo',questions:[{id:'q',question:'Pergunta salva'}]}]}})}));
+ await act(async()=>root.render(<RemainingCostCard sessionId="s" mediaConfig={{}} onResumeBudget={resume}/>));
+ await act(async()=>{await new Promise(resolve=>setTimeout(resolve,360))});
+ const button=[...host.querySelectorAll('button')].find(b=>b.textContent.startsWith('Retomar apenas'));
+ expect(button.disabled).toBe(true);
+ await act(async()=>host.querySelector('[aria-label="Reutilizar perguntas salvas no jogo"]').click());
+ await act(async()=>button.click());expect(resume).toHaveBeenCalledWith('original',true);expect(fetch).toHaveBeenCalledTimes(1);
+ await act(async()=>root.unmount());host.remove();
+});
 test('quote uses saved-script metadata and never approves or generates on mount',async()=>{
  const host=document.createElement('div');document.body.appendChild(host);const root=createRoot(host);
  const estimate={id:'q',complete:true,estimatedBrl:4.41,suggestedReserveBrl:.88,items:[{kind:'narration_character',label:'Narração',quantity:4004,brl:1.84}],
