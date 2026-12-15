@@ -30,8 +30,11 @@ async def test_exact_batches_zero_writes_no_provider_and_full_quote(monkeypatch)
     result=await inventory(database(s),s,FX)
     assert s==before
     assert (result['totalSlides'],result['totalBatches'],result['missingBatches'])==(15,10,10)
-    assert result['quote']['maximumCalls']==12
-    assert result['quote']['brl']==28.25 and result['quote']['complete']
+    assert result['quote']['maximumCalls']==13
+    from decimal import Decimal,ROUND_CEILING
+    q=result['quote'];expected=sum(Decimal(p['unitMicroUsd'])*p['maximumStages']/1000000 for p in q['dispatchPlan'])
+    assert q['brl']==float((expected*Decimal(str(FX['rate']))).quantize(Decimal('.01'),rounding=ROUND_CEILING)) and q['complete']
+    assert q['brl']<28.25
     assert result['readOnly'] and not result['generated'] and not result['approved']
     assert 'response' not in str(result)
 
@@ -47,7 +50,7 @@ async def test_saved_and_received_are_never_quoted_as_paid_replacements():
     result=await inventory(database(s,{ident:saved,candidate_id:candidate}),s,FX)
     assert result['reusableBatches']==1 and result['reviewBatches']==1 and result['missingBatches']==8
     assert not result['quote']['complete'] and result['quote']['brl'] is None
-    assert result['quote']['maximumCalls']==10
+    assert result['quote']['maximumCalls']==11
     assert 'PRIVATE GENERATED' not in str(result)
 
 @pytest.mark.asyncio
@@ -87,4 +90,4 @@ async def test_owner_access_is_checked_before_any_inventory_or_exchange(monkeypa
 def test_tutor_explains_readonly_and_cost_envelope():
     from services.creator_guide import GUIDE
     text=' '.join(next(v for v in GUIDE if v['id']=='storyboard-inventory')['steps'])
-    assert 'não reserva orçamento' in text and 'três etapas' in text and 'tributos' in text
+    assert 'não reserva orçamento' in text and 'quatro etapas' in text and 'tributos' in text

@@ -1,8 +1,20 @@
-"""Explicit GET-only inventory and quotation, with existing owner/tenant fencing."""
+"""GET-only inventory, with separately approved protected execution endpoints."""
 import copy
+import uuid
+from decimal import Decimal
+from datetime import datetime,timezone
+from pydantic import BaseModel,Field
 from fastapi import Depends, HTTPException
 from routes.auth import require_agent_access
 from routes.deps import db
+
+class ApproveStoryboardSpend(BaseModel):
+    revision:str=Field(min_length=64,max_length=64,pattern='^[a-f0-9]+$')
+    ceilingBrl:Decimal=Field(gt=0,le=1000,decimal_places=2)
+    confirm:bool=False
+
+class StartStoryboardSpend(BaseModel):
+    approvalId:str=Field(min_length=36,max_length=36)
 
 def register(router):
     @router.get('/agent/sessions/{session_id}/storyboard-inventory')
@@ -19,4 +31,29 @@ def register(router):
         provider,_,sim_model=simulator_generation_config()
         try:return await inventory(db,s,await usd_brl_reference(),openai_text_model(),sim_model,provider)
         except ValueError as exc:raise HTTPException(409,str(exc)) from exc
+    @router.post('/agent/sessions/{session_id}/approve-storyboard-spend')
+    async def approve(session_id:str,data:ApproveStoryboardSpend,user:dict=Depends(require_agent_access)):
+        from routes.agent import _owned_diagnostic_session
+        s=await _owned_diagnostic_session(session_id,user)
+        if s.get('pilot') or s.get('projectId') or (s.get('storyboardSpendApproval') or {}).get('consumedAt'):
+            raise HTTPException(409,'Rascunho já utilizado ou vinculado; não haverá aprovação repetida automática.')
+        current=await inspect(session_id,user)
+        q=current['quote']
+        if not data.confirm or current['revision']!=data.revision or not q['complete'] or q['brl'] is None:
+            raise HTTPException(409,'Consulte o inventário atual e confirme o orçamento completo.')
+        if Decimal(str(q['brl']))>data.ceilingBrl:raise HTTPException(409,'O orçamento excede o teto autorizado; nenhuma chamada enviada.')
+        approval={'id':str(uuid.uuid4()),'ownerId':user['user_id'],'fingerprint':current['inputFingerprint'],
+            'quote':q,'ceilingBrl':str(data.ceilingBrl),'reservedCalls':0,'reservedMicroUsd':0,'operations':[],'dispatches':[],
+            'missingBatches':[r['batch'] for r in current['rows'] if r['status']=='missing'],
+            'approvedAt':datetime.now(timezone.utc).isoformat()}
+        changed=await db.agent_sessions.update_one({'id':session_id,'userId':user['user_id'],'structure':s['structure'],
+            'config':s.get('config'),'step':s.get('step'),'updatedAt':s.get('updatedAt'),
+            'storyboardSpendApproval.consumedAt':{'$exists':False}}, {'$set':{'storyboardSpendApproval':approval}})
+        if changed.matched_count!=1:raise HTTPException(409,'O rascunho mudou; consulte novamente antes de aprovar.')
+        return {'approved':True,'generated':False,'approvalId':approval['id']}
+
+    @router.post('/agent/sessions/{session_id}/generate-storyboard-budgeted')
+    async def start(session_id:str,data:StartStoryboardSpend,user:dict=Depends(require_agent_access)):
+        from routes.agent import agent_generate_storyboard
+        return await agent_generate_storyboard(session_id,None,user=user,budget_approval_id=data.approvalId)
     return inspect

@@ -127,15 +127,25 @@ class LlmChat:
         kwargs = dict(self.params)
         from services.agent_pilot_budget import active_pilot_budget
         pilot_budget=active_pilot_budget.get()
+        operation=None
         if pilot_budget is not None:
-            pilot_budget.reserve(self.session_id,self.provider,self.model,self._messages(message),kwargs.get('max_tokens',16000))
+            if getattr(pilot_budget,'no_media',False) and any(v!='text' for v in kwargs.get('modalities',[])):
+                pilot_budget.failed=True
+                raise ValueError('Geração de mídias não autorizada neste orçamento.')
+            args=(self.session_id,self.provider,self.model,self._messages(message),kwargs.get('max_tokens',16000))
+            operation=(pilot_budget.reserve(*args,request_metadata={'response_format':kwargs.get('response_format')})
+                       if hasattr(pilot_budget,'received') else pilot_budget.reserve(*args))
             kwargs['num_retries']=0
+            if hasattr(pilot_budget,'received'):
+                kwargs['max_retries']=0
         response = await acompletion(
             model=self._litellm_model(),
             messages=self._messages(message),
             api_key=api_key,
             **kwargs,
         )
+        if operation is not None and hasattr(pilot_budget,'received'):
+            pilot_budget.received(operation,self._message_text(response))
         return response
 
     @staticmethod

@@ -822,6 +822,16 @@ export default function Agent() {
     finally {setLoading(false);}
   };
 
+  const followBudgetedStoryboard = async () => {
+    setLoading(true);addChatMsg('agent','Execução protegida iniciada: somente faltantes, teto aprovado, sem repetir chamadas nem gerar mídias.');
+    storyboardPoll.current?.abort();const controller=new AbortController();storyboardPoll.current=controller;
+    try{
+      const session=await waitForStoryboard(async signal=>{const response=await fetch(`${API}/api/agent/sessions/${sessionId}?light=1`,{headers:authHeaders(),signal});if(!response.ok)throw Error('A consulta foi interrompida; não reinicie a geração.');return response.json();},{signal:controller.signal,onProgress:setStoryboardProgressMsg,onLongWait:message=>addChatMsg('agent',message)});
+      setStoryboard(session.storyboard);const choices={};session.storyboard.slides?.forEach((s,i)=>{if(s.type==='content')choices[String(i)]={type:'none'};});setMediaConfig(choices);setCurrentStep(4);
+      addChatMsg('agent',`Storyboard salvo com ${session.storyboard.slides?.length||0} slides. Nenhuma mídia foi gerada. Revise antes de continuar.`);
+    }catch(e){if(e.name!=='AbortError'){toast.error(e.message);addChatMsg('agent',e.message)}}finally{setLoading(false);setStoryboardProgressMsg(null)}
+  };
+
   const handleApproveStoryboard = () => {
     addChatMsg('agent', 'Agora configure a mídia de cada slide: imagem IA, vídeo YouTube/Vimeo, avatar HeyGen ou sem mídia.');
     setCurrentStep(5); // media config step
@@ -1595,7 +1605,7 @@ export default function Agent() {
               {mode === 'create' && currentStep === 2 && <ConfigPanel config={config} setConfig={setConfig} analysis={analysis} loading={loading} onGenerate={handleGenerateStructure} templates={templates} selectedTemplate={selectedTemplate} setSelectedTemplate={setSelectedTemplate} designTemplates={designTemplates} selectedDesignTemplate={selectedDesignTemplate} setSelectedDesignTemplate={setSelectedDesignTemplate} sessionId={sessionId} onReuseInFilm={()=>{setStorytellingFilmSeed({title:String(config.title||analysis?.title||'Filme educativo').slice(0,160),audience:String(config.audience||'Adultos em treinamento').slice(0,300),goal:String(config.objectives||config.description||analysis?.summary||'Compreender e aplicar os conceitos do tema.').slice(0,1000),context:config.storytellingContext||''});setShowFilmStudio(true);}} />}
               {mode === 'create' && currentStep === 3 && <StructurePanel structure={structure} loading={loading} onApprove={handleGenerateStoryboard} progressMsg={storyboardProgressMsg} sessionId={sessionId} pilot={pilotMeta} />}
               {mode === 'create' && currentStep === 3 && structure && <Button disabled={loading} onClick={()=>handleGenerateStoryboard(true)} data-testid="recover-storyboard-without-ai">Recuperar Storyboard salvo — sem IA ou novas cobranças</Button>}
-              {mode === 'create' && [3,4].includes(currentStep) && structure && <StoryboardInventory sessionId={sessionId}/>}
+              {mode === 'create' && [3,4].includes(currentStep) && structure && <StoryboardInventory sessionId={sessionId} onStarted={followBudgetedStoryboard}/>}
               {mode === 'create' && currentStep === 3 && structure?.didacticMode && <DidacticOrganizationReview sessionId={sessionId} structure={structure} onSaved={value=>{setStructure(value);setStoryboard(null);}} />}
               {mode === 'create' && [3,4].includes(currentStep) && structure && <PedagogyReview sessionId={sessionId} structure={structure} pilot={pilotMeta} onSaved={value=>{setStructure(value);setStoryboard(null);setCurrentStep(3);}}/>}
               {mode === 'create' && currentStep === 4 && <StoryboardPanel storyboard={storyboard} loading={loading} onApprove={handleApproveStoryboard} onSubmitForApproval={handleSubmitForApproval} config={config} setConfig={setConfig} sessionId={sessionId} companies={companiesList} onDidacticPrepared={setStoryboard} />}

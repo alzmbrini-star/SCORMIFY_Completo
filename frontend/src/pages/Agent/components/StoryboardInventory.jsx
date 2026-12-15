@@ -4,16 +4,26 @@ import {getApiUrl} from '../../../utils/apiUrl';
 import {authHeaders} from '../../../contexts/AuthContext';
 const brl=v=>v==null?'Indisponível':new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v);
 const labels={reusable:'Salvo e aproveitável · sem novo envio',missing:'Faltante',review_required:'Salvo · exige revisão',response_saved_review:'Resposta recebida · revisar sem reenvio'};
-export default function StoryboardInventory({sessionId}){
+export default function StoryboardInventory({sessionId,onStarted}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[data,setData]=useState(null),[error,setError]=useState('');
  const lock=useRef(false);
+ const [consent,setConsent]=useState(false),[ceiling,setCeiling]=useState('');
  async function inspect(){
-  if(lock.current)return;lock.current=true;setBusy(true);setError('');setData(null);setOpen(true);
+  if(lock.current)return;lock.current=true;setBusy(true);setError('');setData(null);setConsent(false);setOpen(true);
   try{
    const response=await fetch(getApiUrl()+'/api/agent/sessions/'+sessionId+'/storyboard-inventory',{method:'GET',headers:authHeaders()});
    const value=await response.json();if(!response.ok)throw Error(typeof value.detail==='string'?value.detail:'Não foi possível consultar o inventário. Nenhuma geração foi iniciada.');
-   setData(value);
+   setData(value);setCeiling(value.quote.brl==null?'':String(value.quote.brl).replace('.',','));
   }catch(e){setError(e.message)}finally{lock.current=false;setBusy(false)}
+ }
+ async function start(){
+  if(lock.current||!consent||!data||!onStarted)return;lock.current=true;setBusy(true);setError('');
+  try{
+   const post=async(path,body)=>{const response=await fetch(getApiUrl()+'/api/agent/sessions/'+sessionId+'/'+path,{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify(body)});const result=await response.json();if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Não foi possível iniciar a execução protegida.');return result;};
+   const approval=await post('approve-storyboard-spend',{revision:data.revision,ceilingBrl:Number(ceiling.replace(',','.')),confirm:true});
+   await post('generate-storyboard-budgeted',{approvalId:approval.approvalId});
+   setConsent(false);setOpen(false);await onStarted();
+  }catch(e){setError(e.message);setConsent(false)}finally{lock.current=false;setBusy(false)}
  }
  return <><button type="button" onClick={inspect} disabled={busy} className="border border-cyan-600 rounded p-3" data-testid="storyboard-inventory">Consultar lotes salvos e orçamento — sem gerar</button>
   <Dialog open={open} onOpenChange={setOpen}><DialogContent className="!max-w-[1100px] !w-[94vw] max-h-[90vh] overflow-y-auto min-w-0">
@@ -27,6 +37,7 @@ export default function StoryboardInventory({sessionId}){
      <p className="text-xs">{data.quote.exchange.available?`Câmbio: ${data.quote.exchange.rate} R$/US$ · ${data.quote.exchange.asOfDate} · ${data.quote.exchange.source}`:'Cotação indisponível'}</p>
     </section>
     <ol className="space-y-2">{data.rows.map(row=><li key={row.batch} className="border rounded p-3"><strong>Lote {row.batch} · {labels[row.status]}</strong><p>{row.slides.map(s=>`${s.number}. ${s.title}`).join(' · ')}</p>{row.reason&&<p className="text-amber-200">{row.reason}</p>}</li>)}</ol><p className="text-sm">{data.notice}</p></>}
+   {onStarted&&data?.quote.complete&&data.missingBatches>0&&<section className="border border-amber-600 rounded p-4 space-y-3" aria-label="Aprovação separada da geração protegida"><h3>Executar somente os faltantes · aprovação separada</h3><p>A consulta acima não gera. Este controle autoriza uma única execução com reserva antes de cada envio, sem repetições e sem gerar mídias. Uma falha pode ter custo; os resultados recebidos ficam salvos e não são reenviados automaticamente.</p><label>Teto em reais<input aria-label="Teto do Storyboard em reais" value={ceiling} onChange={e=>{setCeiling(e.target.value);setConsent(false)}} inputMode="decimal" className="block border bg-slate-900 p-2"/></label><label className="flex gap-2"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>Autorizo somente os lotes faltantes dentro deste teto, sem repetir chamadas ou gerar mídias.</label><button type="button" disabled={busy||!consent||!ceiling} onClick={start} className="border border-amber-600 rounded p-3">Aprovar teto e gerar somente faltantes</button></section>}
    <div className="sticky bottom-0 bg-slate-950 py-3 flex justify-end"><button type="button" onClick={()=>setOpen(false)} className="border rounded px-4 py-2">Fechar sem gerar</button></div>
   </DialogContent></Dialog></>;
 }

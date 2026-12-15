@@ -9,7 +9,7 @@ let root,container;
 beforeEach(()=>{container=document.createElement('div');document.body.appendChild(container);root=createRoot(container);global.fetch=jest.fn();});
 afterEach(()=>{act(()=>root.unmount());container.remove();});
 const button=text=>Array.from(container.querySelectorAll('button')).find(el=>el.textContent===text);
-const result={totalSlides:15,totalBatches:10,reusableBatches:0,missingBatches:10,reviewBatches:0,
+const result={revision:'a'.repeat(64),totalSlides:15,totalBatches:10,reusableBatches:0,missingBatches:10,reviewBatches:0,
  rows:[{batch:1,status:'missing',slides:[{number:1,title:'Conteúdo preservado'}]}],
  quote:{complete:true,brl:28.25,maximumCalls:12,model:'gpt-4o',basis:'Sem retries ou imagens',issues:[],exchange:{available:true,rate:5.7407,asOfDate:'2026-12-11',source:'BCB'}},notice:'Somente leitura'};
 test('only explicit authenticated GET; closing never approves or generates',async()=>{
@@ -29,4 +29,21 @@ test('failure does not retry or switch to generation',async()=>{
  await act(async()=>button('Consultar lotes salvos e orçamento — sem gerar').click());
  expect(container.querySelector('[role="alert"]').textContent).toBe('Acesso negado');
  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+test('spending requires separate checkbox and uses dedicated protected routes exactly once',async()=>{
+ const started=jest.fn(async()=>{});
+ global.fetch.mockResolvedValueOnce({ok:true,json:async()=>result})
+  .mockResolvedValueOnce({ok:true,json:async()=>({approvalId:'b'.repeat(36)})})
+  .mockResolvedValueOnce({ok:true,json:async()=>({status:'processing'})});
+ await act(async()=>root.render(<StoryboardInventory sessionId="draft" onStarted={started}/>));
+ await act(async()=>button('Consultar lotes salvos e orçamento — sem gerar').click());
+ expect(button('Aprovar teto e gerar somente faltantes').disabled).toBe(true);
+ await act(async()=>container.querySelector('input[type="checkbox"]').click());
+ await act(async()=>button('Aprovar teto e gerar somente faltantes').click());
+ expect(fetch).toHaveBeenCalledTimes(3);
+ expect(fetch.mock.calls[1][0]).toBe('/api/agent/sessions/draft/approve-storyboard-spend');
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({revision:result.revision,ceilingBrl:28.25,confirm:true});
+ expect(fetch.mock.calls[2][0]).toBe('/api/agent/sessions/draft/generate-storyboard-budgeted');
+ expect(started).toHaveBeenCalledTimes(1);
 });

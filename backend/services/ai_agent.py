@@ -1049,6 +1049,9 @@ async def generate_storyboard(session_id: str, content_text: str, structure: dic
     total_batches = len(storyboard_batches)
     processed_slides = 0
     async def save_batch(index, source_batch, start):
+        from services.agent_pilot_budget import active_pilot_budget
+        budget=active_pilot_budget.get()
+        if hasattr(budget,'check'):budget.check()
         completed = all_slides[start:]
         from services.learning_complements import preserve_complement_metadata
         preserve_complement_metadata(completed, source_batch)
@@ -1097,6 +1100,10 @@ async def generate_storyboard(session_id: str, content_text: str, structure: dic
             raise StoryboardActivityError('recuperação sem IA',batch[0].get('title'),ValueError(
                 f'Lote {batch_num} sem resposta recuperável salva. Nenhuma chamada de IA foi iniciada; '
                 'os lotes concluídos e a estrutura permanecem preservados. Uma nova geração exige autorização separada.'))
+        from services.agent_pilot_budget import active_pilot_budget
+        spend_budget=active_pilot_budget.get()
+        if hasattr(spend_budget,'enter_batch'):
+            spend_budget.enter_batch(batch_num,batch)
         if len(batch) == 1 and batch[0].get('sourceImageOnly'):
             all_slides.append({**batch[0], 'elements':[], 'notes':'Captura original da fonte; sem recriação por IA.', 'quizQuestions':[]})
             await save_batch(batch_num, batch, saved_start)
@@ -1506,6 +1513,8 @@ PARA TODOS OS SLIDES:
                 chat_id = f"{session_id}_story_b{batch_start}_r{retries}"
                 from services.resource_layouts import PROMPT as resource_layout_prompt
                 attempt_prompt = prompt + '\n\n' + resource_layout_prompt
+                if config.get('adaptiveAssessments') is True and any(s.get('type')=='quiz' for s in batch):
+                    attempt_prompt+='\nCONTRATO FINAL PRIORITÁRIO: preserve cada tipo solicitado. Em CADA slide quiz, quizQuestions tem exatamente três perguntas com difficulty 1, 2 e 3 (números), learningObjective e reinforcement não vazios. Nunca use [] em um quiz. Exemplo de metadados de uma pergunta: {"difficulty":1,"learningObjective":"Reconhecer o conceito ensinado","reinforcement":"Explicação didática do conceito para quem errou"}. Acrescente text, alternatives com quatro opções e uma isCorrect verdadeira, explanation. Os outros tipos mantêm quizQuestions: []. Não omita nenhum destes campos.'
                 if last_batch_error:
                     attempt_prompt += '\n\nCORRIJA A RESPOSTA ANTERIOR: ' + last_batch_error
                 if quality_checked and retries > 0:
@@ -1569,6 +1578,8 @@ licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas exte
                             slide_data["moduleName"] = batch[j].get("moduleName", "")
                         if j < len(batch):
                             source_slide = batch[j]
+                            if getattr(spend_budget,'preserve_declared_types',False):
+                                slide_data['type']=source_slide.get('type',slide_data.get('type'))
                             for key in ('sourceRefs', 'sourceExcerpt', 'sourceRequired'):
                                 if key in source_slide: slide_data[key] = source_slide[key]
                             if source_slide.get('type')=='content':

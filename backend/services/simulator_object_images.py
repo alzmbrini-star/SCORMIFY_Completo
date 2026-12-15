@@ -197,6 +197,9 @@ async def generate_piece(prompt):
 
 
 async def enrich(result, prompt, context, session_id, max_images=MAX_OBJECT_IMAGES):
+    from services.agent_pilot_budget import active_pilot_budget
+    if getattr(active_pilot_budget.get(),'no_media',False):
+        return result
     if type(max_images) is not int or not 1<=max_images<=MAX_OBJECT_IMAGES:raise ValueError('Escolha de uma a oito imagens')
     scope = _scope.get()
     try: selected = json.loads(context).get('simulatorOptions', {}).get('objectImages') is True

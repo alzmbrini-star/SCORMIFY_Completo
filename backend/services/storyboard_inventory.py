@@ -76,14 +76,25 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
     missing=[r for r in rows if r['status']=='missing']
     reusable=sum(r['status']=='reusable' for r in rows)
     review=len(rows)-len(missing)-reusable
-    calls=0;issues=[]
+    calls=0;issues=[];dispatch_plan=[]
+    import math,tiktoken
+    base_tokens=len(tiktoken.get_encoding('o200k_base').encode(str(original.get('contentText') or '')+json.dumps(source,ensure_ascii=False)))
+    input_cap=math.ceil((base_tokens+16000)/1000)*1000
+    if input_cap>100000:issues.append('O contexto excede o limite seguro do orçamento de texto.')
     local=config.get('contentMode')=='didactic_structuring'
     for row in missing:
         if local or row['sourceImageOnly']:continue
-        # A simulator has up to three first-pass text stages: rules, visual plan,
-        # and coherence review. No raster images, paid repairs or retries included.
+        # Count the selected first-pass pipeline, including a separate composition
+        # plan for guided/advanced visuals. No paid repairs or generated media.
         simulator=any(s['type']=='simulator' for s in row['slides'])
-        calls+=3 if simulator else 1
+        from services.simulator_experience import options
+        complexity=options(config.get('simulatorComplexity'),config.get('simulatorVisualStyle'))['complexity']
+        stages=(2 if config.get('simulatorActivityType')=='visualization' else 4 if complexity in ('guided','advanced') else 3) if simulator else 1
+        cap=100000 if simulator else input_cap
+        unit=(Decimal(cap)*Decimal('2.5')+Decimal(16000)*Decimal(10))/Decimal(1000000)
+        dispatch_plan.append({'batch':row['batch'],'maximumStages':stages,'inputTokenCap':cap,
+            'outputTokenCap':16000,'unitMicroUsd':int(unit*1000000),'validationFrames':simulator and complexity=='guided'})
+        calls+=stages
         if simulator and (simulator_provider!='openai' or simulator_model!='gpt-4o'):
             issues.append('Tarifa do modelo próprio dos simuladores não suportada nesta cotação.')
     if calls and model!='gpt-4o':issues.append('Tarifa do modelo de texto não suportada nesta cotação.')
@@ -91,16 +102,15 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
     if run_is_live(run):issues.append('Execução ativa: aguarde antes de fechar o orçamento.')
     if not exchange.get('available'):issues.append('Cotação USD/BRL indisponível.')
     # Conservative explicitly bounded dispatch envelope, not a token-use prediction.
-    unit=Decimal('0.41')  # 100k input at $2.50/M + 16k output at $10/M.
-    usd=unit*calls
+    usd=sum((Decimal(p['unitMicroUsd'])*p['maximumStages']/1000000 for p in dispatch_plan),Decimal(0))
     brl=float((usd*Decimal(str(exchange['rate']))).quantize(Decimal('.01'),rounding=ROUND_CEILING)) if exchange.get('available') else None
-    quote={'complete':not issues,'maximumCalls':calls,'inputTokenCap':100000,'outputTokenCap':16000,
-           'unitUsd':float(unit),'usd':float(usd),'brl':brl if not issues else None,'knownSubtotalBrl':brl,
+    quote={'complete':not issues,'maximumCalls':calls,'inputTokenCap':input_cap,'outputTokenCap':16000,
+           'dispatchPlan':dispatch_plan,'usd':float(usd),'brl':brl if not issues else None,'knownSubtotalBrl':brl,
            'issues':list(dict.fromkeys(issues)),'exchange':exchange,'model':model,
            'tariffSource':'https://developers.openai.com/api/docs/models/gpt-4o',
-           'basis':'Provisão máxima: uma tentativa por etapa de texto, até 100.000 tokens de entrada e 16.000 de saída por chamada. Simulador inclui até três etapas. Sem retries, imagens, áudio, vídeo ou conclusão dos cenários. Não inclui tributos e variação cambial; não é fatura nem aprovação. A execução deverá impor estes limites antes de qualquer envio.'}
+           'basis':'Provisão máxima: uma tentativa por etapa, até 16.000 tokens de saída. Conteúdo usa o limite de entrada calculado do material; simulador reserva até 100.000 tokens por etapa e inclui planejamento, composição e revisão (até quatro etapas no Guiado/Avançado). Quadros locais da prévia podem ser analisados na revisão; não são imagens geradas por IA. Sem retries, geração de imagens, áudio, vídeo ou conclusão dos cenários. Não inclui tributos e variação cambial; não é fatura nem aprovação. Os limites devem ser impostos antes do envio.'}
     revision=hashlib.sha256(json.dumps({'fingerprint':fingerprint,'cache':cache,'rows':rows,'quote':quote},sort_keys=True,default=str).encode()).hexdigest()
-    return {'sessionId':session['id'],'readOnly':True,'structurePreserved':True,'totalSlides':len(flat),
+    return {'sessionId':session['id'],'inputFingerprint':fingerprint,'readOnly':True,'structurePreserved':True,'totalSlides':len(flat),
             'totalBatches':len(rows),'reusableBatches':reusable,'missingBatches':len(missing),'reviewBatches':review,
             'rows':rows,'quote':quote,'revision':revision,'generated':False,'approved':False,
             'notice':'Consulta somente de leitura. Não reserva saldo, não renova execuções e não chama IA. Tentativas anteriores não são faturadas novamente nesta consulta; eventual custo anterior não é estorno.'}

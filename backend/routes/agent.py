@@ -1079,7 +1079,7 @@ async def approve_practice_pauses(session_id:str,data:dict,user:dict=Depends(req
     return await review(db,session,user,data)
 
 @router.post("/agent/sessions/{session_id}/generate-storyboard")
-async def agent_generate_storyboard(session_id: str, background_tasks: BackgroundTasks, force: bool = False, reuse_only: bool = False, user: dict = Depends(require_agent_access)):
+async def agent_generate_storyboard(session_id: str, background_tasks: BackgroundTasks, force: bool = False, reuse_only: bool = False, user: dict = Depends(require_agent_access), budget_approval_id: str = None):
     """Step 3: Generate detailed storyboard (runs in thread pool to avoid blocking event loop)."""
     if reuse_only and force:
         raise HTTPException(400,'Recuperação sem IA não permite descartar os lotes salvos.')
@@ -1092,6 +1092,7 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
         raise HTTPException(404, "Session not found")
     if not s.get("structure"):
         raise HTTPException(400, "Structure not generated yet")
+    original_structure=s['structure']
     if s.get('pilot'):
         from services.agent_pilot import assert_scope
         from services.agent_pilot_budget import consume_storyboard
@@ -1108,6 +1109,14 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
     # permission flags. Scope-changing permission restrictions still fail above.
     s['config']=restrict_config(s.get('config'),user)
     s['structure']=restrict_structure(s.get('structure') or {},user)
+    spend=s.get('storyboardSpendApproval') or {}
+    if spend and not reuse_only and not budget_approval_id:
+        raise HTTPException(409,'Use a execução com teto aprovado; a geração comum está bloqueada para este orçamento.')
+    if budget_approval_id:
+        from services.storyboard_jobs import input_fingerprint
+        if (force or reuse_only or s.get('pilot') or spend.get('id')!=budget_approval_id or spend.get('consumedAt')
+                or spend.get('fingerprint')!=input_fingerprint(s.get('contentText',''),s['structure'],s['config'])):
+            raise HTTPException(409,'Aprovação ausente, consumida ou incompatível com a estrutura atual. Nenhum envio.')
     if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
         from services.didactic_structuring import build_storyboard
         storyboard=build_storyboard(s['structure'],s['didacticSources'],s['documentExtraction']['assetProjectId'])
@@ -1129,6 +1138,14 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
     if run is None:
         return {"status": "processing", "message": "Já existe uma execução ativa. Acompanhando os lotes salvos."}
     store = BatchStore(_get_bg_db(), session_id, run)
+    if budget_approval_id:
+        stamp=datetime.now(timezone.utc).isoformat()
+        consumed=await db.agent_sessions.update_one({'id':session_id,'userId':user['user_id'],
+            'storyboardSpendApproval.id':budget_approval_id,'storyboardSpendApproval.consumedAt':{'$exists':False}},
+            {'$set':{'storyboardSpendApproval.consumedAt':stamp}})
+        if consumed.matched_count!=1:
+            store.finish('interrupted')
+            raise HTTPException(409,'Esta aprovação já foi utilizada. Nenhuma chamada repetida.')
     try:
         changed = await db.agent_sessions.update_one(
             {"id": session_id, 'updatedAt': s.get('updatedAt')},
@@ -1142,6 +1159,7 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
         store.finish('interrupted')
         raise
     run_filter = {'id': session_id, 'storyboardRunId': run['runId'], 'step': 'storyboarding'}
+    if budget_approval_id:run_filter['structure']=original_structure
 
     def _sync_generate():
         """Run storyboard generation in its own event loop inside a thread."""
@@ -1154,6 +1172,11 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
             if s.get('pilot'):
                 from services.agent_pilot_budget import active_pilot_budget,PilotTextBudget,recorder
                 pilot_token=active_pilot_budget.set(PilotTextBudget(s['pilotStoryboardApproval'],recorder(_get_bg_db(),s)))
+            elif budget_approval_id:
+                from services.agent_pilot_budget import active_pilot_budget
+                from services.storyboard_spend import StoryboardSpendBudget,callbacks
+                record,received=callbacks(_get_bg_db(),session_id,spend,run['runId'],original_structure)
+                pilot_token=active_pilot_budget.set(StoryboardSpendBudget(spend,record,received))
 
             async def _progress(batch_num, total, message):
                 store.check()
@@ -1173,12 +1196,18 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
                 'expiresAt': {'$gt': datetime.now(timezone.utc)}}))
             from services.simulator_object_images import image_scope
             from contextlib import nullcontext
-            artwork_scope = nullcontext() if s.get('pilot') else image_scope(diagnostic_db, {'user_id':s.get('userId'),'companyId':s.get('companyId')}, synchronous=True)
+            artwork_scope = nullcontext() if s.get('pilot') or budget_approval_id else image_scope(diagnostic_db, {'user_id':s.get('userId'),'companyId':s.get('companyId')}, synchronous=True)
             with store, diagnostic_scope(_simulator_diagnostic_sink(diagnostic_db, s), cached), artwork_scope:
                 storyboard = loop.run_until_complete(
                     generate_storyboard(session_id, s["contentText"], s["structure"], s.get("config", {}), progress_callback=_progress, checkpoint_store=store, pilot_scope=s.get('pilot'), reuse_only=reuse_only)
                 )
                 store.check()
+                if budget_approval_id:
+                    from services.storyboard_inventory import planned_batches
+                    expected,_=planned_batches(s['structure'])
+                    actual=storyboard.get('slides',[])
+                    if len(actual)!=len(expected) or any(a.get('id')!=b.get('id') or a.get('type')!=b.get('type') for a,b in zip(actual,expected)):
+                        raise ValueError('O resultado não preservou os IDs, tipos e quantidade dos slides aprovados; curso não alterado.')
                 changed = _get_bg_db().agent_sessions.update_one(
                     run_filter,
                     {"$set": {"storyboard": storyboard, "step": "storyboarded", "error": None, "storyboardProgress": None, "updatedAt": datetime.now(timezone.utc).isoformat()}})
