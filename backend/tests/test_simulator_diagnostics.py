@@ -12,6 +12,30 @@ from services.simulator_diagnostics import (capture_generation, diagnostic_scope
 
 
 class DiagnosticTests(unittest.IsolatedAsyncioTestCase):
+    async def test_explicit_conceptual_completion_revalidates_rules_without_any_provider_or_art(self):
+        from test_process_demo import process_demo
+        from services.rule_simulators import validate_rules
+        from services.agent_pilot_budget import active_pilot_budget
+        raw=validate_rules(process_demo());raw['mechanic']='finite-rules-v1'
+        prior={'version':VERSION,'status':'accepted','generationKey':generation_key('request','context',['p','m']),
+               'result':{'html':'DO NOT EXECUTE OLD HTML','spec':raw},'plan':raw,'attempts':[]}
+        before=copy.deepcopy(prior);saved=[]
+        generate=AsyncMock(side_effect=AssertionError('No provider'));enrich=AsyncMock(side_effect=AssertionError('No art'));finalize=AsyncMock(side_effect=AssertionError('No media'))
+        token=active_pilot_budget.set(SimpleNamespace(conceptual_only=True))
+        try:
+            with diagnostic_scope(saved.append,[prior]):
+                result=await capture_generation(generate,'request','context','session',['p','m'],enrich=enrich,finalize=finalize)
+            with diagnostic_scope(saved.append,[]):
+                with self.assertRaisesRegex(ValueError,'Não há regras salvas'):
+                    await capture_generation(generate,'request','context','session',['p','m'],enrich=enrich,finalize=finalize)
+        finally:active_pilot_budget.reset(token)
+        generate.assert_not_awaited();enrich.assert_not_awaited();finalize.assert_not_awaited()
+        self.assertEqual(prior,before);self.assertNotIn('visual',result['spec'])
+        self.assertEqual(result['spec']['actions'],raw['actions']);self.assertEqual(result['spec']['goal'],raw['goal'])
+        self.assertEqual(result['spec']['verification']['visualMode'],'conceptual')
+        self.assertTrue(result['spec']['verification']['conceptualApproved'])
+        self.assertNotIn('DO NOT EXECUTE',result['html'])
+
     async def test_image_failure_is_not_accepted_and_keeps_proven_logic(self):
         from test_process_demo import process_demo
         from services.rule_simulators import validate_rules

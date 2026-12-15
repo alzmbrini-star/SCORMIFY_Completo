@@ -1079,10 +1079,12 @@ async def approve_practice_pauses(session_id:str,data:dict,user:dict=Depends(req
     return await review(db,session,user,data)
 
 @router.post("/agent/sessions/{session_id}/generate-storyboard")
-async def agent_generate_storyboard(session_id: str, background_tasks: BackgroundTasks, force: bool = False, reuse_only: bool = False, user: dict = Depends(require_agent_access), budget_approval_id: str = None, budget_resume: bool = False):
+async def agent_generate_storyboard(session_id: str, background_tasks: BackgroundTasks, force: bool = False, reuse_only: bool = False, user: dict = Depends(require_agent_access), budget_approval_id: str = None, budget_resume: bool = False, budget_conceptual: bool = False):
     """Step 3: Generate detailed storyboard (runs in thread pool to avoid blocking event loop)."""
     if reuse_only and force:
         raise HTTPException(400,'Recuperação sem IA não permite descartar os lotes salvos.')
+    if budget_conceptual and not (budget_approval_id and budget_resume):
+        raise HTTPException(409,'Conclusão conceitual exige retomar a aprovação original, sem novo orçamento.')
     s = await _owned_diagnostic_session(session_id, user)
     from services.pilot_continuation import generation_guard
     try:generation_guard(s)
@@ -1176,7 +1178,7 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
                 from services.agent_pilot_budget import active_pilot_budget
                 from services.storyboard_spend import StoryboardSpendBudget,callbacks,lookup_callback
                 record,received=callbacks(_get_bg_db(),session_id,spend,run['runId'],original_structure)
-                pilot_token=active_pilot_budget.set(StoryboardSpendBudget(spend,record,received,lookup_callback(_get_bg_db(),session_id,spend)))
+                pilot_token=active_pilot_budget.set(StoryboardSpendBudget(spend,record,received,lookup_callback(_get_bg_db(),session_id,spend),conceptual_only=budget_conceptual))
 
             async def _progress(batch_num, total, message):
                 store.check()

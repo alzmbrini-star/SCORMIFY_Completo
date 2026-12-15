@@ -5,12 +5,15 @@ from decimal import Decimal
 class StoryboardSpendBudget:
     no_media=True
     preserve_declared_types=True
-    def __init__(self,approval,record,result_record,lookup=None):
+    def __init__(self,approval,record,result_record,lookup=None,conceptual_only=False):
         self.approval=approval;self.record=record;self.result_record=result_record
         self.batch=None;self.simulator=False;self.failed=False;self.operations=set();self.batch_stages=set()
         self.lookup=lookup
+        self.conceptual_only=conceptual_only
     def enter_batch(self,index,source):
         self.check();self.batch=index;self.simulator=any(s.get('type')=='simulator' for s in source);self.batch_stages=set()
+        if self.conceptual_only and any(s.get('type') not in {'simulator','summary'} for s in source):
+            self.failed=True;raise ValueError('Conclusão conceitual permite somente simulador salvo e resumo; outros lotes não serão gerados.')
         if index not in self.approval['missingBatches']:
             self.failed=True;raise ValueError('Este lote não faz parte dos faltantes aprovados; nenhum envio autorizado.')
         self.plan=next((p for p in self.approval['quote']['dispatchPlan'] if p['batch']==index),None)
@@ -40,6 +43,8 @@ class StoryboardSpendBudget:
         # A regular batch has exactly one authorized send. Simulator stages have
         # distinct semantic suffixes, but attempt numbers never authorize retries.
         stage=self.stage(op)
+        if self.conceptual_only and self.simulator:
+            self.failed=True;raise ValueError('Simulador conceitual usa somente regras salvas; nenhum envio autorizado.')
         if self.batch is None or not self.plan or stage in self.batch_stages or stage in self.prior_stages or len(self.prior_stages|self.batch_stages)>=self.plan['maximumStages']:
             self.failed=True;raise ValueError('Etapa já enviada ou quantidade de etapas excedida. Nenhuma chamada repetida.')
         if provider!='openai' or model!='gpt-4o':

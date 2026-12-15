@@ -16,6 +16,9 @@ class ApproveStoryboardSpend(BaseModel):
 class StartStoryboardSpend(BaseModel):
     approvalId:str=Field(min_length=36,max_length=36)
 
+class CompleteConceptualStoryboard(StartStoryboardSpend):
+    confirmConceptual:bool=False
+
 def register(router):
     @router.get('/agent/sessions/{session_id}/storyboard-inventory')
     async def inspect(session_id: str,user:dict=Depends(require_agent_access)):
@@ -60,4 +63,9 @@ def register(router):
     async def resume(session_id:str,data:StartStoryboardSpend,user:dict=Depends(require_agent_access)):
         from routes.agent import agent_generate_storyboard
         return await agent_generate_storyboard(session_id,None,user=user,budget_approval_id=data.approvalId,budget_resume=True)
+    @router.post('/agent/sessions/{session_id}/complete-conceptual-storyboard-budgeted')
+    async def conceptual(session_id:str,data:CompleteConceptualStoryboard,user:dict=Depends(require_agent_access)):
+        if not data.confirmConceptual:raise HTTPException(409,'Confirme o uso conceitual das regras salvas, sem gerar arte ou repetir chamadas.')
+        from routes.agent import agent_generate_storyboard
+        return await agent_generate_storyboard(session_id,None,user=user,budget_approval_id=data.approvalId,budget_resume=True,budget_conceptual=True)
     return inspect

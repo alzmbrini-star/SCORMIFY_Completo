@@ -61,3 +61,17 @@ test('resume keeps original approval and never creates another budget',async()=>
  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({approvalId:'old'});
  expect(started).toHaveBeenCalledTimes(1);
 });
+
+test('conceptual completion is a separate explicit choice using the same approval',async()=>{
+ const started=jest.fn(async()=>{});
+ const received={...result,rows:[{batch:9,status:'response_saved_review',slides:[{number:14,title:'Simulador',type:'simulator'}]}],execution:{consumed:true,canResume:true,approvalId:'old',ceilingBrl:'28.25',reservedCalls:11,reservedBrl:16.94}};
+ global.fetch.mockResolvedValueOnce({ok:true,json:async()=>received}).mockResolvedValueOnce({ok:true,json:async()=>({status:'processing'})});
+ await act(async()=>root.render(<StoryboardInventory sessionId="draft" onStarted={started}/>));
+ await act(async()=>button('Consultar lotes salvos e orçamento — sem gerar').click());
+ expect(fetch).toHaveBeenCalledTimes(1);
+ await act(async()=>button('Concluir com simulador conceitual e resumo — mesmo teto').click());
+ expect(fetch).toHaveBeenCalledTimes(2);
+ expect(fetch.mock.calls[1][0]).toBe('/api/agent/sessions/draft/complete-conceptual-storyboard-budgeted');
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({approvalId:'old',confirmConceptual:true});
+ expect(started).toHaveBeenCalledTimes(1);
+});

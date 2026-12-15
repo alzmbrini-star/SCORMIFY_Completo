@@ -67,14 +67,17 @@ def diagnostic_scope(sink, cached=()):
 
 async def capture_generation(generate, prompt, context, session_id, config, enrich=None, finalize=None):
     scope = _scope.get()
+    from services.agent_pilot_budget import active_pilot_budget
+    conceptual=getattr(active_pilot_budget.get(),'conceptual_only',False)
     if scope is None:
+        if conceptual:raise ValueError('Conclusão conceitual exige diagnóstico salvo do próprio rascunho; nenhum envio.')
         result = await generate(prompt, context, session_id)
         return await finalize(result,prompt,context,session_id) if finalize else result
     key = generation_key(prompt, context, config)
     cached = scope[1].get(key)
     reusable = cached and not (enrich is not None and (cached.get('result',{}).get('spec') or {}).get('mechanic')=='finite-rules-v1'
                               and not (cached.get('result',{}).get('spec') or {}).get('visual'))
-    if reusable and finalize is None:
+    if reusable and finalize is None and not conceptual:
         return copy.deepcopy(cached['result'])
     record = {'version': VERSION, 'generationKey': key, 'generatorSessionId': session_id,
               'status': 'running', 'attempts': [], 'error': ''}
@@ -86,6 +89,23 @@ async def capture_generation(generate, prompt, context, session_id, config, enri
     token = _record.set(record)
     try:
         _publish()
+        if conceptual:
+            # Explicit author choice only: compile owned exact-input rules again,
+            # never run saved HTML, enrich artwork, finalize media or call a model.
+            result=_revalidate_rule_data(scope[2],prompt,context,config)
+            if result is None:raise ValueError('Não há regras salvas válidas para concluir conceitualmente. Nenhum reenvio autorizado.')
+            data=copy.deepcopy(result['spec'])
+            for field in ('visual','visualProject','visualNotice','_refinementVisual'):data.pop(field,None)
+            data.setdefault('verification',{}).update(visualMode='conceptual',conceptualApproved=True)
+            data['visualNotice']='Versão conceitual aprovada pelo autor: regras salvas reaproveitadas, sem nova ilustração.'
+            from services.rule_simulators import render_rules
+            result={'html':render_rules(data),'spec':data}
+            record_attempt(result['html'],data,[],review='Conclusão conceitual explicitamente aprovada; regras revalidadas localmente, sem IA ou mídia nova.')
+            record.update(status='accepted',plan=data,result=result)
+            if len(json.dumps(result,ensure_ascii=True))>MAX_DOCUMENT:
+                record.pop('result',None);record['truncated']=True
+            _publish()
+            return result
         result = copy.deepcopy(cached['result']) if reusable else _revalidate_rule_data(scope[2],prompt,context,config)
         if result is None:
             result = await generate(prompt, context, session_id)

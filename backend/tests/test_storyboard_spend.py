@@ -12,6 +12,30 @@ def approval():
    {'batch':1,'maximumStages':1,'inputTokenCap':22000,'outputTokenCap':16000,'unitMicroUsd':215000,'validationFrames':False},
    {'batch':2,'maximumStages':4,'inputTokenCap':100000,'outputTokenCap':16000,'unitMicroUsd':410000,'validationFrames':True}]}}
 def budget():return StoryboardSpendBudget(approval(),Mock(),Mock())
+
+def test_conceptual_completion_blocks_simulator_calls_and_regeneration_of_content():
+ b=StoryboardSpendBudget(approval(),Mock(),Mock(),conceptual_only=True)
+ b.enter_batch(2,[{'type':'simulator'}])
+ with pytest.raises(ValueError,match='somente regras salvas'):reserve(b,'rules-0')
+ b.record.assert_not_called()
+ b=StoryboardSpendBudget(approval(),Mock(),Mock(),conceptual_only=True)
+ with pytest.raises(ValueError,match='outros lotes'):b.enter_batch(1,[{'type':'content'}])
+ b.record.assert_not_called()
+ b=StoryboardSpendBudget(approval(),Mock(),Mock(),conceptual_only=True)
+ b.enter_batch(1,[{'type':'summary'}]);reserve(b)
+ assert b.record.call_count==1
+
+@pytest.mark.asyncio
+async def test_conceptual_route_requires_explicit_choice_and_same_approval(monkeypatch):
+ from routes import storyboard_inventory,agent
+ from fastapi import APIRouter,HTTPException
+ router=APIRouter();storyboard_inventory.register(router)
+ endpoint=next(r.endpoint for r in router.routes if r.path.endswith('/complete-conceptual-storyboard-budgeted'))
+ invoke=AsyncMock();monkeypatch.setattr(agent,'agent_generate_storyboard',invoke)
+ with pytest.raises(HTTPException):await endpoint('s',storyboard_inventory.CompleteConceptualStoryboard(approvalId='a'*36),{'user_id':'u'})
+ invoke.assert_not_called()
+ await endpoint('s',storyboard_inventory.CompleteConceptualStoryboard(approvalId='a'*36,confirmConceptual=True),{'user_id':'u'})
+ invoke.assert_awaited_once_with('s',None,user={'user_id':'u'},budget_approval_id='a'*36,budget_resume=True,budget_conceptual=True)
 def reserve(b,op='request_r0',**kw):return b.reserve(op,kw.get('provider','openai'),kw.get('model','gpt-4o'),kw.get('messages',[{'content':'Ensinar com clareza'}]),kw.get('max_tokens',16000))
 
 def test_single_send_per_batch_and_semantic_stage_no_retries():
