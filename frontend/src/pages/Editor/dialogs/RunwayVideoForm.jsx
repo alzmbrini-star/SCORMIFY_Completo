@@ -3,8 +3,10 @@ import { Button } from '../../../components/ui/button';
 import { Textarea } from '../../../components/ui/textarea';
 import { authHeaders } from '../../../contexts/AuthContext';
 import { getApiUrl } from '../../../utils/apiUrl';
+import RunwaySequenceForm from './RunwaySequenceForm';
 
 export default function RunwayVideoForm({ onGenerate, onUseVideo, onRefresh, projectId, context, onBusyChange }) {
+  const [sequenceMode,setSequenceMode]=useState(false);
   const [configured, setConfigured] = useState(null);
   const [prompt, setPrompt] = useState('');
   const [model, setModel] = useState('gen4.5');
@@ -92,6 +94,8 @@ export default function RunwayVideoForm({ onGenerate, onUseVideo, onRefresh, pro
     finally { setBusy(false); onBusyChange(false); }
   };
   return <div className="space-y-3 py-3" data-testid="runway-video-form">
+    <div className="flex flex-wrap gap-2"><Button disabled={busy} aria-pressed={!sequenceMode} onClick={()=>setSequenceMode(false)}>Cena única</Button><Button disabled={busy} aria-pressed={sequenceMode} onClick={()=>setSequenceMode(true)}>Roteiro DOCX · vídeo com várias cenas</Button></div>
+    {sequenceMode?<RunwaySequenceForm projectId={projectId} onBusyChange={value=>{setBusy(value);onBusyChange?.(value)}}/>:<>
     {configured === null && <p>Verificando integração Runway…</p>}
     {configured === false && <p role="alert" className="text-sm text-amber-400">Runway indisponível. Um administrador deve cadastrar RUNWAYML_API_SECRET no servidor e adicionar créditos na API Runway. Não cole a chave aqui.</p>}
     <label className="block text-sm">Modelo
@@ -161,5 +165,6 @@ export default function RunwayVideoForm({ onGenerate, onUseVideo, onRefresh, pro
         {job.musicUrl && <audio aria-label="Trilha gerada" src={getApiUrl() + job.musicUrl} controls preload="none" className="w-full" />}
       </div>)}
     </section>
+    </>}
   </div>;
 }

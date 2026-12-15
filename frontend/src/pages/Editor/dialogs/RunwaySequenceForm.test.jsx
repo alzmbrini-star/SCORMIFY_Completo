@@ -1,0 +1,43 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import RunwaySequenceForm from './RunwaySequenceForm';
+jest.mock('../../../components/ui/button',()=>({Button:({size,variant,...p})=><button {...p}/>}));
+jest.mock('../../../contexts/AuthContext',()=>({authHeaders:()=>({})}));
+jest.mock('../../../utils/apiUrl',()=>({getApiUrl:()=>''}));
+let root,host,current;
+const scenes=[{title:'Chegada',visual:'Uma colega chega ao escritório e cumprimenta a equipe.',narration:'Bom dia.',duration:5},{title:'Planejamento',visual:'A equipe organiza suas atividades em um painel.',narration:'Vamos planejar.',duration:10}];
+const find=text=>[...host.querySelectorAll('button')].find(b=>b.textContent===text);
+beforeEach(()=>{global.IS_REACT_ACT_ENVIRONMENT=true;host=document.createElement('div');document.body.append(host);root=createRoot(host);current=null;
+ if(!global.crypto)global.crypto={};
+ Object.defineProperty(global.crypto,'randomUUID',{configurable:true,value:()=> '00000000-0000-4000-8000-000000000001'});
+ global.fetch=jest.fn(async(path,options={})=>{let result={};const body=typeof options.body==='string'?JSON.parse(options.body):null;
+  if(path==='/api/films/config')result={runway:true,mediaTools:true,narration:true};
+  else if(path.startsWith('/api/films?'))result={films:[]};
+  else if(path==='/api/runway/script-preview')result={scenes,text:'Cena 1 — Chegada\nVisual: Uma colega chega.\nCena 2 — Planejamento',sourceName:'Roteiro.docx',warning:'Revise a extração.'};
+  else if(path==='/api/runway/script-drafts')result=current={id:'new-film',status:'draft',revision:'r1',board:body.board};
+  else if(path.includes('approve-storyboard'))result=current={...current,status:'storyboard_approved',quote:{id:'q',duration:15,ratesVersion:'test',estimatedUsd:1.8,suggestedCeilingUsd:2,items:[{label:'Vídeos',quantity:15,unit:'segundos',usd:1.8}],disclaimer:'Estimativa.'}};
+  else if(path==='/api/films/exchange-rate')result={available:true,rate:5,asOfDate:'2026-12-15'};
+  else if(path.includes('approve-budget'))result=current={...current,status:'budget_approved'};
+  else if(path.endsWith('/generate'))result=current={...current,status:'generating'};
+  else result=current;
+  return{ok:true,json:async()=>result};});
+});
+afterEach(async()=>{await act(async()=>root.unmount());host.remove();jest.restoreAllMocks()});
+async function open(){await act(async()=>root.render(<RunwaySequenceForm projectId="original" onBusyChange={()=>{}}/>))}
+async function upload(name='Roteiro.docx'){const field=host.querySelector('[aria-label="Roteiro DOCX Runway"]');Object.defineProperty(field,'files',{configurable:true,value:[new File(['test'],name)]});await act(async()=>field.dispatchEvent(new Event('change',{bubbles:true})))}
+test('opening and invalid files cannot generate or save anything',async()=>{await open();expect(fetch.mock.calls.every(([,o])=>o.method==='GET')).toBe(true);await upload('bad.docm');expect(host.textContent).toContain('DOCM');expect(fetch.mock.calls.every(([,o])=>o.method==='GET')).toBe(true)});
+test('DOCX yields editable reordered scenes and requires explicit save, storyboard, budget and generate',async()=>{
+ await open();await upload();expect(host.querySelector('[aria-label="Visual sequencial 1"]').value).toBe(scenes[0].visual);
+ expect(fetch.mock.calls.filter(([p])=>p.endsWith('script-drafts'))).toHaveLength(0);
+ await act(async()=>find('Descer cena 1').click());expect(host.querySelector('[aria-label="Título sequencial 1"]').value).toBe('Planejamento');
+ await act(async()=>host.querySelector('[aria-label="Revisar cenas importadas"]').click());
+ await act(async()=>find('Salvar roteiro revisado — sem gerar').click());
+ const saved=fetch.mock.calls.find(([p])=>p.endsWith('script-drafts'));expect(JSON.parse(saved[1].body)).toMatchObject({sourceProjectId:'original',board:{workflow:'runway_script',narrationEnabled:false}});
+ expect(host.querySelector('[data-testid="generate-runway-sequence"]').disabled).toBe(true);
+ await act(async()=>host.querySelector('[aria-label="Aprovar revisão das cenas"]').click());await act(async()=>find('Aprovar cenas e consultar orçamento — sem gerar').click());
+ expect(host.textContent).toContain('R$');expect(fetch.mock.calls.some(([p])=>p.endsWith('/generate'))).toBe(false);
+ await act(async()=>host.querySelector('[aria-label="Confirmar orçamento do filme"]').click());await act(async()=>host.querySelector('[data-testid="film-approve-budget"]').click());
+ expect(fetch.mock.calls.some(([p])=>p.endsWith('/generate'))).toBe(false);
+ await act(async()=>{host.querySelector('[data-testid="generate-runway-sequence"]').click();host.querySelector('[data-testid="generate-runway-sequence"]').click()});
+ expect(fetch.mock.calls.filter(([p])=>p.endsWith('/generate'))).toHaveLength(1);
+});

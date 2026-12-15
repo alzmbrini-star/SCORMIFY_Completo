@@ -33,6 +33,9 @@ def scene_references(board,scene,characters):
 
 def operation_signature(board,key):
     from services.educational_film import revision
+    if board.get('workflow')=='runway_script' and key.startswith('video_'):
+        scene=board['scenes'][int(key.split('_')[1])]
+        return revision(['runway_script',board['model'],scene['duration'],scene['visual'],'16:9'])
     if key=='music':data=[board['musicPrompt'],sum(s['duration'] for s in board['scenes'])]
     elif key.startswith('character_'):data=[board['style'],board['characters'][int(key.split('_')[1])]['name'],board['characters'][int(key.split('_')[1])]['description']]
     else:
@@ -133,7 +136,10 @@ async def run(film_id,run_id,database,projects_dir):
                 path=await operation(f'character_{i}',lambda p=prompt:runway_ai.request('POST','text_to_image',{'model':'gen4_image','ratio':'1280:720','promptText':p}),'image')
                 characters.append({'uri':image_input(path),'tag':f'character{i+1}'})
             clips=[];subtitle_lines=[];cursor=0
-            for i,scene in enumerate(board['scenes']):
+            if board.get('workflow')=='runway_script':
+                from services.runway_sequence_worker import sequence_clips
+                clips,subtitle_lines,cursor=await sequence_clips(film_id,board,folder,operation,write)
+            for i,scene in enumerate(board['scenes'] if board.get('workflow')!='runway_script' else []):
                 await write({'progress':f'Cena {i+1} de {len(board["scenes"])}'})
                 audio=await operation(f'voice_{i}',lambda s=scene:runway_narration.speech({'text':s['narration'],
                     'voiceId':voice_for(board,s),'allowOtherVoices':board['allowOtherVoices']}),'voice')
@@ -162,6 +168,7 @@ async def run(film_id,run_id,database,projects_dir):
             # Filenames are application-generated UUIDs, not user-supplied paths.
             listing.write_text(''.join("file '"+p.name+"'\n" for p in clips),encoding='utf-8')
             merged=folder/f'film_{film_id}_merged.mp4'
+            ffmpeg,_=runway_narration.media_tools()
             await runway_narration.run_media([ffmpeg,'-y','-v','error','-f','concat','-safe','1','-i',str(listing),'-c','copy','-movflags','+faststart',str(merged)])
             music=None
             if board['music']:
@@ -175,7 +182,9 @@ async def run(film_id,run_id,database,projects_dir):
                     '-filter_complex',filters,'-filter_complex_threads','1','-map','0:v:0','-map','[out]','-c:v','copy','-c:a','aac','-t',str(cursor),'-movflags','+faststart',str(final)])
             else:await asyncio.to_thread(__import__('shutil').copyfile,merged,final)
             final_url=await persist(final)
-            subtitles=folder/f'film_{film_id}.srt';subtitles.write_text('\n'.join(subtitle_lines),encoding='utf-8');srt_url=await persist(subtitles)
+            srt_url=None
+            if subtitle_lines:
+                subtitles=folder/f'film_{film_id}.srt';subtitles.write_text('\n'.join(subtitle_lines),encoding='utf-8');srt_url=await persist(subtitles)
             # Only the independently created film workspace is changed, NEVER sourceProjectId.
             await database.projects.update_one({'id':pid,'source':'educational_film','course.slides.0.id':film['slideId'],
                 'course.slides.0.elements':[]},{'$set':{

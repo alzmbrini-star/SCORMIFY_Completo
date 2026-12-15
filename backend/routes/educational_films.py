@@ -75,6 +75,47 @@ async def config(user=Depends(require_auth)):
     return {'runway':runway_ai.configured(),'narration':runway_narration.available() and narration_allowed(user),
             'mediaTools':bool(all(runway_narration.media_tools())),'ratesVersion':'2026-11-18-v1'}
 
+
+class ScriptDraft(BaseModel):
+    board:Board
+    sourceProjectId:str
+    sourceText:str=Field(default='',max_length=100000)
+    sourceName:str=Field(default='',max_length=180)
+    requestId:uuid.UUID
+
+
+@router.post('/runway/script-preview')
+async def runway_script_preview(file:UploadFile=File(...),user=Depends(require_auth)):
+    can_edit(user)
+    from services.runway_script import import_docx,DocumentError
+    from services.gamma_documents import MAX_FILE
+    try:
+        raw=await file.read(MAX_FILE+1)
+        return await asyncio.to_thread(import_docx,file.filename or '',raw)
+    except DocumentError as exc:raise HTTPException(422,str(exc)) from None
+    finally:await file.close()
+
+
+@router.post('/runway/script-drafts')
+async def runway_script_draft(body:ScriptDraft,user=Depends(require_auth)):
+    can_edit(user)
+    source=await load_authorized_project(body.sourceProjectId,user)
+    try:
+        if body.board.workflow!='runway_script':raise ValueError('Fluxo de roteiro Runway inválido.')
+        board=normalized_board(body.board.model_dump())
+    except ValueError as exc:raise HTTPException(422,str(exc)) from None
+    owner=str(user.get('user_id') or user.get('id'))
+    ident=str(uuid.uuid5(uuid.NAMESPACE_URL,f'runway-script:{owner}:{body.requestId}'))
+    prior=await db.educational_films.find_one({'id':ident},{'_id':0})
+    if prior:return view(await authorized(ident,user))
+    created=now();film={'id':ident,'projectId':str(uuid.uuid5(uuid.NAMESPACE_URL,'workspace:'+ident)),
+        'slideId':str(uuid.uuid5(uuid.NAMESPACE_URL,'slide:'+ident)),'sourceProjectId':body.sourceProjectId,
+        'ownerId':owner,'companyId':source.get('companyId'),'board':board,'revision':revision(board),'status':'draft',
+        'operations':{},'sourceText':body.sourceText,'sourceName':body.sourceName,'createdAt':created,'updatedAt':created}
+    await db.projects.update_one({'_id':'film-workspace:'+ident},{'$setOnInsert':project_shell(film,owner,film['companyId'],created)},upsert=True)
+    await db.educational_films.update_one({'_id':'film:'+ident},{'$setOnInsert':film},upsert=True)
+    return view(film)
+
 @router.get('/films/exchange-rate')
 async def exchange_rate(user=Depends(require_auth)):
     can_edit(user)
@@ -102,7 +143,7 @@ async def history(sourceProjectId:Optional[str]=None,user=Depends(require_auth))
     query={} if has_role(user,'super_admin') else {'ownerId':str(user.get('user_id') or user.get('id')),'companyId':user.get('companyId')}
     if sourceProjectId:
         await load_authorized_project(sourceProjectId,user);query['sourceProjectId']=sourceProjectId
-    films=await db.educational_films.find(query,{'_id':0,'id':1,'board.title':1,'status':1,'updatedAt':1,'projectId':1}).sort('updatedAt',-1).limit(50).to_list(50)
+    films=await db.educational_films.find(query,{'_id':0,'id':1,'board.title':1,'board.workflow':1,'status':1,'updatedAt':1,'projectId':1}).sort('updatedAt',-1).limit(50).to_list(50)
     return {'films':films}
 
 @router.post('/films')
@@ -167,6 +208,8 @@ async def edit(film_id:str,body:Edit,user=Depends(require_auth)):
 @router.post('/films/{film_id}/suggest-storyboard')
 async def suggest(film_id:str,body:Approval,user=Depends(require_auth)):
     film=await authorized(film_id,user);editable(film,body.revision)
+    if film['board'].get('workflow')=='runway_script':
+        raise HTTPException(400,'O roteiro DOCX Runway é editado sem IA; nenhuma chamada paga de texto será feita.')
     if film.get('operations'):raise HTTPException(409,'Edite as cenas manualmente para preservar as mídias já produzidas.')
     claim=await db.educational_films.update_one({'id':film_id,'revision':body.revision,'status':film['status']},{'$set':{'status':'planning','updatedAt':now()}})
     if not claim.modified_count:raise HTTPException(409,'Já existe uma preparação em andamento.')
@@ -279,7 +322,8 @@ async def generate(film_id:str,body:Approval,user=Depends(require_auth)):
     except ValueError as exc:raise HTTPException(400,str(exc)) from None
     approved=datetime.fromisoformat(film['budgetApproval']['at'])
     if datetime.now(timezone.utc)-approved>timedelta(hours=24):raise HTTPException(409,'A aprovação expirou. Confira e aprove o orçamento novamente.')
-    if not runway_ai.configured() or not runway_narration.available() or not narration_allowed(user):
+    voice_required=film['board'].get('narrationEnabled',True)
+    if not runway_ai.configured() or not all(runway_narration.media_tools()) or (voice_required and (not runway_narration.available() or not narration_allowed(user))):
         raise HTTPException(503,'Confira Runway, ElevenLabs, vozes PT-BR, FFmpeg/FFprobe e as permissões da empresa. Nenhuma mídia foi solicitada.')
     run_id=str(uuid.uuid4());values={'status':'generating','runId':run_id,'heartbeat':now(),'error':None,'progress':'Na fila de produção','updatedAt':now()}
     claim=await db.educational_films.update_one({'id':film_id,'revision':body.revision,'status':'budget_approved',

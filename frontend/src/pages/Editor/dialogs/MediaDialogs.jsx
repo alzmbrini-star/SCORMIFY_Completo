@@ -43,7 +43,7 @@ export function MediaDialog({ open, onOpenChange, videoUrl, setVideoUrl, handleA
   const [busy, setBusy] = useState(false);
   return (
     <Dialog open={open} onOpenChange={next => { if (!busy) onOpenChange(next); }}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>Adicionar Vídeo</DialogTitle></DialogHeader>
         <Tabs defaultValue="link">
           <TabsList className="grid w-full grid-cols-3">

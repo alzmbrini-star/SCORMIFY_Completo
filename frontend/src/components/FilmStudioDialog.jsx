@@ -30,7 +30,7 @@ export default function FilmStudioDialog({open,onOpenChange,sourceProjectId=null
   catch(e){setError(e.message);}finally{inFlight.current=false;setBusy(false);}
  };
  const refresh=()=>act(()=>request('/films/'+film.id));
- const loadHistory=()=>request('/films'+(sourceProjectId?'?sourceProjectId='+encodeURIComponent(sourceProjectId):'')).then(data=>setHistory(data.films || []));
+ const loadHistory=()=>request('/films'+(sourceProjectId?'?sourceProjectId='+encodeURIComponent(sourceProjectId):'')).then(data=>setHistory((data.films || []).filter(f=>f.board?.workflow!=='runway_script')));
  useEffect(()=>{
   if(!open)return;
   let active=true;
