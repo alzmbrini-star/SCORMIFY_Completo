@@ -356,12 +356,12 @@ export default function GeneratedPanel({ project, navigate, sessionId }) {
                   s.status === 'failed' ? 'border-red-700 text-red-400' :
                   'border-amber-700 text-amber-400'
                 }`}>
-                  {s.status === 'completed' ? 'Pronto' : s.status === 'failed' ? 'Falhou' : s.status==='pending'?'Aguardando':'Gerando...'}
+                  {s.status === 'completed' ? 'Pronto' : s.status === 'failed' ? 'Falhou' : s.status==='file_ready_unattached'?'Vínculo ausente':s.status==='pending'?'Aguardando':'Gerando...'}
                 </Badge>
               </div>
             ))}
             <NarrationQueueActions projectId={project.projectId} status={narrationStatus} onUpdate={checkNarrationStatus}/>
-            {narrationStatus?.status === 'all_done' && !narrationStatus.failed && (
+            {narrationStatus?.status === 'all_done' && !narrationStatus.failed && !narrationStatus.missingAttachments && (
               <p className="text-[11px] text-emerald-400/70 text-center">Todas as narrações geradas! Abra o editor para ouvir.</p>
             )}
           </CardContent>

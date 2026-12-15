@@ -3369,11 +3369,12 @@ async def _generate_narrations(project_id: str, tasks: list, voice_id: str):
                     "startTime": 0,
                     "duration": len(audio_data) / 16000,  # Approximate
                 }
-                await _db.projects.update_one(
+                attachment=await _db.projects.update_one(
                     {"id": project_id,'course.slides.id':task['slideId']},
                     {"$push": {"course.slides.$[target].audio": slide_audio}},
                     array_filters=[{'target.id':task['slideId']}]
                 )
+                if attachment.matched_count!=1:raise ValueError('MP3 salvo, mas slide de destino não localizado; não gerar novamente.')
 
                 # Update status
                 await _db.projects.update_one(
@@ -3403,21 +3404,44 @@ async def agent_narration_status(project_id: str, user: dict = Depends(require_a
     if not pending:
         return {"status": "no_narration", "slides": []}
 
-    completed = sum(1 for t in pending if t.get("status") == "completed")
+    from services.agent_audio_attachment import attached
+    slides_by_id={s.get('id'):s for s in project.get('course',{}).get('slides',[])}
+    missing=sum(t.get('status')=='completed' and not attached(slides_by_id.get(t.get('slideId'),{}),t.get('audioUrl')) for t in pending)
+    completed = sum(1 for t in pending if t.get("status") == "completed")-missing
     failed = sum(1 for t in pending if t.get("status") == "failed")
     total = len(pending)
-    all_done = (completed + failed) == total
+    all_done = (completed + failed+missing) == total
 
     return {
         "status": "all_done" if all_done else "processing",
         "total": total,
         "completed": completed,
         "failed": failed,
+        "missingAttachments":missing,
         "slides": [
-            {"slideIndex": t.get("slideIndex"), "title": t.get("slideTitle"), "status": t.get("status", "pending"), "audioUrl": t.get("audioUrl")}
+            {"slideIndex": t.get("slideIndex"), "title": t.get("slideTitle"), "status": ('file_ready_unattached' if t.get('status')=='completed' and not attached(slides_by_id.get(t.get('slideId'),{}),t.get('audioUrl')) else t.get("status", "pending")), "audioUrl": t.get("audioUrl")}
             for t in pending
         ],
     }
+
+
+@router.api_route('/agent/projects/{project_id}/narration-attachment-review',methods=['GET','POST'])
+async def narration_attachment_review(project_id:str,request:Request,user:dict=Depends(require_auth)):
+    await load_authorized_project(project_id,user)
+    from services.agent_audio_attachment import prepare,stored_records
+    project=await db.projects.find_one({'id':project_id},{'_id':0})
+    try:review,updates=prepare(project,await stored_records(db,project))
+    except ValueError as exc:raise HTTPException(409,str(exc))
+    if request.method=='GET':return review
+    from routes.auth import has_any_role
+    if not has_any_role(user,'editor','company_admin','super_admin'):raise HTTPException(403,'É necessária permissão de edição.')
+    body=await request.json()
+    if body.get('confirm') is not True or body.get('reviewId')!=review['id']:raise HTTPException(409,'Confira novamente o vínculo e confirme; nada foi alterado.')
+    if not updates:return {**review,'restored':0,'message':'Vínculos já presentes; nenhum arquivo foi duplicado.'}
+    updates['narrationAttachmentRecovery']={'at':datetime.now(timezone.utc).isoformat(),'reviewId':review['id'],'rows':review['rows']}
+    outcome=await db.projects.update_one({'id':project_id,'course.slides':project['course']['slides'],'narrationPending':project['narrationPending']},{'$set':updates})
+    if outcome.matched_count!=1:raise HTTPException(409,'O curso mudou durante a revisão; nada foi aplicado.')
+    return {**review,'restored':review['missing'],'message':'Arquivos existentes vinculados aos slides; nenhuma geração, chamada paga ou alteração de conteúdo.'}
 
 @router.post("/agent/sessions/{session_id}/chat")
 async def agent_chat_endpoint(session_id: str, data: AgentChatMessage,user:dict=Depends(require_agent_access)):
