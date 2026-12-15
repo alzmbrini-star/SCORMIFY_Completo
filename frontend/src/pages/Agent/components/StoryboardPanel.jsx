@@ -36,6 +36,7 @@ import PracticePauseReview from './PracticePauseReview';
 import DidacticSourceReview from './DidacticSourceReview';
 import DidacticPptxPreview from './DidacticPptxPreview';
 import {SlideLayoutButton} from '../../../components/SlideLayoutDialog';
+import NarrationCostSummary,{useNarrationReference} from './NarrationCostSummary';
 
 const API = getApiUrl();
 
@@ -100,7 +101,8 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
     if (storyboard?.slides) {
       const initial = {};
       storyboard.slides.forEach((s, i) => {
-        initial[i] = config.narrationEnabled && !!s.narrationScript;
+        const selected=config.narrationSlides||{};
+        initial[i] = config.narrationEnabled && !!s.narrationScript && (!Object.keys(selected).length||!!selected[String(i)]);
       });
       setNarrationSlides(initial);
       if (config.narrationEnabled) setShowNarrationPanel(true);
@@ -119,20 +121,20 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
     }
   }, [config.narrationEnabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Cost calculation - ElevenLabs Starter: $5/30,000 chars
-  const COST_PER_CHAR = 5.0 / 30000.0;
+  // Read-only reference shared with the backend quote, not a hard-coded plan.
+  const narrationReference=useNarrationReference(!!config.narrationEnabled);
+  const costPerChar=narrationReference?.rate?.unitUsd;
   const slideCosts = useMemo(() => {
     if (!storyboard?.slides) return [];
     return storyboard.slides.map((s, i) => {
-      const charCount = (s.narrationScript || '').length;
-      const cost = charCount * COST_PER_CHAR;
+      const charCount = Array.from(s.narrationScript || '').length;
+      const cost = costPerChar==null?null:charCount*costPerChar;
       const enabled = !!narrationSlides[i];
       return { charCount, cost, enabled, hasScript: !!s.narrationScript };
     });
-  }, [storyboard?.slides, narrationSlides, COST_PER_CHAR]);
+  }, [storyboard?.slides, narrationSlides, costPerChar]);
 
   const totalChars = slideCosts.filter(s => s.enabled).reduce((sum, s) => sum + s.charCount, 0);
-  const totalCost = slideCosts.filter(s => s.enabled).reduce((sum, s) => sum + s.cost, 0);
   const enabledCount = slideCosts.filter(s => s.enabled).length;
   const totalWithScript = slideCosts.filter(s => s.hasScript).length;
 
@@ -730,38 +732,14 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
                         {i + 1}. {s.title}
                       </span>
                       <span className="text-slate-500 tabular-nums">{sc.charCount} chars</span>
-                      <span className="text-amber-400/80 tabular-nums w-14 text-right">${sc.cost.toFixed(4)}</span>
+                      <span className="text-amber-400/80 tabular-nums w-14 text-right">{sc.cost==null?'A confirmar':`US$ ${sc.cost.toFixed(4)}`}</span>
                     </div>
                   );
                 })}
               </div>
 
               {/* Cost summary */}
-              <div className="bg-slate-800/60 rounded-lg p-3 border border-amber-800/20" data-testid="narration-cost-summary">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-[10px] text-slate-400">Plano Starter ElevenLabs</p>
-                    <p className="text-xs text-slate-500">$5 / 30.000 caracteres por mês</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-lg font-bold text-amber-300" data-testid="narration-total-cost">${totalCost.toFixed(4)}</p>
-                    <p className="text-[10px] text-slate-500">{totalChars.toLocaleString()} caracteres</p>
-                  </div>
-                </div>
-                {totalChars > 0 && (
-                  <div className="mt-2">
-                    <div className="w-full bg-slate-700 rounded-full h-1.5">
-                      <div
-                        className="bg-amber-500 h-1.5 rounded-full transition-all"
-                        style={{ width: `${Math.min((totalChars / 30000) * 100, 100)}%` }}
-                      />
-                    </div>
-                    <p className="text-[10px] text-slate-500 mt-1">
-                      {((totalChars / 30000) * 100).toFixed(1)}% da cota mensal Starter
-                    </p>
-                  </div>
-                )}
-              </div>
+              <NarrationCostSummary characters={totalChars} reference={narrationReference}/>
             </>
           )}
         </CardContent>

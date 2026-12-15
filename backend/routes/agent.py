@@ -2105,11 +2105,14 @@ async def apply_media_changes(session_id: str, data: dict, user: dict = Depends(
             # Check if this slide already has narration audio
             has_narration = any(a.get("type") == "narration" for a in slide.get("audio", []))
             if not has_narration:
+                from services.agent_narration import saved_script,MODEL
+                script=saved_script(pending['script'])
                 narration_tasks.append({
                     "slideIndex": i,
                     "slideId": slide.get("id", ""),
                     "slideTitle": slide.get("title", f"Slide {i+1}"),
-                    "text": pending["script"],
+                    "text": script,'modelId':MODEL,'scriptHash':hashlib.sha256(script.encode()).hexdigest(),
+                    'voiceId':pending.get('voiceId',''),
                     "status": "pending",
                 })
 
@@ -2124,7 +2127,7 @@ async def apply_media_changes(session_id: str, data: dict, user: dict = Depends(
         if voice_id:
             await db.projects.update_one(
                 {"id": project_id},
-                {"$set": {"narrationPending": narration_tasks, "narrationVoiceId": voice_id}}
+                {"$set": {"narrationPending": narration_tasks, "narrationVoiceId": voice_id,'narrationPlanVersion':1}}
             )
             # Generate narrations in background
             import asyncio
@@ -2318,6 +2321,16 @@ async def agent_remaining_cost_estimate(session_id: str, request: Request, user:
     return {'estimate': result, 'generationRecovery': recovery}
 
 
+@router.get('/agent/narration-reference')
+async def narration_reference(user:dict=Depends(require_agent_access)):
+    """Public tariff/FX reference only, authenticated; no audio or account query."""
+    from services.agent_remaining_cost import configured_rates
+    from services.film_exchange import usd_brl_reference
+    from services.agent_narration import MODEL,MAX_CHARACTERS
+    return {'model':MODEL,'maxCharacters':MAX_CHARACTERS,'rate':configured_rates(os.environ).get('narration_character'),
+            'exchange':await usd_brl_reference(),'generated':False}
+
+
 @router.post('/agent/sessions/{session_id}/approve-additional-assessment-attempt')
 async def approve_additional_assessment_attempt(session_id: str, request: Request, user: dict = Depends(require_agent_access)):
     from services.agent_generation_recovery import prepare_checkpoint
@@ -2453,6 +2466,11 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
         raise HTTPException(409,'A sugestão de pequenos blocos não substitui cursos existentes; crie um novo curso.')
 
     approval = s.get('generationBudgetApproval')
+    from services.agent_narration import plan as saved_narration_plan
+    try:narration_selection=saved_narration_plan(s['storyboard'],s.get('config') or {},s.get('mediaConfig'))
+    except ValueError as exc:raise HTTPException(409,str(exc))
+    if narration_selection and approval and approval.get('quote',{}).get('version')!='remaining-work-v2-saved-narration':
+        raise HTTPException(409,'Confira e aprove o orçamento atualizado dos roteiros salvos antes de gerar; nenhuma mídia foi iniciada.')
     recovery = None
     if resume_plan:
         from services.agent_generation_recovery import prepare_checkpoint
@@ -2672,68 +2690,14 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
                     {"id": record["id"], "projectId": project.id, "companyId": record["companyId"]},
                     {"$setOnInsert": record}, upsert=True))
 
-            # Handle narration (global toggle with per-slide control)
-            narration_enabled = config.get("narrationEnabled", False)
-            narration_voice = config.get("narrationVoiceId", "")
-            narration_slides_map = config.get("narrationSlides", {})
-            narration_count = 0
-            if narration_enabled and narration_voice and ELEVENLABS_API_KEY:
-                import re as _re
-                narration_tasks = []
-                for si, slide_data in enumerate(course_data["slides"]):
-                    # Check per-slide toggle: if map exists, only narrate enabled slides
-                    if narration_slides_map:
-                        if not narration_slides_map.get(str(si), False):
-                            continue
-                    texts = []
-                    for el in slide_data.get("elements", []):
-                        if el.get('astryxDesign'):
-                            from services.astryx_agent import teaching_text
-                            texts.append(teaching_text(el))
-                            continue
-                        html_content = el.get("htmlContent", "")
-                        if html_content:
-                            clean = _re.sub(r'<[^>]+>', '', html_content)
-                            clean = _re.sub(r'\s+', ' ', clean).strip()
-                            if len(clean) > 30:
-                                texts.append(clean)
-                    if texts:
-                        narration_tasks.append({
-                            "slideIndex": si,
-                            "slideId": slide_data.get("id", ""),
-                            "slideTitle": slide_data.get("title", f"Slide {si+1}"),
-                            "text": " ".join(texts)[:2000],
-                            "status": "pending",
-                        })
-                if narration_tasks:
-                    narration_count = len(narration_tasks)
-                    loop.run_until_complete(_db.projects.update_one(
-                        {"id": project.id},
-                        {"$set": {"narrationPending": narration_tasks, "narrationVoiceId": narration_voice}}
-                    ))
-
-            # Handle per-slide narration from media config
-            per_slide_narration = course_data.get("narrationPending", [])
-            if per_slide_narration and ELEVENLABS_API_KEY:
-                per_slide_tasks = []
-                for nr in per_slide_narration:
-                    per_slide_tasks.append({
-                        "slideIndex": nr["slideIndex"],
-                        "slideId": nr["slideId"],
-                        "slideTitle": f"Slide {nr['slideIndex'] + 1}",
-                        "text": nr["script"],
-                        "status": "pending",
-                    })
-                if per_slide_tasks:
-                    narration_count += len(per_slide_tasks)
-                    existing = loop.run_until_complete(_db.projects.find_one({"id": project.id}, {"_id": 0, "narrationPending": 1}))
-                    existing_tasks = existing.get("narrationPending", []) if existing else []
-                    all_tasks = existing_tasks + per_slide_tasks
-                    per_slide_voice = per_slide_narration[0]["voiceId"]
-                    loop.run_until_complete(_db.projects.update_one(
-                        {"id": project.id},
-                        {"$set": {"narrationPending": all_tasks, "narrationVoiceId": per_slide_voice}}
-                    ))
+            # One ID-remapped queue from saved scripts, identical to pricing.
+            from services.agent_narration import queued_tasks
+            narration_tasks=queued_tasks(course_data.get('narrationPending',[]))
+            narration_count=len(narration_tasks)
+            if narration_tasks:
+                loop.run_until_complete(_db.projects.update_one({'id':project.id},{'$set':{
+                    'narrationPending':narration_tasks,'narrationPlanVersion':1,
+                    'narrationVoiceId':config.get('narrationVoiceId') or narration_tasks[0].get('voiceId','')}}))
 
             # Update session with result
             result_data = {
@@ -2795,16 +2759,11 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
                         "Kling scenes queued for main-loop submission: project=%s count=%s",
                         project.id, len(kling_pending),
                     )
-            if narration_count > 0:
-                all_narr = []
-                if narration_enabled and narration_voice and ELEVENLABS_API_KEY:
-                    all_narr = narration_tasks if 'narration_tasks' in dir() else []
-                if per_slide_narration and ELEVENLABS_API_KEY:
-                    all_narr += per_slide_tasks if 'per_slide_tasks' in dir() else []
-                if all_narr:
-                    voice = narration_voice or (per_slide_narration[0]["voiceId"] if per_slide_narration else "")
+            if narration_tasks and ELEVENLABS_API_KEY:
+                voice=config.get('narrationVoiceId') or narration_tasks[0].get('voiceId','')
+                if voice:
                     import threading
-                    threading.Thread(target=lambda: asyncio.run(_generate_narrations(project.id, all_narr, voice)), daemon=True).start()
+                    threading.Thread(target=lambda: asyncio.run(_generate_narrations(project.id,narration_tasks,voice)),daemon=True).start()
 
             # Suggestions in background
             import threading
@@ -2816,6 +2775,8 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
                 ai_images_count = sum(1 for s in course_data.get("slides", []) for e in s.get("elements", []) if e.get("type") == "image" and "ai_img" in e.get("src", ""))
                 assessment_images_count = (course_data.get('metadata',{}).get('guidedAssessmentImages') or {}).get('ready',0)
                 leonardo_images_count = sum(1 for s in course_data.get("slides", []) for e in s.get("elements", []) if e.get("type") == "image" and "leonardo_" in e.get("src", ""))
+                from services.agent_remaining_cost import configured_rates
+                narration_rate=(configured_rates(os.environ).get('narration_character') or {}).get('unitUsd')
                 usage_log = {
                     "id": str(uuid.uuid4()),
                     "type": "course_generation",
@@ -2827,7 +2788,7 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
                         "slides": slides_count,
                         "aiImages": ai_images_count,
                         "leonardoImages": leonardo_images_count,
-                        "narrations": narration_count + len(per_slide_narration) if per_slide_narration else narration_count,
+                        "narrations": narration_count,
                         "heygenVideos": len(heygen_pending) if heygen_pending else 0,
                         "klingVideos": len(kling_pending) if kling_pending else 0,
                     },
@@ -2835,7 +2796,7 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
                         "textGeneration": round((len(_s.get("storyboard", {}).get("slides", [])) / 5 + 2) * 0.006, 4),
                         "imageGeneration": round((ai_images_count + assessment_images_count) * 0.02, 4),
                         "leonardoGeneration": round(leonardo_images_count * 0.036, 4),
-                        "narration": round(narration_count * 0.01, 4) if narration_count else 0,
+                        "narration": round(sum(len(t['text']) for t in narration_tasks)*narration_rate,6) if narration_rate is not None else None,
                         "currency": "USD"
                     },
                     "createdAt": datetime.now(timezone.utc).isoformat()
@@ -3281,47 +3242,23 @@ async def agent_generate_narration(project_id: str, background_tasks: Background
     session_id = project.get("agentSessionId", "")
     session = await db.agent_sessions.find_one({"id": session_id}, {"_id": 0, "config": 1}) if session_id else None
     config = session.get("config", {}) if session else {}
-    voice_id = config.get("narrationVoiceId", "")
+    voice_id = project.get('narrationVoiceId') or config.get("narrationVoiceId", "")
 
     if not voice_id:
         raise HTTPException(400, "No narration voice configured")
     if not ELEVENLABS_API_KEY:
         raise HTTPException(400, "ElevenLabs API key not configured")
 
-    # Collect slides that need narration
+    # Only persisted saved-script snapshots, never reconstruct speech from HTML.
     slides = project.get("course", {}).get("slides", [])
-    narration_tasks = []
-    for si, slide in enumerate(slides):
-        # Skip slides that already have audio
-        if slide.get("audio") and len(slide["audio"]) > 0:
-            continue
-        # Extract text from HTML elements
-        texts = []
-        for el in slide.get("elements", []):
-            html_content = el.get("htmlContent", "")
-            if html_content:
-                import re as _re
-                clean = _re.sub(r'<[^>]+>', '', html_content)
-                clean = _re.sub(r'\s+', ' ', clean).strip()
-                if len(clean) > 30:
-                    texts.append(clean)
-        if texts:
-            narration_tasks.append({
-                "slideIndex": si,
-                "slideId": slide.get("id", ""),
-                "slideTitle": slide.get("title", f"Slide {si+1}"),
-                "text": " ".join(texts)[:2000],
-                "status": "pending",
-            })
+    if project.get('narrationPlanVersion')!=1:
+        raise HTTPException(409,'Fila antiga sem roteiros conferidos. Revise a narração antes de preparar outra produção; os áudios existentes não serão alterados.')
+    available={s.get('id'):i for i,s in enumerate(slides) if not s.get('audio')}
+    narration_tasks=[dict(t,slideIndex=available[t['slideId']]) for t in project.get('narrationPending',[])
+                     if t.get('status')=='pending' and t.get('slideId') in available]
 
     if not narration_tasks:
         return {"status": "no_slides", "message": "No slides need narration"}
-
-    # Store narration tasks in the project
-    await db.projects.update_one(
-        {"id": project_id},
-        {"$set": {"narrationPending": narration_tasks, "narrationVoiceId": voice_id}}
-    )
 
     # Trigger background generation
     background_tasks.add_task(_generate_narrations, project_id, narration_tasks, voice_id)
@@ -3343,13 +3280,14 @@ async def _generate_narrations(project_id: str, tasks: list, voice_id: str):
 
         for task in tasks:
             try:
+                from services.agent_narration import synthesis_args
+                args=synthesis_args(task,voice_id,voice_settings);text=args['text']
+                claim=await _db.projects.update_one({'id':project_id,'narrationPending':{'$elemMatch':{
+                    'slideId':task['slideId'],'status':'pending','scriptHash':task['scriptHash'],'text':text}}},
+                    {'$set':{'narrationPending.$.status':'processing'}})
+                if claim.matched_count!=1:continue
                 # Generate TTS
-                audio_generator = el_client.text_to_speech.convert(
-                    text=task["text"][:1500],
-                    voice_id=voice_id,
-                    model_id="eleven_multilingual_v2",
-                    voice_settings=voice_settings
-                )
+                audio_generator = el_client.text_to_speech.convert(**args)
                 audio_data = b""
                 for chunk in audio_generator:
                     audio_data += chunk

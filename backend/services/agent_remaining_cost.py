@@ -35,6 +35,10 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
                   'scenario_text': 0, 'assessment_text': 0, 'narration_character': 0,
                   'leonardo_image': 0}
     unknown = []
+    from services.agent_narration import plan
+    try:narration=plan(session.get('storyboard') or {},config,media)
+    except ValueError as exc:narration=[];unknown.append(str(exc))
+    quantities['narration_character']=sum(len(t['text']) for t in narration)
     saved_questions = 0
     for index, slide in enumerate(slides):
         selected = media.get(str(index), {})
@@ -59,10 +63,6 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
             else: quantities['assessment_text'] += 1
             if options['images'] or (include_assessment_images and options.get('presentation')!='traditional'):
                 quantities['assessment_image'] += count
-        if config.get('narrationEnabled'):
-            enabled = config.get('narrationSlides') or {}
-            if not enabled or enabled.get(str(index)):
-                quantities['narration_character'] += len(slide.get('narrationScript') or '')
     labels = {'content_image': 'Imagens dos conteúdos', 'assessment_image': 'Imagens das avaliações',
               'scenario_image': 'Imagens dos cenários', 'scenario_text': 'Conclusão dos cenários interativos',
               'assessment_text': 'Questões ainda não preparadas', 'narration_character': 'Narração (caracteres)',
@@ -86,7 +86,9 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
     usd = sum(Decimal(str(i['usd'])) for i in items if i['usd'] is not None)
     # Sum the displayed BRL rows, so their total always reconciles to the cent.
     total = rounded(sum(Decimal(str(i['brl'])) for i in items)) if complete else None
-    payload = {'version': 'remaining-work-v1', 'totalSlides': len(slides), 'items': items,
+    payload = {'version': 'remaining-work-v2-saved-narration', 'totalSlides': len(slides), 'items': items,
+               'narration':{'slides':len(narration),'characters':quantities['narration_character'],'source':'saved-script',
+                   'scripts':[{'slide':t['sourceIndex']+1,'title':t['slideTitle'],'characters':len(t['text']),'hash':t['scriptHash']} for t in narration]},
                'complete': complete, 'estimatedBrl': total,
                'estimatedUsd': rounded(usd, '0.000001') if complete else None,
                'missingPrices': missing, 'exchange': copy.deepcopy(exchange),
@@ -118,8 +120,11 @@ def configured_rates(environ):
                       if environ.get('OPENAI_API_KEY') else environ.get('GEMINI_SCENARIO_MODEL') or 'gemini-2.5-flash')
     models = {'contextual_image': image_model, 'scenario_text': scenario_model,
               'assessment_text': environ.get('OPENAI_TEXT_MODEL', 'gpt-4o'),
-              'narration_character': 'elevenlabs', 'leonardo_image': 'leonardo'}
+              'narration_character': 'eleven_multilingual_v2', 'leonardo_image': 'leonardo'}
     defaults = {}
+    defaults['narration_character']={'model':'eleven_multilingual_v2','unitUsd':.00008,'checkedAt':'2026-12-15',
+        'source':'https://elevenlabs.io/pricing/api',
+        'basis':'Referência pública API Multilingual v2: US$ 0,08 por 1.000 caracteres dos roteiros salvos completos. Não consulta plano, saldo ou contrato; impostos e condições da conta podem variar.'}
     # Verified default production configuration only. Do not apply these amounts
     # to another model, resolution or quality. Prompt allowance is explicitly a
     # provision, NOT a purported image provider fixed unit tariff.

@@ -3678,6 +3678,8 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
         bg_config = {}
 
     slides_data = storyboard.get("slides", [])
+    from services.agent_narration import plan as narration_plan
+    saved_narration=narration_plan(storyboard,config,media_config)
     if config.get('practicePauses') is True and not practice_pause_plan:
         raise ValueError('Confirme a prévia das Pausas para praticar antes de gerar; nenhuma mídia foi solicitada.')
     if config.get('contentMode')=='didactic_structuring':
@@ -4440,6 +4442,8 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
             "audio": [],
             "notes": sb_slide.get("notes", ""),
             "librasScript": sb_slide.get("librasScript", ""),
+            "narrationScript": sb_slide.get('narrationScript',''),
+            "agentSourceSlideId": sb_slide.get('id'),
             "moduleName": sb_slide.get("moduleName", ""),
             "contentType": stype,
             "sourceRefs": sb_slide.get('sourceRefs', []),
@@ -4474,18 +4478,12 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
         project_slides.append(slide)
         block_source_indices[slide['id']]=i
 
-    # Collect narration pending info from media config
+    # Global and per-slide choices share the exact same plan as the quote.
     narration_pending = []
-    for i, sb_slide in enumerate(slides_data):
-        mc = media_config.get(str(i), {})
-        narr = mc.get("narration", {})
-        if narr.get("enabled") and narr.get("selectedScript") and narr.get("voiceId"):
-            narration_pending.append({
-                "slideIndex": i,
-                "slideId": project_slides[i]["id"] if i < len(project_slides) else "",
-                "script": narr["selectedScript"],
-                "voiceId": narr["voiceId"],
-            })
+    for task in saved_narration:
+        i=task['sourceIndex']
+        narration_pending.append({**{k:v for k,v in task.items() if k!='text'},'slideIndex':i,
+            'slideId':project_slides[i]['id'],'script':task['text']})
 
     # Add assessments after source-indexed media work, without dropping lessons.
     from services.agent_assessments import apply_media_assessments
@@ -4568,6 +4566,8 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
     if config.get('practicePauses') is True:
         from services.practice_pauses import apply as apply_practice
         project_slides=apply_practice(project_slides,block_source_indices,practice_pause_plan,project_id or session_id)
+    final_positions={slide['id']:i for i,slide in enumerate(project_slides)}
+    for task in narration_pending:task['slideIndex']=final_positions[task['slideId']]
     return {
         "slides": project_slides,
         "quizQuestions": quiz_questions,

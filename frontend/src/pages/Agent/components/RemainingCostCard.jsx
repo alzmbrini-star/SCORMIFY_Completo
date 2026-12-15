@@ -80,6 +80,7 @@ export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode, 
       </>}
     </div>}
     {estimate && !recovery && <>
+      {estimate.narration?.characters>0&&<p className="text-xs">Narração: {estimate.narration.slides} roteiros salvos completos · {estimate.narration.characters.toLocaleString('pt-BR')} caracteres. Uma única narração por slide; sem extrair texto do HTML.</p>}
       {estimate.items.filter(item => item.quantity > 0).map(item => <div key={item.kind} className="flex justify-between gap-3 text-sm">
         <span>{item.label} · {item.quantity}</span><span>{brl(item.brl)}</span>
       </div>)}
