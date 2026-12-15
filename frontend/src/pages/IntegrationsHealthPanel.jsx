@@ -32,10 +32,11 @@ const INTEGRATION_META = {
   kling: { label: 'Kling AI', icon: Video, description: 'Videos educativos a partir de storyboards' },
   elevenlabs: { label: 'ElevenLabs', icon: Mic, description: 'Text-to-speech' },
   resend: { label: 'Resend', icon: Mail, description: 'Envio de emails transacionais' },
-  convertapi: { label: 'ConvertAPI', icon: FileText, description: 'Conversao de PPT/documentos' },
+  slidekiln: { label: 'SlideKiln', icon: FileText, description: 'PPTX para apresentação HTML5 interativa' },
 };
 
 const STATUS_META = {
+  configured: { color: 'text-cyan-400', bg: 'bg-cyan-500/10', border: 'border-cyan-500/30', icon: CheckCircle2, label: 'Configurado' },
   ok: { color: 'text-green-400', bg: 'bg-green-500/10', border: 'border-green-500/30', icon: CheckCircle2, label: 'Online' },
   error: { color: 'text-red-400', bg: 'bg-red-500/10', border: 'border-red-500/30', icon: XCircle, label: 'Erro' },
   not_configured: { color: 'text-slate-400', bg: 'bg-slate-500/10', border: 'border-slate-500/30', icon: AlertCircle, label: 'Nao configurado' },
@@ -58,9 +59,6 @@ function formatBalance(name, balance) {
     const limit = balance.characterLimit ?? 0;
     const pct = limit > 0 ? Math.round((used / limit) * 100) : 0;
     return `${used.toLocaleString('pt-BR')} / ${limit.toLocaleString('pt-BR')} caracteres (${pct}%)`;
-  }
-  if (name === 'convertapi') {
-    return `${balance.secondsLeft?.toLocaleString('pt-BR') ?? '?'} segundos restantes`;
   }
   if (name === 'krea') {
     if (balance.modelsAvailable != null) return `${balance.modelsAvailable} modelos de imagem disponiveis`;
@@ -223,6 +221,8 @@ export default function IntegrationsHealthPanel() {
                   Conexao e modelo verificados. Cota e faturamento dependem do Google AI Studio.
                 </p>
               )}
+
+              {result.note && <p className="mt-3 text-xs text-slate-400">{result.note}</p>}
 
               {result.error && (
                 <div className="mt-3 pt-3 border-t border-slate-800">

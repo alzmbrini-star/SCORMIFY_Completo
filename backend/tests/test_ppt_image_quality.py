@@ -104,5 +104,5 @@ def test_tutor_states_limits_source_quality_and_no_automatic_reconversion():
     from services.creator_guide import topics_for
     topic = next(t for t in topics_for({'roles':['super_admin']}) if t['id'] == 'import')
     text = ' '.join(topic['steps'])
-    for word in ('Alta fidelidade', '2×', 'não garante perfeição', 'Não há reconversão automática', 'ConvertAPI permanece'):
+    for word in ('Alta fidelidade', '2×', 'não garante perfeição', 'Não há reconversão automática', 'única opção de conversão visual'):
         assert word in text

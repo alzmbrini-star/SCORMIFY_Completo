@@ -496,6 +496,10 @@ export default function Agent() {
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (/\.(ppt|doc)$/i.test(file.name)) {
+      addChatMsg('agent', 'Formato antigo: salve uma cópia como .pptx ou .docx e envie novamente. Para conversão visual do PowerPoint, use Import PPT → SlideKiln. Nenhum arquivo foi enviado.');
+      return;
+    }
     setLoading(true);
     addChatMsg('user', `Enviando arquivo: ${file.name}`);
     try {
@@ -1820,10 +1824,10 @@ function UploadPanel({ contentText, setContentText, contentUrl, setContentUrl, f
             <Upload className="w-10 h-10 text-emerald-400 mx-auto" />
             <div>
               <p className="font-medium text-sm">Upload de Arquivo</p>
-              <p className="text-xs text-slate-400">PDF, DOCX, PPT, TXT</p>
+              <p className="text-xs text-slate-400">PDF, DOCX, PPTX, TXT · arquivos .ppt/.doc antigos precisam ser salvos nos formatos atuais.</p>
             </div>
             {fileName && !fileName.startsWith('http') && <Badge variant="secondary" className="text-xs">{fileName}</Badge>}
-            <input ref={fileInputRef} type="file" className="hidden" accept=".pdf,.ppt,.pptx,.doc,.docx,.txt" onChange={handleFileUpload} data-testid="file-upload-input" />
+            <input ref={fileInputRef} type="file" className="hidden" accept=".pdf,.pptx,.docx,.txt" onChange={handleFileUpload} data-testid="file-upload-input" />
           </CardContent>
         </Card>
 

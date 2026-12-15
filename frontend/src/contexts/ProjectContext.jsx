@@ -114,78 +114,6 @@ export const ProjectProvider = ({ children }) => {
     }
   }, [currentProject]);
 
-  const uploadPPT = useCallback(async (file, projectName, companyId = null) => {
-    try {
-      setLoading(true);
-      const CHUNK_SIZE = 5 * 1024 * 1024; // 5MB chunks
-      
-      // For small files (<5MB), use direct upload
-      if (file.size < CHUNK_SIZE) {
-        const formData = new FormData();
-        formData.append('file', file);
-        if (projectName) formData.append('project_name', projectName);
-        if (companyId) formData.append('company_id', companyId);
-        const response = await axios.post(`${API_URL}/ppt/upload`, formData);
-        return response.data;
-      }
-      
-      // For large files, use chunked upload with retry
-      const doChunkedUpload = async (retryCount = 0) => {
-        // Step 1: Init (passes companyId for super_admin company override)
-        const initRes = await axios.post(`${API_URL}/ppt/upload/init`, {
-          filename: file.name,
-          totalSize: file.size,
-          ...(companyId ? { companyId } : {}),
-        });
-        const uploadId = initRes.data.uploadId;
-        
-        // Step 2: Upload chunks
-        const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
-        for (let i = 0; i < totalChunks; i++) {
-          const start = i * CHUNK_SIZE;
-          const end = Math.min(start + CHUNK_SIZE, file.size);
-          const chunk = file.slice(start, end);
-          
-          const chunkForm = new FormData();
-          chunkForm.append('chunk', chunk, `chunk_${i}`);
-          try {
-            await axios.post(`${API_URL}/ppt/upload/chunk/${uploadId}?chunk_index=${i}`, chunkForm);
-          } catch (chunkErr) {
-            const status = chunkErr.response?.status;
-            if ((status === 404 || status === 410) && retryCount < 2) {
-              console.warn(`Chunk upload failed (${status}), retrying upload from scratch (attempt ${retryCount + 1})`);
-              return doChunkedUpload(retryCount + 1);
-            }
-            throw chunkErr;
-          }
-        }
-        
-        // Step 3: Complete
-        const completeRes = await axios.post(`${API_URL}/ppt/upload/complete/${uploadId}`, null, {
-          params: { project_name: projectName || undefined },
-        });
-        return completeRes.data;
-      };
-      
-      return await doChunkedUpload();
-    } catch (err) {
-      setError(err.message);
-      throw err;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const checkJobStatus = useCallback(async (jobId) => {
-    try {
-      const response = await axios.get(`${API_URL}/job/${jobId}`);
-      return response.data;
-    } catch (err) {
-      setError(err.message);
-      throw err;
-    }
-  }, []);
-
   const saveCourse = useCallback(async () => {
     if (!currentProject) return;
     try {
@@ -791,8 +719,6 @@ export const ProjectProvider = ({ children }) => {
     createProject,
     updateProject,
     deleteProject,
-    uploadPPT,
-    checkJobStatus,
     saveCourse,
     addSlide,
     updateSlide,

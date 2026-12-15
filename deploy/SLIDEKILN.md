@@ -1,6 +1,8 @@
 # Importação interativa SlideKiln
 
-Integração adicional; não substitui ConvertAPI e não executa migrações de cursos.
+Única opção de conversão visual de apresentações no SCORMIFY; não executa migrações de cursos.
+Arquivos .ppt antigos devem ser salvos como .pptx antes da importação.
+O painel de integrações verifica apenas a presença da chave no servidor, sem converter ou consultar saldo.
 Uso comercial autorizado pelo fornecedor por escrito ao titular do plano Pro.
 
 ## Configuração

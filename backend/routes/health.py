@@ -284,32 +284,12 @@ async def _check_resend() -> dict:
         return {"status": "error", "error": str(e)[:200]}
 
 
-async def _check_convertapi() -> dict:
-    key = os.environ.get("CONVERTAPI_SECRET", "").strip()
-    if not key:
-        return {"status": "not_configured", "error": "CONVERTAPI_SECRET not set"}
-    t0 = time.monotonic()
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            # ConvertAPI: /user returns remaining seconds
-            resp = await client.get(f"https://v2.convertapi.com/user?Secret={key}")
-        latency = int((time.monotonic() - t0) * 1000)
-        if resp.status_code == 200:
-            body = resp.json()
-            return {
-                "status": "ok",
-                "latencyMs": latency,
-                "balance": {
-                    "secondsLeft": body.get("SecondsLeft"),
-                },
-            }
-        return {
-            "status": "error",
-            "error": f"HTTP {resp.status_code}: {resp.text[:150]}",
-            "latencyMs": latency,
-        }
-    except Exception as e:
-        return {"status": "error", "error": str(e)[:200]}
+async def _check_slidekiln() -> dict:
+    """Configuration-only check: never create jobs or infer auth from unknown-job 404."""
+    from services.slidekiln import configured
+    if not configured():
+        return {"status": "not_configured", "error": "Configure SLIDEKILN_API_KEY no servidor."}
+    return {"status": "configured", "note": "Chave configurada no servidor. Autenticação externa, saldo e cotas não consultados. Nenhuma conversão é iniciada por este painel."}
 
 
 async def _check_krea() -> dict:
@@ -431,7 +411,7 @@ async def integrations_health(
         _check_heygen(),
         _check_elevenlabs(),
         _check_resend(),
-        _check_convertapi(),
+        _check_slidekiln(),
         _check_krea(),
         _check_kling(),
         _check_gemini(),
@@ -452,7 +432,7 @@ async def integrations_health(
             "heygen": _norm(results[3]),
             "elevenlabs": _norm(results[4]),
             "resend": _norm(results[5]),
-            "convertapi": _norm(results[6]),
+            "slidekiln": _norm(results[6]),
             "krea": _norm(results[7]),
             "kling": _norm(results[8]),
             "gemini": _norm(results[9]),
@@ -464,7 +444,7 @@ async def integrations_health(
     statuses = [v["status"] for v in payload["integrations"].values()]
     if any(s == "error" for s in statuses):
         payload["overall"] = "degraded"
-    elif all(s in ("ok", "not_configured") for s in statuses):
+    elif all(s in ("ok", "configured", "not_configured") for s in statuses):
         payload["overall"] = "ok"
     else:
         payload["overall"] = "unknown"

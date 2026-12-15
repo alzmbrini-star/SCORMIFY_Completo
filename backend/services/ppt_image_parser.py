@@ -1,5 +1,5 @@
 """
-High-Fidelity PPT Parser using LibreOffice or ConvertAPI
+High-Fidelity PPT Parser using local LibreOffice
 Converts each slide to PNG image for exact visual fidelity
 """
 import os
@@ -34,67 +34,6 @@ def emu_to_px(emu: int) -> float:
     return (emu / EMU_PER_INCH) * DPI
 
 
-def convert_pptx_to_images_cloud(pptx_path: str, output_dir: str, dpi: int = 150) -> List[str]:
-    """
-    Convert PPTX to PNG images using ConvertAPI (cloud service).
-    This is used when LibreOffice is not available (e.g., in production/Kubernetes).
-    Maintains high visual fidelity.
-    """
-    try:
-        import convertapi
-    except ImportError:
-        logger.error("ConvertAPI not installed. Run: pip install convertapi")
-        return []
-    
-    # Get API key from environment
-    api_key = os.environ.get('CONVERTAPI_SECRET')
-    if not api_key:
-        logger.error("CONVERTAPI_SECRET environment variable not set - cannot use cloud conversion")
-        return []
-    
-    logger.info(f"ConvertAPI key found (length: {len(api_key)})")
-    convertapi.api_credentials = api_key
-    
-    output_path = Path(output_dir)
-    output_path.mkdir(parents=True, exist_ok=True)
-    
-    try:
-        logger.info(f"Converting PPTX to PNG using ConvertAPI: {pptx_path}")
-        
-        # Convert PPTX to PNG with high quality settings
-        result = convertapi.convert('png', {
-            'File': pptx_path,
-            'ImageResolution': str(dpi),
-            'ImageQuality': '100',
-            'ScaleImage': 'false',
-            'ScaleProportions': 'true'
-        }, from_format='pptx')
-        
-        # Get files from result in order (ConvertAPI returns them in slide order)
-        image_paths = []
-        files = result.files if hasattr(result, 'files') else []
-        
-        logger.info(f"ConvertAPI returned {len(files)} files")
-        
-        # Save each file with our naming convention, preserving API order
-        for i, file_obj in enumerate(files):
-            slide_filename = f"slide_{i+1:03d}.png"
-            slide_path = output_path / slide_filename
-            
-            # Save the file
-            file_obj.save(str(slide_path))
-            image_paths.append(str(slide_path))
-            logger.info(f"Saved slide {i+1}: {slide_filename}")
-        
-        logger.info(f"ConvertAPI successfully converted {len(image_paths)} slides in order")
-        return image_paths
-        
-    except Exception as e:
-        logger.error(f"ConvertAPI conversion failed: {e}")
-        return []
-
-
-
 def check_slide_has_animations(pptx_slide) -> bool:
     """Check if a slide has any animations defined"""
     try:
@@ -127,9 +66,9 @@ def check_slide_has_animations(pptx_slide) -> bool:
 
 def convert_pptx_to_images(pptx_path: str, output_dir: str, dpi: int = 150) -> List[str]:
     """
-    Convert PPTX to PNG images using LibreOffice (local) or ConvertAPI (cloud).
+    Convert PPTX to PNG images using local LibreOffice only.
     Returns list of image paths.
-    Tries LibreOffice first, then ConvertAPI as fallback for production environments.
+    No external cloud fallback; new interactive imports use the separately approved provider.
     """
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
@@ -141,15 +80,10 @@ def convert_pptx_to_images(pptx_path: str, output_dir: str, dpi: int = 150) -> L
     # Find libreoffice executable
     libreoffice_path = get_libreoffice_path()
     
-    # If LibreOffice not found, try ConvertAPI (cloud service)
     if not libreoffice_path:
-        logger.warning("LibreOffice not found - trying ConvertAPI cloud conversion")
-        cloud_result = convert_pptx_to_images_cloud(pptx_path, output_dir, dpi)
-        if cloud_result:
-            return cloud_result
-        logger.warning("ConvertAPI also failed - PPT import will use Python-only parser")
+        logger.warning('LibreOffice unavailable; local image rendering skipped')
         return []
-    
+
     try:
         # First convert PPTX to PDF using LibreOffice
         # SECURITY (2026-05-15): we used to shell out via `subprocess.run(cmd, shell=True)`
@@ -171,20 +105,12 @@ def convert_pptx_to_images(pptx_path: str, output_dir: str, dpi: int = 150) -> L
         
         if result.returncode != 0:
             logger.error(f"LibreOffice PDF conversion failed: {result.stderr}")
-            # Try ConvertAPI as fallback
-            cloud_result = convert_pptx_to_images_cloud(pptx_path, output_dir, dpi)
-            if cloud_result:
-                return cloud_result
             return []
         
         # Find the PDF file
         pdf_files = list(temp_dir.glob("*.pdf"))
         if not pdf_files:
             logger.error("No PDF file generated")
-            # Try ConvertAPI as fallback
-            cloud_result = convert_pptx_to_images_cloud(pptx_path, output_dir, dpi)
-            if cloud_result:
-                return cloud_result
             return []
         
         pdf_path = pdf_files[0]
@@ -223,25 +149,19 @@ def convert_pptx_to_images(pptx_path: str, output_dir: str, dpi: int = 150) -> L
 def convert_pptx_to_images_fallback(pptx_path: str, output_dir: str) -> List[str]:
     """
     Fallback: Convert PPTX to images using multiple methods
-    1. Try ConvertAPI (cloud service)
-    2. Try LibreOffice to PDF, then pdftoppm
-    3. Try LibreOffice direct to PNG (only gets first slide)
+    1. Try LibreOffice to PDF, then pdftoppm
+    2. Try LibreOffice direct to PNG (only gets first slide)
     Returns empty list if all methods fail (will trigger Python-only parser)
     """
     output_path = Path(output_dir)
     temp_dir = output_path / "temp_fallback"
     temp_dir.mkdir(exist_ok=True)
     
-    # First try ConvertAPI (works in production without LibreOffice)
-    cloud_result = convert_pptx_to_images_cloud(pptx_path, output_dir)
-    if cloud_result:
-        return cloud_result
-    
     # Find libreoffice executable
     libreoffice_path = get_libreoffice_path()
     
     if not libreoffice_path:
-        logger.warning("LibreOffice not found and ConvertAPI failed - returning empty list")
+        logger.warning("LibreOffice unavailable - returning empty list")
         return []
     
     try:
@@ -345,8 +265,8 @@ def parse_pptx_high_fidelity(file_path: str, project_id: str, storage_dir: str) 
         keywords=core_props.keywords.split(',') if core_props.keywords else []
     )
     
-    # Try to convert slides to images (LibreOffice local or ConvertAPI cloud)
-    logger.info("Attempting to convert slides to images (LibreOffice or ConvertAPI)...")
+    # Try to convert slides to images (local LibreOffice)
+    logger.info("Attempting to convert slides to images (local LibreOffice)...")
     slide_images = convert_pptx_to_images(file_path, str(assets_dir))
     
     logger.info(f"convert_pptx_to_images returned {len(slide_images)} images")
@@ -405,7 +325,7 @@ def parse_pptx_high_fidelity(file_path: str, project_id: str, storage_dir: str) 
     
     # If no images generated, fall back to Python-only parser
     if not slide_images:
-        logger.warning("Image conversion failed (no LibreOffice or ConvertAPI) - using Python-only parser")
+        logger.warning("Image conversion failed (no local LibreOffice) - using Python-only parser")
         from services.ppt_parser import parse_pptx
         return parse_pptx(file_path, project_id, storage_dir)
     

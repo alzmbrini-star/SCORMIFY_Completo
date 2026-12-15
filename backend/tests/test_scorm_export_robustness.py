@@ -32,7 +32,7 @@ BASE_URL = os.environ.get("REACT_APP_BACKEND_URL", "").rstrip("/")
 if not BASE_URL:
     raise ValueError("REACT_APP_BACKEND_URL is required")
 
-# Pre-existing project with real slides (ConvertAPI imported)
+# Pre-existing project with real legacy image-imported slides
 NR01_PROJECT_ID = "57d237b2-3636-4ea8-a306-bede62e4fe23"
 
 # Minimal course dict with clean data (reusable helper)

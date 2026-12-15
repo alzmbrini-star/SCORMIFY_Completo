@@ -1000,45 +1000,8 @@ async def get_job_status(job_id: str, user: dict = Depends(require_auth)):
 
 @router.post("/ppt/upload/init")
 async def init_chunked_upload(request: Request, user: dict = Depends(require_auth)):
-    """Initialize a chunked PPT upload - returns an upload_id"""
-    body = await request.json()
-    filename = body.get('filename', 'upload.pptx')
-    total_size = body.get('totalSize', 0)
-    requested_company_id = body.get('companyId')
-
-    if not filename.lower().endswith(('.ppt', '.pptx')):
-        raise HTTPException(status_code=400, detail="Tipo de arquivo invalido. Apenas PPT/PPTX sao permitidos.")
-
-    if total_size > 100 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="Arquivo muito grande. Tamanho maximo: 100MB.")
-
-    upload_id = str(uuid.uuid4())
-    upload_path = UPLOADS_DIR / f"chunk_{upload_id}"
-    upload_path.mkdir(parents=True, exist_ok=True)
-
-    upload_meta = {
-        'filename': filename,
-        'totalSize': total_size,
-        'receivedSize': 0,
-        'chunkCount': 0,
-        'path': str(upload_path),
-        'userId': user.get('user_id'),
-        'companyId': await resolve_company_id_for_creation(user, requested_company_id),
-    }
-
-    # Store in memory AND MongoDB (survives restarts/deploys)
-    jobs[f"upload_{upload_id}"] = upload_meta
-    try:
-        await db.ppt_uploads.update_one(
-            {"uploadId": upload_id},
-            {"$set": {"uploadId": upload_id, **upload_meta, "createdAt": now_utc().isoformat()}},
-            upsert=True,
-        )
-    except Exception as e:
-        logger.warning(f"Failed to persist upload meta to MongoDB (non-fatal): {e}")
-
-    logger.info(f"Chunked upload initialized: {upload_id}, file={filename}, size={total_size}")
-    return {"uploadId": upload_id}
+    """Retired import entry point; saved projects and job status remain readable."""
+    raise HTTPException(410, "Use Import PPT → SlideKiln: prepare e aprove o orçamento antes de converter. Salve arquivos .ppt como .pptx.")
 
 
 @router.post("/ppt/upload/chunk/{upload_id}")
@@ -1048,52 +1011,8 @@ async def upload_chunk(
     chunk_index: int = 0,
     user: dict = Depends(require_auth),
 ):
-    """Upload a single chunk of a PPT file"""
-    meta_key = f"upload_{upload_id}"
-    meta = jobs.get(meta_key)
-
-    # If not in memory, try to recover from MongoDB (after deploy/restart)
-    if not meta:
-        try:
-            mongo_meta = await db.ppt_uploads.find_one({"uploadId": upload_id}, {"_id": 0})
-            if mongo_meta:
-                upload_path = Path(mongo_meta.get('path', str(UPLOADS_DIR / f"chunk_{upload_id}")))
-                upload_path.mkdir(parents=True, exist_ok=True)
-                meta = {
-                    'filename': mongo_meta.get('filename', 'upload.pptx'),
-                    'totalSize': mongo_meta.get('totalSize', 0),
-                    'receivedSize': mongo_meta.get('receivedSize', 0),
-                    'chunkCount': mongo_meta.get('chunkCount', 0),
-                    'path': str(upload_path),
-                    'userId': mongo_meta.get('userId'),
-                    'companyId': mongo_meta.get('companyId'),
-                }
-                jobs[meta_key] = meta
-                logger.info(f"Recovered upload state from MongoDB: {upload_id}")
-        except Exception as e:
-            logger.warning(f"Failed to recover upload state from MongoDB: {e}")
-
-    if not meta:
-        raise HTTPException(status_code=410, detail="Upload expirado ou servidor reiniciou. Por favor, tente importar o arquivo novamente.")
-
-    if not has_role(user, "super_admin"):
-        if (
-            not meta.get("companyId")
-            or meta.get("companyId") != user.get("companyId")
-            or not meta.get("userId")
-            or meta.get("userId") != user.get("user_id")
-        ):
-            raise HTTPException(status_code=404, detail="Upload não encontrado")
-
-    content = await chunk.read()
-    chunk_path = Path(meta['path']) / f"chunk_{chunk_index:04d}"
-    async with aiofiles.open(chunk_path, 'wb') as f:
-        await f.write(content)
-
-    meta['receivedSize'] += len(content)
-    meta['chunkCount'] += 1
-
-    return {"received": len(content), "totalReceived": meta['receivedSize']}
+    """Retired upload path; never starts conversion."""
+    raise HTTPException(410, "Use Import PPT → SlideKiln; o envio antigo foi desativado.")
 
 
 @router.post("/ppt/upload/complete/{upload_id}")
@@ -1103,120 +1022,8 @@ async def complete_chunked_upload(
     project_name: Optional[str] = None,
     user: dict = Depends(require_auth),
 ):
-    """Complete a chunked upload and start processing"""
-    meta_key = f"upload_{upload_id}"
-    meta = jobs.get(meta_key)
-
-    # Try to recover from MongoDB if not in memory
-    if not meta:
-        try:
-            mongo_meta = await db.ppt_uploads.find_one({"uploadId": upload_id}, {"_id": 0})
-            if mongo_meta:
-                meta = {
-                    'filename': mongo_meta.get('filename', 'upload.pptx'),
-                    'totalSize': mongo_meta.get('totalSize', 0),
-                    'receivedSize': mongo_meta.get('receivedSize', 0),
-                    'chunkCount': mongo_meta.get('chunkCount', 0),
-                    'path': mongo_meta.get('path', str(UPLOADS_DIR / f"chunk_{upload_id}")),
-                    'userId': mongo_meta.get('userId'),
-                    'companyId': mongo_meta.get('companyId'),
-                }
-                jobs[meta_key] = meta
-        except Exception:
-            pass
-
-    if not meta:
-        raise HTTPException(status_code=410, detail="Upload expirado. Por favor, tente importar novamente.")
-
-    if not has_role(user, "super_admin"):
-        if (
-            not meta.get("companyId")
-            or meta.get("companyId") != user.get("companyId")
-            or not meta.get("userId")
-            or meta.get("userId") != user.get("user_id")
-        ):
-            raise HTTPException(status_code=404, detail="Upload não encontrado")
-
-    filename = meta['filename']
-    chunk_dir = Path(meta['path'])
-
-    project_name = project_name or Path(filename).stem
-    final_path = UPLOADS_DIR / f"{upload_id}_{filename}"
-
-    chunk_files = sorted(chunk_dir.glob("chunk_*"))
-    if not chunk_files:
-        raise HTTPException(status_code=400, detail="Nenhum chunk recebido.")
-
-    async with aiofiles.open(final_path, 'wb') as out:
-        for cf in chunk_files:
-            async with aiofiles.open(cf, 'rb') as inp:
-                data = await inp.read()
-                await out.write(data)
-
-    shutil.rmtree(str(chunk_dir), ignore_errors=True)
-    del jobs[meta_key]
-    try:
-        await db.ppt_uploads.delete_one({"uploadId": upload_id})
-    except Exception:
-        pass
-
-    # Persist assembled PPT file to MongoDB so it survives deploy/restart
-    try:
-        import base64 as _b64
-        async with aiofiles.open(final_path, 'rb') as pf:
-            ppt_bytes = await pf.read()
-        await db.ppt_uploads.update_one(
-            {"path": str(final_path)},
-            {"$set": {
-                "filename": filename,
-                "path": str(final_path),
-                "data": _b64.b64encode(ppt_bytes).decode('ascii'),
-                "createdAt": now_utc().isoformat(),
-            }},
-            upsert=True,
-        )
-    except Exception as e:
-        logger.warning(f"Failed to persist chunked PPT to MongoDB (non-fatal): {e}")
-
-    project = Project(name=project_name)
-    project_dict = project.model_dump()
-    project_dict['createdAt'] = project.createdAt.isoformat()
-    project_dict['updatedAt'] = project.updatedAt.isoformat()
-    project_dict['course']['createdAt'] = project.course.createdAt.isoformat()
-    project_dict['course']['updatedAt'] = project.course.updatedAt.isoformat()
-    project_dict['status'] = 'processing'
-    project_dict['source'] = 'ppt'
-    project_dict['userId'] = meta.get('userId')
-    project_dict['companyId'] = meta.get('companyId')
-
-    await db.projects.insert_one(project_dict)
-
-    project_dir = PROJECTS_DIR / project.id
-    (project_dir / "assets").mkdir(parents=True, exist_ok=True)
-
-    job_id = str(uuid.uuid4())
-    job_data = {
-        'id': job_id,
-        'type': 'ppt_import',
-        'status': 'pending',
-        'progress': 0,
-        'message': 'Upload completo, iniciando processamento...',
-        'result': None,
-        'projectId': project.id,
-        'companyId': project_dict.get('companyId'),
-        'userId': project_dict.get('userId'),
-    }
-    jobs[job_id] = job_data
-    await create_job(job_id, job_data)
-
-    background_tasks.add_task(process_ppt_upload, job_id, str(final_path), project.id)
-
-    logger.info(f"Chunked upload complete: {upload_id}, file={filename}, project={project.id}")
-    return {
-        "jobId": job_id,
-        "projectId": project.id,
-        "message": "File uploaded, processing started"
-    }
+    """Retired conversion path; existing courses are preserved."""
+    raise HTTPException(410, "Use Import PPT → SlideKiln; nenhuma conversão foi iniciada.")
 
 
 @router.post("/ppt/upload")
@@ -1228,98 +1035,9 @@ async def upload_ppt(
     company_id: Optional[str] = None,
     user: dict = Depends(require_auth),
 ):
-    """Upload and process a PPT/PPTX file (legacy non-chunked flow).
-    `company_id` (super_admin only) attributes the project to a specific
-    client company; ignored for regular users."""
-    logger.info(f"PPT upload received: filename={file.filename}, content_type={file.content_type}, size_hint={file.size}")
+    """Retired legacy conversion; no implicit substitution or billable submission."""
+    raise HTTPException(410, "Use Import PPT → SlideKiln: prepare e aprove o orçamento antes de converter. Salve arquivos .ppt como .pptx.")
 
-    if not file.filename.lower().endswith(('.ppt', '.pptx')):
-        logger.warning(f"PPT upload rejected: invalid file type: {file.filename}")
-        raise HTTPException(status_code=400, detail="Invalid file type. Only PPT/PPTX files are allowed.")
-
-    content = await file.read()
-    if len(content) > 50 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="File too large. Maximum size is 50MB.")
-
-    project_name = project_name or Path(file.filename).stem
-    project = Project(name=project_name)
-
-    project_dict = project.model_dump()
-    project_dict['createdAt'] = project.createdAt.isoformat()
-    project_dict['updatedAt'] = project.updatedAt.isoformat()
-    project_dict['course']['createdAt'] = project.course.createdAt.isoformat()
-    project_dict['course']['updatedAt'] = project.course.updatedAt.isoformat()
-    project_dict['status'] = 'processing'
-    project_dict['source'] = 'ppt'
-    project_dict['userId'] = user.get('user_id')
-    project_dict['companyId'] = await resolve_company_id_for_creation(user, company_id)
-
-    await db.projects.insert_one(project_dict)
-
-    project_dir = PROJECTS_DIR / project.id
-    (project_dir / "assets").mkdir(parents=True, exist_ok=True)
-
-    import re as _re_fn
-    safe_filename = _re_fn.sub(r'[^\w\-_. ]', '_', file.filename)
-    upload_path = UPLOADS_DIR / f"{project.id}_{safe_filename}"
-    async with aiofiles.open(upload_path, 'wb') as f:
-        await f.write(content)
-
-    # Create job ID early (needed for MongoDB persist)
-    job_id = str(uuid.uuid4())
-
-    # Persist PPT file to MongoDB so it survives deploy/restart
-    ppt_persisted = False
-    for _persist_attempt in range(3):
-        try:
-            import base64 as _b64
-            await db.ppt_uploads.update_one(
-                {"projectId": project.id},
-                {"$set": {
-                    "projectId": project.id,
-                    "jobId": job_id,
-                    "filename": safe_filename,
-                    "path": str(upload_path),
-                    "fileSize": len(content),
-                    "data": _b64.b64encode(content).decode('ascii'),
-                    "createdAt": now_utc().isoformat(),
-                }},
-                upsert=True,
-            )
-            ppt_persisted = True
-            logger.info(f"PPT file persisted to MongoDB: {project.id}/{safe_filename} ({len(content)} bytes)")
-            break
-        except Exception as e:
-            logger.warning(f"Failed to persist PPT to MongoDB (attempt {_persist_attempt+1}): {e}")
-            if _persist_attempt < 2:
-                import asyncio as _aio
-                await _aio.sleep(2)
-
-    if not ppt_persisted:
-        logger.error(f"CRITICAL: PPT file NOT persisted to MongoDB after 3 attempts: {project.id}")
-        if len(content) > 12 * 1024 * 1024:
-            logger.warning(f"PPT file is {len(content)} bytes - too large for MongoDB BSON limit (16MB). Skipping persist.")
-
-    jobs[job_id] = {
-        'id': job_id,
-        'status': 'pending',
-        'progress': 0,
-        'message': 'Upload received, starting processing...',
-        'result': None
-    }
-
-    background_tasks.add_task(process_ppt_upload, job_id, str(upload_path), project.id)
-
-    return {
-        "jobId": job_id,
-        "projectId": project.id,
-        "message": "File uploaded, processing started"
-    }
-
-
-# ---------------------------------------------------------------------------
-# Design template application
-# ---------------------------------------------------------------------------
 @router.post("/projects/{project_id}/apply-watermark-all")
 async def apply_watermark_to_all_slides(project_id: str, user: dict = Depends(require_auth)):
     """Apply the brand-kit logo as a watermark to EVERY slide of the project.

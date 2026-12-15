@@ -123,7 +123,7 @@ async def history(user=Depends(require_auth)):
 async def quote(file: UploadFile=File(...), company_id: str=Form(''), user=Depends(require_auth)):
     permission(user)
     if not sk.configured():
-        raise HTTPException(503, 'Configure SLIDEKILN_API_KEY no servidor. O ConvertAPI continua disponível.')
+        raise HTTPException(503, 'Configure SLIDEKILN_API_KEY no servidor.')
     # Clean only this author's abandoned, unapproved uploads; never courses.
     scope = {'ownerId': owner(user), 'companyId': user.get('companyId')}
     now_iso = datetime.now(timezone.utc).isoformat()

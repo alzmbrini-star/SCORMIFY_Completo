@@ -25,7 +25,6 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator,
 } from '../components/ui/dropdown-menu';
-import { Progress } from '../components/ui/progress';
 import { toast } from 'sonner';
 import CompanySelector from '../components/CompanySelector';
 import GammaCreateDialog from '../components/GammaCreateDialog';
@@ -81,8 +80,6 @@ export default function Dashboard() {
     createProject,
     updateProject,
     deleteProject,
-    uploadPPT,
-    checkJobStatus,
   } = useProject();
 
   // Check if user has access to AI Agent
@@ -90,7 +87,6 @@ export default function Dashboard() {
 
   const [showNewProjectDialog, setShowNewProjectDialog] = useState(false);
   const [showUploadDialog, setShowUploadDialog] = useState(false);
-  const [pptProvider, setPptProvider] = useState('convertapi');
   const [postAssessments,setPostAssessments]=useState(false);
   const postAssessmentsRef=useRef(false);
   const [assessmentProjectId,setAssessmentProjectId]=useState(null);
@@ -102,10 +98,6 @@ export default function Dashboard() {
   const [renameProjectId, setRenameProjectId] = useState(null);
   const [renameProjectName, setRenameProjectName] = useState('');
   const [renameProjectCompanyId, setRenameProjectCompanyId] = useState('');
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [processingJobId, setProcessingJobId] = useState(null);
-  const [processingStatus, setProcessingStatus] = useState('');
-  const fileInputRef = useRef(null);
   const API_URL = getApiUrl();
   const finishPptImport=useCallback(id=>{
     setShowUploadDialog(false);fetchProjects();
@@ -193,50 +185,6 @@ export default function Dashboard() {
       .catch(() => {});
   }, [fetchProjects, API_URL]);
 
-  useEffect(() => {
-    let interval;
-    let errorCount = 0;
-    const MAX_ERRORS = 15; // tolerate ~15s of downtime (polling every 1s)
-    if (processingJobId) {
-      interval = setInterval(async () => {
-        try {
-          const status = await checkJobStatus(processingJobId);
-          errorCount = 0; // reset on success
-          setProcessingStatus(status.message);
-          setUploadProgress(status.progress);
-
-          if (status.status === 'completed') {
-            clearInterval(interval);
-            setProcessingJobId(null);
-            setShowUploadDialog(false);
-            toast.success('PowerPoint imported successfully!');
-            fetchProjects();
-            if (status.result?.projectId) {
-              finishPptImport(status.result.projectId);
-            }
-          } else if (status.status === 'failed') {
-            clearInterval(interval);
-            setProcessingJobId(null);
-            toast.error(`Import failed: ${status.message}`);
-          }
-        } catch (err) {
-          errorCount++;
-          const httpStatus = err.response?.status;
-          if (httpStatus === 502 || httpStatus === 503 || httpStatus === 504) {
-            setProcessingStatus('Servidor reiniciando, aguarde...');
-          }
-          if (errorCount >= MAX_ERRORS) {
-            clearInterval(interval);
-            setProcessingJobId(null);
-            setUploadProgress(0);
-            setProcessingStatus('');
-            toast.error('Servidor indisponivel. Recarregue a pagina e tente novamente.');
-          }
-        }
-      }, 1000);
-    }
-    return () => clearInterval(interval);
-  }, [processingJobId, checkJobStatus, fetchProjects, navigate, finishPptImport]);
 
   const handleCreateProject = async () => {
     if (!newProjectName.trim()) {
@@ -252,37 +200,6 @@ export default function Dashboard() {
       navigate(`/editor/${project.id}`);
     } catch (err) {
       toast.error('Failed to create project');
-    }
-  };
-
-  const handleFileUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.name.toLowerCase().endsWith('.pptx') && !file.name.toLowerCase().endsWith('.ppt')) {
-      toast.error('Please upload a PPT or PPTX file');
-      return;
-    }
-
-    try {
-      setUploadProgress(10);
-      setProcessingStatus('Uploading file...');
-      const result = await uploadPPT(file, undefined, uploadCompanyId || null);
-      setProcessingJobId(result.jobId);
-      setUploadProgress(30);
-      setProcessingStatus('Processing PowerPoint...');
-    } catch (err) {
-      const status = err.response?.status;
-      const detail = err.response?.data?.detail || err.message || 'Erro desconhecido';
-      if (status === 410 || status === 404) {
-        toast.error('O servidor reiniciou durante o upload. Por favor, tente importar novamente.');
-      } else {
-        toast.error(`Falha no upload: ${detail}`);
-      }
-      setUploadProgress(0);
-      setProcessingStatus('');
-      setProcessingJobId(null);
-      setShowUploadDialog(false);
     }
   };
 
@@ -543,58 +460,13 @@ export default function Dashboard() {
               <DialogContent>
                 <DialogHeader>
                   <DialogTitle>Import PowerPoint</DialogTitle>
-                  <DialogDescription>Importe um arquivo .ppt ou .pptx para converter em curso.</DialogDescription>
+                  <DialogDescription>Importe um arquivo .pptx pelo SlideKiln. Para .ppt antigo, salve uma cópia como .pptx antes de importar.</DialogDescription>
                 </DialogHeader>
                 <div className="py-3 max-h-[70vh] overflow-y-auto space-y-3">
-                  {!processingJobId && <label className="block text-sm">Provedor de importação
-                    <select aria-label="Provedor de importação PPT" className="block w-full mt-2 rounded border bg-background p-2" value={pptProvider} onChange={e=>setPptProvider(e.target.value)}>
-                      <option value="convertapi">ConvertAPI — slides como imagens (modo atual)</option>
-                      <option value="slidekiln">SlideKiln — apresentação interativa (PPTX)</option>
-                    </select>
-                  </label>}
-                  <label className="flex gap-2 text-sm border rounded p-3"><input type="checkbox" checked={postAssessments} disabled={!!processingJobId} onChange={e=>{setPostAssessments(e.target.checked);postAssessmentsRef.current=e.target.checked;}}/>Adicionar avaliações ao final após converter — extração ou IA, prévia editável e orçamento antes da IA. Não gera avaliações nem cobra IA ao importar.</label>
-                  {pptProvider === 'slidekiln' ? <>
+                  <p className="text-sm font-semibold">SlideKiln — apresentação interativa (PPTX)</p>
+                  <label className="flex gap-2 text-sm border rounded p-3"><input type="checkbox" checked={postAssessments} onChange={e=>{setPostAssessments(e.target.checked);postAssessmentsRef.current=e.target.checked;}}/>Adicionar avaliações ao final após converter — extração ou IA, prévia editável e orçamento antes da IA. Não gera avaliações nem cobra IA ao importar.</label>
                     <CompanySelector value={uploadCompanyId} onChange={setUploadCompanyId} testIdPrefix="slidekiln-company"/>
                     <SlideKilnImport companyId={uploadCompanyId} onComplete={finishPptImport}/>
-                  </> : <>
-                  {processingJobId ? (
-                    <div className="space-y-4">
-                      <div className="flex items-center gap-3">
-                        <Loader2 className="w-5 h-5 animate-spin text-primary" />
-                        <span>{processingStatus}</span>
-                      </div>
-                      <Progress value={uploadProgress} className="h-2" />
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      <CompanySelector
-                        value={uploadCompanyId}
-                        onChange={setUploadCompanyId}
-                        testIdPrefix="upload-company"
-                      />
-                      <div
-                        className="border-2 border-dashed border-border rounded-xl p-8 text-center cursor-pointer hover:border-primary/50 transition-colors"
-                        onClick={() => fileInputRef.current?.click()}
-                      >
-                        <Upload className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-                        <p className="text-muted-foreground mb-2">
-                          Drag & drop or click to upload
-                        </p>
-                        <p className="text-sm text-muted-foreground">
-                          Supports .ppt and .pptx files
-                        </p>
-                        <input
-                          ref={fileInputRef}
-                          type="file"
-                          accept=".ppt,.pptx"
-                          className="hidden"
-                          onChange={handleFileUpload}
-                          data-testid="file-input"
-                        />
-                      </div>
-                    </div>
-                  )}
-                  </>}
                 </div>
               </DialogContent>
             </Dialog>

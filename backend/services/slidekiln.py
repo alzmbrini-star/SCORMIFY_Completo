@@ -55,7 +55,7 @@ def configured():
 
 def pptx_info(data, filename):
     if not filename.lower().endswith('.pptx'):
-        raise ValueError('SlideKiln aceita somente .pptx. Para .ppt, use o ConvertAPI ou salve como .pptx.')
+        raise ValueError('SlideKiln aceita somente .pptx. Para .ppt antigo, salve uma cópia como .pptx antes de importar.')
     if not data or len(data) > MAX_INPUT:
         raise ValueError('O limite desta integração é 32 MB por PPTX.')
     files = safe_zip(data, total_limit=64 * 1024 * 1024)

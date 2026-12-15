@@ -170,7 +170,7 @@ def test_tutor_explains_approval_module_limit_and_existing_provider():
     from services.creator_guide import topics_for
     topic=next(t for t in topics_for(user()) if t['id']=='import')
     text=' '.join(topic['steps'])
-    for word in ('SlideKiln','ConvertAPI','Super Admin','SLIDEKILN_API_KEY','32 MB','GridFS','Minhas importações recentes','um único bloco','Banco Central','Espaço','sem reconversão'):
+    for word in ('SlideKiln','única opção','Super Admin','SLIDEKILN_API_KEY','32 MB','GridFS','Minhas importações recentes','um único bloco','Banco Central','Espaço','sem reconversão'):
         assert word in text
 
 

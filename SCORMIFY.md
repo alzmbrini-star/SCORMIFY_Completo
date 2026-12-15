@@ -125,7 +125,7 @@ Todos os exports incluem: Tutor IA (opcional), VLibras, gamificação, PDFs e m�
 | **ElevenLabs** | Narração de slides | Chave do usuário |
 | **Leonardo AI** | Imagens premium (6 estilos) | Chave do usuário |
 | **Krea AI** | 11 modelos de imagem curados (Flux, Imagen 4, Ideogram...) | Chave do usuário |
-| **ConvertAPI** | Import de PowerPoint | Chave do usuário |
+| **SlideKiln** | Importação interativa de PPTX com orçamento e confirmação | Chave somente no servidor |
 | **Resend** | E-mails transacionais | Configurada no .env |
 | **Bunny Stream** | Hospedagem de vídeo | Embed do usuário |
 

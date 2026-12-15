@@ -58,7 +58,7 @@ def _make_pptx() -> str:
     d = prs.slides.add_slide(layout)
     d.shapes.title.text = "Slide D"
 
-    f = tempfile.NamedTemporaryFile(delete=False, suffix=".pptx", dir="/tmp")
+    f = tempfile.NamedTemporaryFile(delete=False, suffix=".pptx")
     prs.save(f.name)
     return f.name
 

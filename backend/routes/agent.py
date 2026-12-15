@@ -769,9 +769,14 @@ async def _agent_upload_content_impl(session_id: str, request, file, text, url, 
                 logger.warning(f"python-docx extraction failed: {e}")
                 raise HTTPException(422, f'Não foi possível preservar o DOCX e suas imagens. {str(e)[:250]}') from e
 
-        elif ext in ("pptx", "ppt", "doc"):
-            # Use ConvertAPI for PPT/legacy doc
-            content_text = await _convert_api_extract(file_name, file_bytes, ext)
+        elif ext == "pptx":
+            from services.pptx_text import extract_text
+            try:content_text = await asyncio.to_thread(extract_text, file_bytes)
+            except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+
+        elif ext in ("ppt", "doc"):
+            target = ".pptx" if ext == "ppt" else ".docx"
+            raise HTTPException(422, "Formato legado: salve uma cópia como "+target+" e envie novamente. Para conversão visual, use Import PPT → SlideKiln.")
 
         else:
             content_text = file_bytes.decode("utf-8", errors="ignore")
@@ -825,32 +830,6 @@ async def _agent_upload_content_impl(session_id: str, request, file, text, url, 
         "pdfReady": ext == "pdf" and bool(file_bytes),
         "sourceImageCount": len((document_extraction or {}).get('images', [])),
     }
-
-
-
-async def _convert_api_extract(file_name: str, file_bytes: bytes, ext: str) -> str:
-    """Fallback: use ConvertAPI to extract text from a file."""
-    convert_secret = os.environ.get("CONVERTAPI_SECRET", "")
-    if not convert_secret:
-        return f"[ConvertAPI não configurada - arquivo {file_name} recebido]"
-    try:
-        async with httpx.AsyncClient(timeout=120) as client:
-            files_payload = {"File": (file_name, file_bytes)}
-            resp = await client.post(
-                f"https://v2.convertapi.com/convert/{ext}/to/txt?Secret={convert_secret}",
-                files=files_payload,
-            )
-            if resp.status_code == 200:
-                result = resp.json()
-                text = ""
-                for f_item in result.get("Files", []):
-                    b64 = f_item.get("FileData", "")
-                    if b64:
-                        text += base64.b64decode(b64).decode("utf-8", errors="ignore")
-                return text
-    except Exception as e:
-        logger.warning(f"ConvertAPI text extraction failed: {e}")
-    return f"[Erro ao extrair texto de {file_name}]"
 
 
 

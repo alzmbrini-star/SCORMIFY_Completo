@@ -21,7 +21,7 @@ BASE_URL = os.environ.get('REACT_APP_BACKEND_URL', '').rstrip('/')
 if not BASE_URL:
     raise ValueError("REACT_APP_BACKEND_URL environment variable is required")
 
-# Test project ID with ConvertAPI-imported slides
+# Test project ID with legacy image-imported slides
 TEST_PROJECT_ID = "57d237b2-3636-4ea8-a306-bede62e4fe23"
 TEST_SLIDE_IMAGES = ["slide_001.png", "slide_002.png", "slide_003.png"]
 
