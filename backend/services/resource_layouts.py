@@ -10,6 +10,23 @@ import re
 from bs4 import BeautifulSoup
 
 VERSION = 'study-resources-v1'
+# Presentation only: the accent is assigned by the existing stable item index,
+# so a card keeps its colour after pagination and filtering for review.
+CARD_FILL_PALETTE = {
+    '#2563eb': '#bfdbfe', '#7c3aed': '#ddd6fe', '#087e91': '#a5f3fc',
+    '#05835e': '#a7f3d0', '#c04b08': '#fed7aa',
+}
+CARD_TEXT_COLOR = '#152b47'
+FULL_CARD_STYLE = '<style id="flashcard-full-colors-v1">' + '''
+.resource-cards .resource-card{background:var(--card-fill,#bfdbfe)!important;color:#152b47!important;border-color:var(--accent)!important;box-shadow:0 8px 20px #193b5b20}
+''' + ''.join(
+    f'.resource-cards .resource-card[style*="{accent}"]{{--card-fill:{fill}}}'
+    for accent, fill in CARD_FILL_PALETTE.items()
+) + '''
+.resource-cards .resource-card .flip,.resource-cards .resource-card .front,.resource-cards .resource-card .back,.resource-cards .resource-card .hint,.resource-cards .resource-card .number{color:#152b47!important}
+.resource-cards .resource-card>div>button{background:#ffffffd9!important;color:#152b47!important;border-color:#64748b!important}
+.resource-cards .resource-card .flip:focus-visible,.resource-cards .resource-card>div>button:focus-visible{outline:3px solid #152b47!important;outline-offset:3px}
+</style>'''
 TYPES = {'flashcard', 'reinforcement', 'visual_summary', 'narration'}
 PROMPT = '''CONTRATO DE LAYOUT DOS RECURSOS (qualquer tema): para flashcard,
 reinforcement, visual_summary e narration, inclua resourceLayout no slide:
@@ -101,7 +118,10 @@ function render(){const list=indices();capacity=data.kind==='note'?1:Math.max(1,
 function updateProgress(list,total){if(reviewOnly&&!missed.size){reviewOnly=false;page=0;$('review').textContent='Revisar marcados';render();return;}$('progress').textContent=`Página ${page+1} de ${total} · ${data.items.length} itens`+(data.kind==='cards'?` · ${known.size} dominados · ${missed.size} para revisar`:'');$('review').disabled=missed.size===0}
 $('prev').onclick=()=>{page=Math.max(0,page-1);render()};$('next').onclick=()=>{page++;render()};$('review').onclick=()=>{reviewOnly=!reviewOnly;page=0;$('review').textContent=reviewOnly?'Ver todos':'Revisar marcados';render()};$('restart').onclick=()=>{reviewOnly=false;known.clear();missed.clear();page=0;$('review').textContent='Revisar marcados';render()};addEventListener('resize',()=>{page=0;render()});render()})();
 </script></body></html>'''
-    return template.replace('__DATA__', serialized)
+    document = template.replace('__DATA__', serialized)
+    if data['kind'] == 'cards':
+        document = document.replace('</head>', FULL_CARD_STYLE + '</head>', 1)
+    return document
 
 
 def prepare_resource_slide(slide):

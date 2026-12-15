@@ -6,6 +6,41 @@ from bs4 import BeautifulSoup
 from services.resource_layouts import prepare_resource_slide, render_layout, validate_layout, layout_ready, VERSION
 
 
+def test_whole_card_colours_are_css_only_and_preserve_data_and_behaviour():
+ from services.resource_layouts import FULL_CARD_STYLE, CARD_FILL_PALETTE
+ raw={'kind':'cards','title':'Qualquer tema','items':[{'front':f'Questão {i}','back':f'Explicação {i}'} for i in range(9)]}
+ html=render_layout(raw);doc=BeautifulSoup(html,'html.parser')
+ assert doc.select_one('head #flashcard-full-colors-v1')
+ assert json.loads(doc.select_one('#resource-layout-data').string)['items']==raw['items']
+ assert len(doc.find_all('script'))==2
+ assert 'background:var(--card-fill' in FULL_CARD_STYLE
+ assert '.resource-card .back' in FULL_CARD_STYLE and ':focus-visible' in FULL_CARD_STYLE
+ for accent,fill in CARD_FILL_PALETTE.items():
+  assert f'[style*="{accent}"]{{--card-fill:{fill}}}' in FULL_CARD_STYLE
+ # No new scripting or migration: the original stable item index owns the colour.
+ assert "colors[i%colors.length]" in html
+ assert 'known.add(i);missed.delete(i)' in html
+ assert 'known.delete(i);missed.add(i)' in html
+ assert "face.setAttribute('aria-expanded',face.getAttribute('aria-expanded')!=='true')" in html
+ assert '<script' not in FULL_CARD_STYLE
+
+
+@pytest.mark.parametrize('kind',['flow','note'])
+def test_whole_card_fill_does_not_recolour_other_resource_formats(kind):
+ html=render_layout({'kind':kind,'title':'Tema','items':[{'front':'Etapa','back':'Detalhe'}]})
+ assert 'flashcard-full-colors-v1' not in html
+
+
+def test_all_card_fill_colours_have_accessible_text_contrast():
+ from services.resource_layouts import CARD_FILL_PALETTE, CARD_TEXT_COLOR
+ def luminance(color):
+  rgb=[int(color[i:i+2],16)/255 for i in (1,3,5)]
+  linear=[v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4 for v in rgb]
+  return sum(a*b for a,b in zip(linear,(.2126,.7152,.0722)))
+ for fill in CARD_FILL_PALETTE.values():
+  assert (luminance(fill)+.05)/(luminance(CARD_TEXT_COLOR)+.05)>=7
+
+
 @pytest.mark.parametrize('theme',['Qualificação e auditoria','Panificação artesanal','Manutenção de automóveis','Comunicação em equipe'])
 def test_theme_independent_compilation_preserves_every_item_and_sizes(theme):
  raw={'kind':'cards','title':theme,'items':[{'front':f'{theme} — conceito {i}','back':f'Explicação completa {i}: '+('Texto importante. '*60).rstrip()} for i in range(17)]}
