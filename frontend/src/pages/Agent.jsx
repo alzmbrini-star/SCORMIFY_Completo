@@ -3,6 +3,7 @@ import {agentSlideLabel} from '../utils/agentSlideLabels';
 import {waitForStoryboard} from '../utils/storyboardPolling';
 import PilotModulesPanel,{PilotStoryboardGate} from './Agent/components/PilotModulesPanel';
 import PedagogyReview from './Agent/components/PedagogyReview';
+import StoryboardInventory from './Agent/components/StoryboardInventory';
 import {runCourseAnalysis, courseAnalysisError} from '../utils/courseAnalysisTransport';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
@@ -1594,6 +1595,7 @@ export default function Agent() {
               {mode === 'create' && currentStep === 2 && <ConfigPanel config={config} setConfig={setConfig} analysis={analysis} loading={loading} onGenerate={handleGenerateStructure} templates={templates} selectedTemplate={selectedTemplate} setSelectedTemplate={setSelectedTemplate} designTemplates={designTemplates} selectedDesignTemplate={selectedDesignTemplate} setSelectedDesignTemplate={setSelectedDesignTemplate} sessionId={sessionId} onReuseInFilm={()=>{setStorytellingFilmSeed({title:String(config.title||analysis?.title||'Filme educativo').slice(0,160),audience:String(config.audience||'Adultos em treinamento').slice(0,300),goal:String(config.objectives||config.description||analysis?.summary||'Compreender e aplicar os conceitos do tema.').slice(0,1000),context:config.storytellingContext||''});setShowFilmStudio(true);}} />}
               {mode === 'create' && currentStep === 3 && <StructurePanel structure={structure} loading={loading} onApprove={handleGenerateStoryboard} progressMsg={storyboardProgressMsg} sessionId={sessionId} pilot={pilotMeta} />}
               {mode === 'create' && currentStep === 3 && structure && <Button disabled={loading} onClick={()=>handleGenerateStoryboard(true)} data-testid="recover-storyboard-without-ai">Recuperar Storyboard salvo — sem IA ou novas cobranças</Button>}
+              {mode === 'create' && [3,4].includes(currentStep) && structure && <StoryboardInventory sessionId={sessionId}/>}
               {mode === 'create' && currentStep === 3 && structure?.didacticMode && <DidacticOrganizationReview sessionId={sessionId} structure={structure} onSaved={value=>{setStructure(value);setStoryboard(null);}} />}
               {mode === 'create' && [3,4].includes(currentStep) && structure && <PedagogyReview sessionId={sessionId} structure={structure} pilot={pilotMeta} onSaved={value=>{setStructure(value);setStoryboard(null);setCurrentStep(3);}}/>}
               {mode === 'create' && currentStep === 4 && <StoryboardPanel storyboard={storyboard} loading={loading} onApprove={handleApproveStoryboard} onSubmitForApproval={handleSubmitForApproval} config={config} setConfig={setConfig} sessionId={sessionId} companies={companiesList} onDidacticPrepared={setStoryboard} />}

@@ -1,0 +1,32 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import StoryboardInventory from './StoryboardInventory';
+jest.mock('../../../contexts/AuthContext',()=>({authHeaders:()=>({'X-Test-Auth':'owner'})}));
+jest.mock('../../../utils/apiUrl',()=>({getApiUrl:()=>''}));
+jest.mock('../../../components/ui/dialog',()=>({Dialog:({open,children})=>open?<div role="dialog">{children}</div>:null,DialogContent:({children})=><div>{children}</div>,DialogTitle:({children})=><h2>{children}</h2>,DialogDescription:({children})=><p>{children}</p>}));
+globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+let root,container;
+beforeEach(()=>{container=document.createElement('div');document.body.appendChild(container);root=createRoot(container);global.fetch=jest.fn();});
+afterEach(()=>{act(()=>root.unmount());container.remove();});
+const button=text=>Array.from(container.querySelectorAll('button')).find(el=>el.textContent===text);
+const result={totalSlides:15,totalBatches:10,reusableBatches:0,missingBatches:10,reviewBatches:0,
+ rows:[{batch:1,status:'missing',slides:[{number:1,title:'Conteúdo preservado'}]}],
+ quote:{complete:true,brl:28.25,maximumCalls:12,model:'gpt-4o',basis:'Sem retries ou imagens',issues:[],exchange:{available:true,rate:5.7407,asOfDate:'2026-12-11',source:'BCB'}},notice:'Somente leitura'};
+test('only explicit authenticated GET; closing never approves or generates',async()=>{
+ global.fetch.mockResolvedValue({ok:true,json:async()=>result});
+ await act(async()=>root.render(<StoryboardInventory sessionId="draft"/>));
+ expect(fetch).not.toHaveBeenCalled();
+ await act(async()=>button('Consultar lotes salvos e orçamento — sem gerar').click());
+ expect(fetch).toHaveBeenCalledTimes(1);
+ expect(fetch).toHaveBeenCalledWith('/api/agent/sessions/draft/storyboard-inventory',{method:'GET',headers:{'X-Test-Auth':'owner'}});
+ expect(container.textContent).toContain('28,25');expect(container.textContent).toContain('10 faltantes');
+ await act(async()=>button('Fechar sem gerar').click());
+ expect(container.querySelector('[role="dialog"]')).toBeNull();expect(fetch).toHaveBeenCalledTimes(1);
+});
+test('failure does not retry or switch to generation',async()=>{
+ global.fetch.mockResolvedValue({ok:false,json:async()=>({detail:'Acesso negado'})});
+ await act(async()=>root.render(<StoryboardInventory sessionId="draft"/>));
+ await act(async()=>button('Consultar lotes salvos e orçamento — sem gerar').click());
+ expect(container.querySelector('[role="alert"]').textContent).toBe('Acesso negado');
+ expect(fetch).toHaveBeenCalledTimes(1);
+});

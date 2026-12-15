@@ -1,0 +1,90 @@
+import copy
+import hashlib
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+import pytest
+from fastapi import APIRouter,HTTPException
+from services.storyboard_inventory import inventory,planned_batches
+from services.storyboard_jobs import input_fingerprint
+
+FX={'available':True,'rate':5.7407,'asOfDate':'2026-12-11','source':'BCB'}
+def session():
+    types=['content','scenario','content','quiz','content','game','content','quiz','flashcard','content','case_study','quiz','content','simulator','summary']
+    return {'id':'draft','contentText':'Base preservada','config':{},'structure':{'modules':[{'title':'M','slides':[{'id':str(i),'type':t,'title':'Tela '+str(i)} for i,t in enumerate(types)]}]}}
+def database(s,docs=None,run=None):
+    docs=docs or {}
+    async def find(query,*args):
+        value=docs.get(query['_id'])
+        return copy.deepcopy(value) if value and all(value.get(k)==v for k,v in query.items()) else None
+    return SimpleNamespace(agent_storyboard_runs=SimpleNamespace(find_one=AsyncMock(return_value=run)),
+        agent_storyboard_batches=SimpleNamespace(find_one=AsyncMock(side_effect=find)))
+def key(s,index):
+    fp=input_fingerprint(s['contentText'],s['structure'],s['config'])
+    return hashlib.sha256((s['id']+':'+fp+':'+str(index)).encode()).hexdigest()
+
+@pytest.mark.asyncio
+async def test_exact_batches_zero_writes_no_provider_and_full_quote(monkeypatch):
+    from services import ai_agent
+    monkeypatch.setattr(ai_agent,'_new_chat',lambda *a,**k:pytest.fail('No provider access'))
+    s=session();before=copy.deepcopy(s)
+    result=await inventory(database(s),s,FX)
+    assert s==before
+    assert (result['totalSlides'],result['totalBatches'],result['missingBatches'])==(15,10,10)
+    assert result['quote']['maximumCalls']==12
+    assert result['quote']['brl']==28.25 and result['quote']['complete']
+    assert result['readOnly'] and not result['generated'] and not result['approved']
+    assert 'response' not in str(result)
+
+@pytest.mark.asyncio
+async def test_saved_and_received_are_never_quoted_as_paid_replacements():
+    s=session();ident=key(s,1)
+    _,batches=planned_batches(s['structure'])
+    saved={'_id':ident,'sessionId':'draft','sourceIds':[v['id'] for v in batches[0]],'slides':copy.deepcopy(batches[0])}
+    for slide in saved['slides']:
+        slide['elements']=[{'type':'text','content':'Reconhecer as emoções permite fazer uma pausa, observar os sinais e escolher uma resposta consciente antes de agir.'}]
+    candidate_id=key(s,2)+':candidate'
+    candidate={'_id':candidate_id,'sessionId':'draft','response':'PRIVATE GENERATED RESPONSE'}
+    result=await inventory(database(s,{ident:saved,candidate_id:candidate}),s,FX)
+    assert result['reusableBatches']==1 and result['reviewBatches']==1 and result['missingBatches']==8
+    assert not result['quote']['complete'] and result['quote']['brl'] is None
+    assert result['quote']['maximumCalls']==10
+    assert 'PRIVATE GENERATED' not in str(result)
+
+@pytest.mark.asyncio
+async def test_invalid_saved_batch_blocks_quote_without_mutating_or_relabeling():
+    s=session();ident=key(s,1)
+    saved={'_id':ident,'sessionId':'draft','sourceIds':['wrong'],'slides':[]}
+    before=copy.deepcopy(saved)
+    result=await inventory(database(s,{ident:saved}),s,FX)
+    assert result['rows'][0]['status']=='review_required' and saved==before
+    assert result['quote']['brl'] is None
+
+@pytest.mark.asyncio
+async def test_incompatible_cache_is_not_reused_and_unpriced_model_blocks():
+    s=session();ident=key(s,1)
+    doc={'_id':ident,'sessionId':'somebody_else','sourceIds':[],'slides':[]}
+    result=await inventory(database(s,{ident:doc},run={'fingerprint':'older','cacheKey':'older'}),s,FX,model='unsupported')
+    assert result['missingBatches']==10 and result['quote']['brl'] is None
+
+@pytest.mark.asyncio
+async def test_no_exchange_or_active_run_does_not_present_final_price():
+    from services.storyboard_jobs import utcnow
+    from datetime import timedelta
+    s=session();run={'status':'running','leaseUntil':utcnow()+timedelta(seconds=60)}
+    result=await inventory(database(s,run=run),s,{'available':False})
+    assert result['quote']['brl'] is None and len(result['quote']['issues'])==2
+
+@pytest.mark.asyncio
+async def test_owner_access_is_checked_before_any_inventory_or_exchange(monkeypatch):
+    from routes import agent,storyboard_inventory as route
+    monkeypatch.setattr(agent,'_owned_diagnostic_session',AsyncMock(side_effect=HTTPException(403,'Acesso negado')))
+    router=APIRouter();inspect=route.register(router)
+    assert router.routes[0].methods=={'GET'}
+    with pytest.raises(HTTPException) as err:await inspect('draft',{'user_id':'other'})
+    assert err.value.status_code==403
+    assert any(dep.call==route.require_agent_access for dep in router.routes[0].dependant.dependencies)
+
+def test_tutor_explains_readonly_and_cost_envelope():
+    from services.creator_guide import GUIDE
+    text=' '.join(next(v for v in GUIDE if v['id']=='storyboard-inventory')['steps'])
+    assert 'não reserva orçamento' in text and 'três etapas' in text and 'tributos' in text

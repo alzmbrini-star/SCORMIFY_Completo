@@ -1222,6 +1222,10 @@ async def recover_storyboard_no_ai(session_id: str, user: dict = Depends(require
     return await agent_generate_storyboard(session_id, None, force=False, reuse_only=True, user=user)
 
 
+from routes.storyboard_inventory import register as _register_storyboard_inventory
+_register_storyboard_inventory(router)
+
+
 def _simulator_diagnostic_sink(database, session):
     """Store generated source privately, never in logs or public project assets."""
     def save(record):
