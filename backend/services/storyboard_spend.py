@@ -5,25 +5,42 @@ from decimal import Decimal
 class StoryboardSpendBudget:
     no_media=True
     preserve_declared_types=True
-    def __init__(self,approval,record,result_record):
+    def __init__(self,approval,record,result_record,lookup=None):
         self.approval=approval;self.record=record;self.result_record=result_record
         self.batch=None;self.simulator=False;self.failed=False;self.operations=set();self.batch_stages=set()
+        self.lookup=lookup
     def enter_batch(self,index,source):
         self.check();self.batch=index;self.simulator=any(s.get('type')=='simulator' for s in source);self.batch_stages=set()
         if index not in self.approval['missingBatches']:
             self.failed=True;raise ValueError('Este lote não faz parte dos faltantes aprovados; nenhum envio autorizado.')
         self.plan=next((p for p in self.approval['quote']['dispatchPlan'] if p['batch']==index),None)
+        self.prior_stages={d['stage'] for d in self.approval.get('dispatches',[]) if d.get('batch')==index}
         if self.plan is None and not all(s.get('sourceImageOnly') for s in source):
             self.failed=True;raise ValueError('Lote sem provisão específica; nenhum envio autorizado.')
     def check(self):
         if self.failed:raise ValueError('Execução protegida interrompida. Sem novas chamadas ou repetição automática.')
+    def stage(self,op):
+        return re.sub(r'-\d+(?=-|$)','',op) if self.simulator else 'single-text-stage'
+    def cached(self,op,provider,model):
+        self.check()
+        if self.batch is None or provider!='openai' or model!='gpt-4o':return False,None
+        stage=self.stage(op)
+        operation=hashlib.sha256(f'{self.batch}:{stage}'.encode()).hexdigest()
+        if operation not in self.approval.get('operations',[]):return False,None
+        if stage in self.batch_stages:
+            self.failed=True;raise ValueError('Etapa já consultada nesta retomada; não haverá nova tentativa.')
+        saved=self.lookup(operation) if self.lookup else None
+        if not isinstance(saved,str):
+            self.failed=True;raise ValueError('Etapa já enviada sem resposta recuperável. Reenvio bloqueado.')
+        self.batch_stages.add(stage)
+        return True,saved
     def reserve(self,op,provider,model,messages,max_tokens,request_metadata=None):
         import tiktoken
         self.check()
         # A regular batch has exactly one authorized send. Simulator stages have
         # distinct semantic suffixes, but attempt numbers never authorize retries.
-        stage=re.sub(r'-\d+(?=-|$)','',op) if self.simulator else 'single-text-stage'
-        if self.batch is None or not self.plan or stage in self.batch_stages or len(self.batch_stages)>=self.plan['maximumStages']:
+        stage=self.stage(op)
+        if self.batch is None or not self.plan or stage in self.batch_stages or stage in self.prior_stages or len(self.prior_stages|self.batch_stages)>=self.plan['maximumStages']:
             self.failed=True;raise ValueError('Etapa já enviada ou quantidade de etapas excedida. Nenhuma chamada repetida.')
         if provider!='openai' or model!='gpt-4o':
             self.failed=True;raise ValueError('Somente texto GPT-4o está autorizado; mídias e outras modalidades bloqueadas.')
@@ -85,3 +102,10 @@ def callbacks(database,session_id,approval,run_id,structure=None):
             'sessionId':session_id,'ownerId':approval['ownerId'],'approvalId':approval['id'],
             'operation':operation,'response':text}},upsert=True)
     return record,received
+
+def lookup_callback(database,session_id,approval):
+    def lookup(operation):
+        saved=database.agent_storyboard_dispatches.find_one({'_id':approval['id']+':'+operation,
+            'sessionId':session_id,'ownerId':approval['ownerId'],'approvalId':approval['id']},{'response':1})
+        return saved.get('response') if saved else None
+    return lookup

@@ -44,6 +44,8 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
     config=original.get('config') or {}
     source=original.get('structure') or {}
     fingerprint=input_fingerprint(original.get('contentText',''),source,config)
+    approval=original.get('storyboardSpendApproval') or {}
+    matching=approval.get('fingerprint')==fingerprint and approval.get('ownerId')==original.get('userId')
     structure=plan_storytelling(normalize_structure_language(source,config),config)
     flat,batches=planned_batches(structure)
     if not flat:raise ValueError('A estrutura não contém slides para consultar.')
@@ -71,6 +73,8 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
             if candidate is not None:
                 # Never quote a paid replacement for an existing response without review.
                 row.update(status='response_saved_review',reason='Resposta recebida preservada; revisar sem reenvio pago.')
+            elif matching and any(d.get('batch')==index for d in approval.get('dispatches',[])):
+                row.update(status='response_saved_review',reason='Etapa já enviada; recuperar a resposta salva sem repetir o envio. Sem resposta recuperável, a retomada será bloqueada.')
         offset+=len(batch)
         rows.append(row)
     missing=[r for r in rows if r['status']=='missing']
@@ -110,7 +114,13 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
            'tariffSource':'https://developers.openai.com/api/docs/models/gpt-4o',
            'basis':'Provisão máxima: uma tentativa por etapa, até 16.000 tokens de saída. Conteúdo usa o limite de entrada calculado do material; simulador reserva até 100.000 tokens por etapa e inclui planejamento, composição e revisão (até quatro etapas no Guiado/Avançado). Quadros locais da prévia podem ser analisados na revisão; não são imagens geradas por IA. Sem retries, geração de imagens, áudio, vídeo ou conclusão dos cenários. Não inclui tributos e variação cambial; não é fatura nem aprovação. Os limites devem ser impostos antes do envio.'}
     revision=hashlib.sha256(json.dumps({'fingerprint':fingerprint,'cache':cache,'rows':rows,'quote':quote},sort_keys=True,default=str).encode()).hexdigest()
+    execution=None
+    if matching and approval.get('consumedAt'):
+        reserved=Decimal(approval.get('reservedMicroUsd',0))/1000000*Decimal(str(approval['quote']['exchange']['rate']))
+        execution={'approvalId':approval['id'],'consumed':True,'ceilingBrl':approval['ceilingBrl'],
+            'reservedCalls':approval.get('reservedCalls',0),'reservedBrl':float(reserved.quantize(Decimal('.01'),rounding=ROUND_CEILING)),
+            'canResume':not run_is_live(run) and session.get('step')=='structured' and not session.get('projectId') and reusable<len(rows)}
     return {'sessionId':session['id'],'inputFingerprint':fingerprint,'readOnly':True,'structurePreserved':True,'totalSlides':len(flat),
             'totalBatches':len(rows),'reusableBatches':reusable,'missingBatches':len(missing),'reviewBatches':review,
-            'rows':rows,'quote':quote,'revision':revision,'generated':False,'approved':False,
+            'rows':rows,'quote':quote,'revision':revision,'generated':False,'approved':False,'execution':execution,
             'notice':'Consulta somente de leitura. Não reserva saldo, não renova execuções e não chama IA. Tentativas anteriores não são faturadas novamente nesta consulta; eventual custo anterior não é estorno.'}

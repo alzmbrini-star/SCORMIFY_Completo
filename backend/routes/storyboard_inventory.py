@@ -56,4 +56,8 @@ def register(router):
     async def start(session_id:str,data:StartStoryboardSpend,user:dict=Depends(require_agent_access)):
         from routes.agent import agent_generate_storyboard
         return await agent_generate_storyboard(session_id,None,user=user,budget_approval_id=data.approvalId)
+    @router.post('/agent/sessions/{session_id}/resume-storyboard-budgeted')
+    async def resume(session_id:str,data:StartStoryboardSpend,user:dict=Depends(require_agent_access)):
+        from routes.agent import agent_generate_storyboard
+        return await agent_generate_storyboard(session_id,None,user=user,budget_approval_id=data.approvalId,budget_resume=True)
     return inspect

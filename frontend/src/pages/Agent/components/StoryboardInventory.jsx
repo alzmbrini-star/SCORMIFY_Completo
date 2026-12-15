@@ -25,6 +25,14 @@ export default function StoryboardInventory({sessionId,onStarted}){
    setConsent(false);setOpen(false);await onStarted();
   }catch(e){setError(e.message);setConsent(false)}finally{lock.current=false;setBusy(false)}
  }
+ async function resume(){
+  if(lock.current||!data?.execution?.canResume||!onStarted)return;lock.current=true;setBusy(true);setError('');
+  try{
+   const response=await fetch(getApiUrl()+'/api/agent/sessions/'+sessionId+'/resume-storyboard-budgeted',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({approvalId:data.execution.approvalId})});
+   const result=await response.json();if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Retomada bloqueada. Nenhum reenvio automático.');
+   setOpen(false);await onStarted();
+  }catch(e){setError(e.message)}finally{lock.current=false;setBusy(false)}
+ }
  return <><button type="button" onClick={inspect} disabled={busy} className="border border-cyan-600 rounded p-3" data-testid="storyboard-inventory">Consultar lotes salvos e orçamento — sem gerar</button>
   <Dialog open={open} onOpenChange={setOpen}><DialogContent className="!max-w-[1100px] !w-[94vw] max-h-[90vh] overflow-y-auto min-w-0">
    <div className="pr-8"><DialogTitle>Inventário e orçamento do Storyboard</DialogTitle><DialogDescription>Somente leitura. Não altera a estrutura, não reserva saldo e não inicia IA.</DialogDescription></div>
@@ -32,12 +40,13 @@ export default function StoryboardInventory({sessionId,onStarted}){
    {data&&<><p>{data.totalSlides} slides · {data.totalBatches} lotes: {data.reusableBatches} aproveitáveis, {data.missingBatches} faltantes e {data.reviewBatches} para revisão.</p>
     <section aria-label="Orçamento somente dos lotes faltantes" className="border rounded p-4 space-y-3">
      <h3 className="font-semibold">{data.quote.complete?'Provisão máxima dos lotes faltantes':'Orçamento incompleto · não aprovar geração'}</h3><strong className="text-xl">{brl(data.quote.brl)}</strong>
-     <p>Até {data.quote.maximumCalls} chamadas de texto · modelo {data.quote.model}. Nenhum gasto aprovado.</p><p className="text-sm">{data.quote.basis}</p>
+     <p>Até {data.quote.maximumCalls} chamadas de texto · modelo {data.quote.model}. Esta consulta não aprova gastos.</p><p className="text-sm">{data.quote.basis}</p>
      {data.quote.issues.map((issue,i)=><p role="status" key={i} className="text-amber-200">{issue}</p>)}
      <p className="text-xs">{data.quote.exchange.available?`Câmbio: ${data.quote.exchange.rate} R$/US$ · ${data.quote.exchange.asOfDate} · ${data.quote.exchange.source}`:'Cotação indisponível'}</p>
     </section>
     <ol className="space-y-2">{data.rows.map(row=><li key={row.batch} className="border rounded p-3"><strong>Lote {row.batch} · {labels[row.status]}</strong><p>{row.slides.map(s=>`${s.number}. ${s.title}`).join(' · ')}</p>{row.reason&&<p className="text-amber-200">{row.reason}</p>}</li>)}</ol><p className="text-sm">{data.notice}</p></>}
-   {onStarted&&data?.quote.complete&&data.missingBatches>0&&<section className="border border-amber-600 rounded p-4 space-y-3" aria-label="Aprovação separada da geração protegida"><h3>Executar somente os faltantes · aprovação separada</h3><p>A consulta acima não gera. Este controle autoriza uma única execução com reserva antes de cada envio, sem repetições e sem gerar mídias. Uma falha pode ter custo; os resultados recebidos ficam salvos e não são reenviados automaticamente.</p><label>Teto em reais<input aria-label="Teto do Storyboard em reais" value={ceiling} onChange={e=>{setCeiling(e.target.value);setConsent(false)}} inputMode="decimal" className="block border bg-slate-900 p-2"/></label><label className="flex gap-2"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>Autorizo somente os lotes faltantes dentro deste teto, sem repetir chamadas ou gerar mídias.</label><button type="button" disabled={busy||!consent||!ceiling} onClick={start} className="border border-amber-600 rounded p-3">Aprovar teto e gerar somente faltantes</button></section>}
+   {data?.execution?.consumed&&<section className="border rounded p-4 space-y-3"><h3>Aprovação existente · teto {brl(data.execution.ceilingBrl)}</h3><p>{data.execution.reservedCalls} etapas reservadas · provisão acumulada {brl(data.execution.reservedBrl)} (não é fatura). A retomada mantém os mesmos contadores, reaproveita respostas recebidas e só envia etapas ainda não executadas. Sem mídias ou repetições.</p>{onStarted&&data.execution.canResume&&<button type="button" disabled={busy} onClick={resume} className="border border-cyan-500 rounded p-3">Retomar aprovação existente — sem repetir envios</button>}</section>}
+   {onStarted&&data?.quote.complete&&!data?.execution?.consumed&&data.missingBatches>0&&<section className="border border-amber-600 rounded p-4 space-y-3" aria-label="Aprovação separada da geração protegida"><h3>Executar somente os faltantes · aprovação separada</h3><p>A consulta acima não gera. Este controle autoriza uma única execução com reserva antes de cada envio, sem repetições e sem gerar mídias. Uma falha pode ter custo; os resultados recebidos ficam salvos e não são reenviados automaticamente.</p><label>Teto em reais<input aria-label="Teto do Storyboard em reais" value={ceiling} onChange={e=>{setCeiling(e.target.value);setConsent(false)}} inputMode="decimal" className="block border bg-slate-900 p-2"/></label><label className="flex gap-2"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>Autorizo somente os lotes faltantes dentro deste teto, sem repetir chamadas ou gerar mídias.</label><button type="button" disabled={busy||!consent||!ceiling} onClick={start} className="border border-amber-600 rounded p-3">Aprovar teto e gerar somente faltantes</button></section>}
    <div className="sticky bottom-0 bg-slate-950 py-3 flex justify-end"><button type="button" onClick={()=>setOpen(false)} className="border rounded px-4 py-2">Fechar sem gerar</button></div>
   </DialogContent></Dialog></>;
 }

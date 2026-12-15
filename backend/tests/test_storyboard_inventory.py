@@ -8,6 +8,19 @@ from services.storyboard_inventory import inventory,planned_batches
 from services.storyboard_jobs import input_fingerprint
 
 FX={'available':True,'rate':5.7407,'asOfDate':'2026-12-11','source':'BCB'}
+
+@pytest.mark.asyncio
+async def test_sent_stage_uses_original_approval_not_new_quote_and_no_private_response():
+    s=session();s['userId']='u';s['step']='structured'
+    s['storyboardSpendApproval']={'id':'old-approval','ownerId':'u','fingerprint':input_fingerprint(s['contentText'],s['structure'],s['config']),
+        'consumedAt':'then','ceilingBrl':'28.25','reservedCalls':1,'reservedMicroUsd':410000,
+        'quote':{'exchange':FX},'dispatches':[{'batch':9,'stage':'rules','response':'DO NOT EXPOSE'}]}
+    before=copy.deepcopy(s);result=await inventory(database(s),s,FX)
+    assert s==before and result['rows'][8]['status']=='response_saved_review'
+    assert result['execution']['approvalId']=='old-approval' and result['execution']['canResume']
+    assert result['execution']['reservedBrl']==2.36 and result['execution']['reservedCalls']==1
+    assert not result['quote']['complete'] and result['quote']['maximumCalls']==9
+    assert 'DO NOT EXPOSE' not in str(result)
 def session():
     types=['content','scenario','content','quiz','content','game','content','quiz','flashcard','content','case_study','quiz','content','simulator','summary']
     return {'id':'draft','contentText':'Base preservada','config':{},'structure':{'modules':[{'title':'M','slides':[{'id':str(i),'type':t,'title':'Tela '+str(i)} for i,t in enumerate(types)]}]}}

@@ -47,3 +47,17 @@ test('spending requires separate checkbox and uses dedicated protected routes ex
  expect(fetch.mock.calls[2][0]).toBe('/api/agent/sessions/draft/generate-storyboard-budgeted');
  expect(started).toHaveBeenCalledTimes(1);
 });
+
+test('resume keeps original approval and never creates another budget',async()=>{
+ const started=jest.fn(async()=>{});
+ global.fetch.mockResolvedValueOnce({ok:true,json:async()=>({...result,execution:{consumed:true,canResume:true,approvalId:'old',ceilingBrl:'28.25',reservedCalls:9,reservedBrl:12.23}})})
+  .mockResolvedValueOnce({ok:true,json:async()=>({status:'processing'})});
+ await act(async()=>root.render(<StoryboardInventory sessionId="draft" onStarted={started}/>));
+ await act(async()=>button('Consultar lotes salvos e orçamento — sem gerar').click());
+ expect(button('Aprovar teto e gerar somente faltantes')).toBeUndefined();
+ await act(async()=>button('Retomar aprovação existente — sem repetir envios').click());
+ expect(fetch).toHaveBeenCalledTimes(2);
+ expect(fetch.mock.calls[1][0]).toBe('/api/agent/sessions/draft/resume-storyboard-budgeted');
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({approvalId:'old'});
+ expect(started).toHaveBeenCalledTimes(1);
+});

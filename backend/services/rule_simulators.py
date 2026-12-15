@@ -433,9 +433,15 @@ def validate_rules(raw, budget=SEARCH_BUDGET):
             if texts.get(key) is None or isinstance(texts.get(key),str) and not texts[key].strip():texts[key]=value
     spec = {k:_text(texts.get(k),limit,k) for k,limit in (
         ('title',120),('subtitle',240),('mission',500),('briefing',1800),('courseConnection',800),('debrief',800))}
-    if raw.get('layout') not in {'workbench','conversation','process'}: raise ValueError('Layout inválido')
+    layout=raw.get('layout')
+    # The scene compositor and the rules shell have distinct presentation names.
+    # Accept an explicitly authored compositor label in the wrong presentation
+    # slot, without changing variables, actions, conditions or outcomes.
+    if layout in {'scene-led','split','immersive','instruments'} and (raw.get('experience') or {}).get('composition')==layout:
+        layout='process' if demo else 'workbench'
+    if layout not in {'workbench','conversation','process'}: raise ValueError('Layout inválido')
     if demo:spec['didacticMode']=PROCESS_DEMO
-    spec['layout'] = raw['layout']; spec['maxSteps'] = _int(raw.get('maxSteps'),1 if demo else 6,24)
+    spec['layout'] = layout; spec['maxSteps'] = _int(raw.get('maxSteps'),1 if demo else 6,24)
     rows = raw.get('variables')
     if not isinstance(rows,list) or not (1 if demo else 3) <= len(rows) <= 10: raise ValueError('Quantidade de variáveis inválida')
     variables=[]; ids=set()

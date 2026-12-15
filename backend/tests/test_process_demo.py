@@ -17,6 +17,16 @@ def process_demo():
 
 
 class ProcessDemo(unittest.TestCase):
+    def test_matching_composition_is_read_as_presentation_not_engine_layout(self):
+        raw=process_demo();raw['layout']='scene-led';raw['experience']={'composition':'scene-led'}
+        before=copy.deepcopy(raw);data=validate_rules(raw)
+        self.assertEqual(raw,before);self.assertEqual(data['layout'],'process')
+        self.assertEqual(data['actions'],validate_rules(process_demo())['actions'])
+        self.assertEqual(data['goal'],raw['goal'])
+        for invalid in ('unknown','split'):
+            raw['layout']=invalid
+            with self.assertRaises(ValueError):validate_rules(raw)
+
     def test_missing_demo_feedback_reuses_authored_description_without_changing_rules(self):
         raw=process_demo();before=copy.deepcopy(raw)
         raw['actions'][0].pop('feedback')

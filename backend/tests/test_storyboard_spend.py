@@ -29,6 +29,41 @@ def test_simulator_distinct_first_pass_stages_and_cap():
  with pytest.raises(ValueError):reserve(b,'sim-extra-0')
  assert b.record.call_count==4
 
+@pytest.mark.asyncio
+async def test_resume_replays_received_text_without_sdk_or_resetting_counters(monkeypatch):
+ import hashlib,litellm
+ from emergentintegrations.llm.chat import LlmChat,UserMessage
+ send=AsyncMock();monkeypatch.setattr(litellm,'acompletion',send)
+ a=approval();op=hashlib.sha256(b'2:sim-rules').hexdigest()
+ a.update(operations=[op],dispatches=[{'batch':2,'stage':'sim-rules'}],reservedCalls=1,reservedMicroUsd=410000)
+ b=StoryboardSpendBudget(a,Mock(),Mock(),lambda key:'saved-rules' if key==op else None)
+ b.enter_batch(2,[{'type':'simulator'}]);token=active_pilot_budget.set(b)
+ try:assert await LlmChat('fake','sim-rules-0').with_model('openai','gpt-4o').send_message(UserMessage('Same inputs'))=='saved-rules'
+ finally:active_pilot_budget.reset(token)
+ send.assert_not_called();b.record.assert_not_called();b.result_record.assert_not_called()
+ assert a['reservedCalls']==1 and a['reservedMicroUsd']==410000
+ for stage in ('guided-plan','guided-scene','guided-review'):reserve(b,'sim-'+stage+'-0')
+ assert b.record.call_count==3
+ with pytest.raises(ValueError):reserve(b,'sim-extra-0')
+
+def test_previously_sent_without_response_fails_closed():
+ import hashlib
+ a=approval();a['operations']=[hashlib.sha256(b'2:sim-rules').hexdigest()]
+ a['dispatches']=[{'batch':2,'stage':'sim-rules'}]
+ b=StoryboardSpendBudget(a,Mock(),Mock(),lambda key:None);b.enter_batch(2,[{'type':'simulator'}])
+ with pytest.raises(ValueError,match='sem resposta'):b.cached('sim-rules-0','openai','gpt-4o')
+ b.record.assert_not_called()
+
+@pytest.mark.asyncio
+async def test_resume_route_uses_existing_approval_and_explicit_resume_flag(monkeypatch):
+ from routes import storyboard_inventory,agent
+ from fastapi import APIRouter
+ router=APIRouter();storyboard_inventory.register(router)
+ endpoint=next(r.endpoint for r in router.routes if r.path.endswith('/resume-storyboard-budgeted'))
+ invoke=AsyncMock();monkeypatch.setattr(agent,'agent_generate_storyboard',invoke)
+ await endpoint('s',storyboard_inventory.StartStoryboardSpend(approvalId='a'*36),{'user_id':'u'})
+ invoke.assert_awaited_once_with('s',None,user={'user_id':'u'},budget_approval_id='a'*36,budget_resume=True)
+
 @pytest.mark.parametrize('kwargs',[{'model':'other'},{'provider':'gemini'},{'max_tokens':16001},{'messages':[{'content':'x '*150000}]}])
 def test_unapproved_request_is_blocked_before_record_or_sdk(kwargs):
  b=budget();b.enter_batch(1,[{'type':'content'}])

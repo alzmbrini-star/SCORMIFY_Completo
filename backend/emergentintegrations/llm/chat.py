@@ -165,6 +165,14 @@ class LlmChat:
         return str(content)
 
     async def send_message(self, message: UserMessage) -> str:
+        from services.agent_pilot_budget import active_pilot_budget
+        budget=active_pilot_budget.get()
+        if hasattr(budget,'cached'):
+            found,text=budget.cached(self.session_id,self.provider,self.model)
+            if found:
+                self._history.append({'role':'user','content':self._user_content(message)})
+                self._history.append({'role':'assistant','content':text})
+                return text
         response = await self._completion(message)
         text = self._message_text(response)
         self._history.append({"role": "user", "content": self._user_content(message)})
