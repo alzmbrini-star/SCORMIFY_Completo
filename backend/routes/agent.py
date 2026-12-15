@@ -1216,6 +1216,12 @@ async def agent_generate_storyboard(session_id: str, background_tasks: Backgroun
     return {"status": "processing", "message": "Storyboard being generated..."}
 
 
+@router.post('/agent/sessions/{session_id}/recover-storyboard-no-ai')
+async def recover_storyboard_no_ai(session_id: str, user: dict = Depends(require_agent_access)):
+    """Dedicated path fails closed on older servers that ignore unknown query flags."""
+    return await agent_generate_storyboard(session_id, None, force=False, reuse_only=True, user=user)
+
+
 def _simulator_diagnostic_sink(database, session):
     """Store generated source privately, never in logs or public project assets."""
     def save(record):

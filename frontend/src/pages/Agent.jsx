@@ -804,7 +804,7 @@ export default function Agent() {
 
       setStoryboardProgressMsg('Iniciando geração do storyboard...');
       addChatMsg('agent', reuseOnly ? 'Recuperando somente respostas e lotes salvos, sem chamadas de IA. Se faltar um lote, a recuperação será interrompida sem gerar.' : 'Criando storyboard detalhado. Lotes concluídos ficam salvos para retomada; cursos extensos e atividades interativas podem levar mais tempo.');
-      const res = await fetch(`${API}/api/agent/sessions/${sessionId}/generate-storyboard${reuseOnly?'?reuse_only=true':''}`, { method: 'POST', headers: authHeaders() });
+      const res = await fetch(`${API}/api/agent/sessions/${sessionId}/${reuseOnly?'recover-storyboard-no-ai':'generate-storyboard'}`, { method: 'POST', headers: authHeaders() });
       if (!res.ok) {const detail=await res.json().catch(()=>({}));throw new Error(detail.detail||'Não foi possível iniciar ou retomar o Storyboard.');}
       storyboardPoll.current?.abort();
       const controller=new AbortController();storyboardPoll.current=controller;

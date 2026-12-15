@@ -77,3 +77,12 @@ def test_tutor_describes_recovery_limits():
     topic=next(t for t in GUIDE if t['id']=='adaptive-storyboard-recovery')
     text=' '.join(topic['steps'])
     assert 'Tentativas antigas' in text and 'não reenvia à IA' in text
+
+@pytest.mark.asyncio
+async def test_dedicated_recovery_cannot_fall_back_to_old_generation_route(monkeypatch):
+    from routes import agent
+    generate=AsyncMock(return_value={'status':'processing'})
+    monkeypatch.setattr(agent,'agent_generate_storyboard',generate)
+    user={'user_id':'owner'}
+    await agent.recover_storyboard_no_ai('draft',user)
+    generate.assert_awaited_once_with('draft',None,force=False,reuse_only=True,user=user)
