@@ -34,6 +34,8 @@ from routes.pedagogy import register as register_pedagogy
 register_pedagogy(router)
 from routes.pilot_continuation import register as register_pilot_continuation
 register_pilot_continuation(router)
+from routes.comic_course import register as register_comic_course
+register_comic_course(router)
 
 
 # =============================================================================
@@ -106,6 +108,7 @@ class GenerateHtmlRequest(BaseModel):
 
 from services.astryx_appearance import Appearance as AstryxAppearance
 from services.slide_layouts import LayoutRequest,Layout
+from services.comic_course import Options as ComicOptions
 
 class AgentConfigUpdate(BaseModel):
     model_config = PydanticConfigDict(extra="allow")
@@ -128,6 +131,7 @@ class AgentConfigUpdate(BaseModel):
     designTemplateId: str = Field(default='',max_length=100)
     didacticVisualStyle: Literal['classic','expressive'] = 'classic'
     storytellingContext: str = Field(default='', max_length=1500)
+    comicOptions: ComicOptions = Field(default_factory=ComicOptions)
     guidedUnitPassingScore: int = Field(default=100, ge=0, le=100)
     guidedPassingScore: int = Field(default=80, ge=0, le=100)
     guidedQuestionsPerUnit: int = Field(default=3, ge=1, le=10)
@@ -2462,6 +2466,9 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
     from services.slide_layouts import check_agent_approval
     try:check_agent_approval(s)
     except ValueError as exc:raise HTTPException(409,str(exc))
+    from services.comic_course import check_approval as check_comic_approval
+    try:check_comic_approval(s, replace=mode=='replace')
+    except ValueError as exc:raise HTTPException(409,str(exc))
     if replace_project_id and (s.get('config') or {}).get('slideLayouts'):
         raise HTTPException(409,'Layouts confirmados no Agente criam somente um curso novo. Use a prévia no Editor para cursos existentes.')
     if replace_project_id and (s.get('config') or {}).get('practicePauses') is True:
@@ -2529,6 +2536,7 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
             _s = loop.run_until_complete(_db.agent_sessions.find_one({"id": session_id}, {"_id": 0}))
             from services.slide_layouts import check_agent_approval
             check_agent_approval(_s)
+            check_comic_approval(_s, replace=mode=='replace')
             if _s.get('generationBudgetApproval'):
                 from services.agent_generation_budget import active_budget, PaidPlan,persist_reservation
                 import copy as _copy

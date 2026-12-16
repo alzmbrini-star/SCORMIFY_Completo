@@ -1488,8 +1488,10 @@ PARA TODOS OS SLIDES:
             if config.get('didacticVisualStyle')=='expressive':
                 prompt += '\nVISUAL COM ÊNFASE: use títulos semânticos h1/h2, subtítulos h3/h4 e strong apenas nos conceitos prioritários, não em parágrafos inteiros. A camada visual aplicará fontes Georgia/Arial, tamanhos hierárquicos, cores contrastantes, fundos azul-claro nos títulos e âmbar nos termos-chave e uma entrada suave do bloco. Não gere imagens de texto, scripts de animação, fontes remotas ou estilos arbitrários. Preserve avaliações e exemplos reais; o autor revisará e confirmará a proposta.'
         prompt += storytelling_instructions(config, structure.get('storytellingPlan'), batch)
+        from services.comic_course import instructions as comic_instructions
+        prompt += comic_instructions(config)
         retries = 0
-        max_retries = 0 if pilot_scope else 2
+        max_retries = 0 if pilot_scope or config.get('visualCourseMode') == 'comic_course' else 2
         batch_success = False
         last_batch_error = ''
         quality_type = batch[0].get("type") if len(batch) == 1 else ""
@@ -1604,6 +1606,10 @@ licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas exte
                                     if illustrated_journey
                                     else _premium_image_prompt(source_slide, config)
                                 )
+                            if source_slide.get('type') == 'content' and config.get('visualCourseMode') == 'comic_course':
+                                from services.comic_course import validate as validate_comic, image_prompt as comic_image_prompt
+                                slide_data['comicLesson'] = validate_comic(slide_data.get('comicLesson'), config)
+                                slide_data['imageKeywords'] = comic_image_prompt(slide_data['comicLesson'], config)
                     if quality_checked and data["slides"]:
                         generated_html = _simulator_html_from_slide(data["slides"][0])
                         complexity = (
@@ -1668,6 +1674,8 @@ licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas exte
 
         # If batch failed, use fallback content
         if not batch_success:
+            if config.get('visualCourseMode') == 'comic_course':
+                raise StoryboardActivityError('quadrinhos',batch[0].get('title'),ValueError('O contrato de quadros não foi validado. Lotes salvos preservados, sem repetição automática: '+last_batch_error))
             if pilot_scope:
                 raise StoryboardActivityError('piloto',batch[0].get('title'),ValueError('O lote não pôde ser concluído. Não haverá fallback genérico ou nova chamada automática. '+last_batch_error))
             if config.get('narrativeMode') == 'storytelling':
@@ -1795,6 +1803,9 @@ licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas exte
         **({"visualStoryBible": story_bible} if illustrated_journey else {}),
     }
     from services.didactic_highlights import prepare_storyboard
+    if config.get('visualCourseMode') == 'comic_course':
+        from services.comic_course import specifications
+        specifications(result, config)
     return prepare_storyboard(result,config)
 
 
@@ -1926,6 +1937,8 @@ def _slide_plain_text(slide_context: Optional[dict]) -> str:
 
 
 def _build_contextual_image_prompt(keyword: str, slide_context: Optional[dict] = None) -> str:
+    if (slide_context or {}).get('comicLesson'):
+        return keyword  # The reviewed panel contract owns composition; no stock-photo prefix.
     context = _slide_plain_text(slide_context)
     title = (slide_context or {}).get("title") or keyword
     module = (slide_context or {}).get("moduleName") or ""
@@ -3678,6 +3691,13 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
         bg_config = {}
 
     slides_data = storyboard.get("slides", [])
+    from services.comic_course import enabled as comic_enabled, specifications as comic_specs, validate_media as comic_media
+    if comic_enabled(config):
+        comic_specs(storyboard, config)
+        comic_media({'storyboard':storyboard,'config':config}, media_config)
+        from services.agent_generation_budget import active_budget
+        if active_budget.get() is None:
+            raise ValueError('HQ: aprove o orçamento em reais antes de iniciar qualquer mídia.')
     from services.agent_narration import plan as narration_plan
     saved_narration=narration_plan(storyboard,config,media_config)
     if config.get('practicePauses') is True and not practice_pause_plan:
@@ -3910,6 +3930,17 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
                     # stock altogether — keeping the visual identity on-brand
                     # and saving the generation cost.
                     sb_slide_ctx = slides_data[slide_idx] if slide_idx < len(slides_data) else {}
+                    if comic_enabled(config) and sb_slide_ctx.get('comicLesson'):
+                        from services.comic_course import panel_image_prompt
+                        urls = []
+                        for panel_index in range(len(sb_slide_ctx['comicLesson']['panels'])):
+                            img = await asyncio.wait_for(_fetch_stock_image(
+                                panel_image_prompt(sb_slide_ctx['comicLesson'], config, panel_index),
+                                project_dir, project_id, slide_context=sb_slide_ctx), timeout=image_task_timeout)
+                            urls.append(img or '')
+                        slide_media[slide_idx] = {'type':'image', 'comicImages':urls}
+                        outcome = 'comic_panels'
+                        return
                     # Per-slide override of the project-wide preference. Three
                     # values: None → inherit; "force" → ALWAYS try library;
                     # "skip" → NEVER try library on this slide.
@@ -4283,7 +4314,13 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
         else:
             bg = palette["contentBg"]
             media = slide_media.get(i, {"type": "image"})
-            if media.get("type") == "video":
+            if comic_enabled(config) and stype == 'content':
+                from services.comic_course import render as render_comic
+                from services.teaching_copy import visible_teaching_text
+                slide_elements = [{'id':generate_id(),'type':'html',
+                    'htmlContent':render_comic(sb_slide['comicLesson'],sb_slide.get('title',''),media.get('comicImages',[]),visible_teaching_text(lesson_html(sb_slide))),
+                    'x':0,'y':0,'width':1920,'height':820,'zIndex':1,'htmlDisplayMode':'page','comicCourseVersion':1}]
+            elif media.get("type") == "video":
                 slide_elements = _build_content_slide_with_video(sb_slide, palette, module_name, media["video_info"])
             elif media.get('type')=='heygem':
                 from services.heygem import video_element
@@ -4440,6 +4477,7 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
             "id": actual_slide_id,
             "title": (config.get('title') or sb_slide.get('title') or 'Sua jornada de aprendizagem') if stype=='title' else sb_slide.get("title", f"Slide {i+1}"),
             "order": i,
+            **({'autoAdvance':False} if comic_enabled(config) else {}),
             "width": 1920,
             "height": 820,
             "background": bg,

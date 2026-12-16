@@ -20,6 +20,11 @@ def plan_storytelling(structure, config):
         'assessmentPolicy':'Manter recursos habilitados, gabaritos, dificuldade e feedback; narrativa não substitui avaliações nem comprova retenção futura.',
     }
     visual=result.get('visualStoryBible') or {}
+    if config.get('visualCourseMode') == 'comic_course':
+        from services.comic_course import options
+        comic = options(config)
+        bible['cast'] = [person.model_dump() for person in comic.characters]
+        bible['context'] = comic.context or bible['context']
     if visual.get('cast'):
         bible['cast']=[{'name':str(person).split(',')[0],'role':str(person)} for person in visual['cast']]
         if not config.get('storytellingContext'):bible['context']=visual.get('setting') or bible['context']

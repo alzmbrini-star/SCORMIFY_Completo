@@ -7,7 +7,7 @@ again. A quote is neither approval nor an enforced provider spending limit.
 import copy
 import hashlib
 import json
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, ROUND_CEILING
 
 from services.agent_assessments import media_options, reusable_assessment
 
@@ -27,6 +27,8 @@ def rounded(value, places='0.01'):
 def quote(session, exchange, rates, media_config=None, include_assessment_images=False):
     """Rates: {kind: {model, unitUsd, source}}; explicit model matching required."""
     config = session.get('config') or {}
+    from services.comic_course import validate_media as validate_comic_media
+    validate_comic_media(session, media_config if media_config is not None else session.get('mediaConfig') or {})
     slides = (session.get('storyboard') or {}).get('slides') or []
     media = media_config if media_config is not None else session.get('mediaConfig') or {}
     from services.didactic_structuring import validate_media
@@ -48,7 +50,7 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
                     and not any(slide.get(k) for k in ('guidedActivity', 'assessmentActivity', 'sourceImageOnly'))
                     and (slide.get('type') != 'title' or str(index) in media))
         if eligible:
-            if kind == 'ai_image': quantities['content_image'] += 1
+            if kind == 'ai_image': quantities['content_image'] += len(slide['comicLesson']['panels']) if config.get('visualCourseMode')=='comic_course' and slide.get('type')=='content' else 1
             elif kind == 'leonardo': quantities['leonardo_image'] += 1
             elif kind in ('kling', 'heygen', 'heygem'): unknown.append('Mídia paga: ' + kind)
         if slide.get('type') == 'scenario' and not (slide.get('derivedActivity')=='scenario' and selected.get('scenarioEnabled') is False):
@@ -67,6 +69,8 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
               'scenario_image': 'Imagens dos cenários', 'scenario_text': 'Conclusão dos cenários interativos',
               'assessment_text': 'Questões ainda não preparadas', 'narration_character': 'Narração (caracteres)',
               'leonardo_image': 'Imagens Leonardo'}
+    if config.get('visualCourseMode') == 'comic_course':
+        labels['content_image'] = 'Ilustrações dos quadrinhos (por quadro) e capa selecionada'
     fx = money(exchange.get('rate')) if exchange.get('available') else None
     if fx == 0: fx = None
     items = []
@@ -80,7 +84,9 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
                       'model': tariff.get('model'), 'source': tariff.get('source'),
                       'unitUsd': float(price) if price is not None else None,
                       'usd': rounded(usd, '0.000001') if usd is not None else None,
-                      'brl': rounded(usd * fx) if usd is not None and fx is not None else None})
+                      'brl': (float((usd * fx).quantize(Decimal('0.01'), rounding=ROUND_CEILING))
+                              if config.get('visualCourseMode')=='comic_course' else rounded(usd * fx))
+                             if usd is not None and fx is not None else None})
     missing = [i['label'] for i in items if i['quantity'] and i['usd'] is None] + unknown
     complete = bool(slides) and not missing and fx is not None
     usd = sum(Decimal(str(i['usd'])) for i in items if i['usd'] is not None)
