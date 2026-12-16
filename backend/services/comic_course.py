@@ -265,6 +265,11 @@ def revised_storyboard(session, edits):
 
 
 def render(spec, title, image_url='', explanation=''):
+    from services.comic_presentation import upgrade_html
+    return upgrade_html(_render_original(spec, title, image_url, explanation))
+
+
+def _render_original(spec, title, image_url='', explanation=''):
     """Self-contained HTML, escaped copy, no libraries/storage/automatic navigation."""
     from services.astryx_agent import safe_url
     esc = lambda v: html.escape(str(v), quote=True)
