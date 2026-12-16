@@ -16,7 +16,7 @@ export default function RunwaySequenceForm({projectId,onBusyChange}){
  const [board,setBoard]=useState(null),[film,setFilm]=useState(null),[source,setSource]=useState(null),[history,setHistory]=useState([]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[dirty,setDirty]=useState(false),[reviewed,setReviewed]=useState(false);
  const [storyConsent,setStoryConsent]=useState(false),[budgetConsent,setBudgetConsent]=useState(false),[config,setConfig]=useState(null),[voices,setVoices]=useState([]);
- const inFlight=useRef(false),requestId=useRef(null);
+ const inFlight=useRef(false),requestId=useRef(null),copyId=useRef(null);
  const [receiptId,setReceiptId]=useState(''),[receiptConsent,setReceiptConsent]=useState(false);
  const accept=data=>{setFilm(data);setBoard(data.board);setDirty(false);setStoryConsent(false);setBudgetConsent(false);};
  async function act(action){if(inFlight.current)return;inFlight.current=true;setBusy(true);onBusyChange?.(true);setError('');try{const data=await action();if(data?.board)accept(data);return data;}catch(e){setError(e.message);}finally{inFlight.current=false;setBusy(false);onBusyChange?.(false);}}
@@ -27,6 +27,11 @@ export default function RunwaySequenceForm({projectId,onBusyChange}){
  function sceneChange(i,values){change({scenes:board.scenes.map((s,j)=>j===i?{...s,...values}:s)})}
  async function upload(file){if(!file)return;if(!/\.docx$/i.test(file.name)||file.size>20*1024*1024){setError('Use DOCX de até 20 MB. DOC e DOCM não são aceitos.');return}await act(async()=>{const form=new FormData();form.append('file',file);const data=await sequenceRequest('/runway/script-preview','POST',form);setSource(data);setReviewed(false);setBoard({workflow:'runway_script',title:file.name.replace(/\.docx$/i,''),topic:'Roteiro em sequência importado do documento '+file.name,style:'2d',model:'gen4.5',characters:[],scenes:data.scenes.map(s=>({...s,speaker:'narrator'})),narrationEnabled:false,narratorVoice:'',allowOtherVoices:false,music:false,musicPrompt:'Trilha instrumental educativa suave, sem voz, sem imitar artistas.',musicVolume:15});setDirty(true);return data})}
  function save(){return act(async()=>{if(film)return sequenceRequest('/films/'+film.id,'PUT',{revision:film.revision,board});requestId.current=requestId.current||crypto.randomUUID();return sequenceRequest('/runway/script-drafts','POST',{board,sourceProjectId:projectId,sourceName:source?.sourceName||'',sourceText:source?.text||'',requestId:requestId.current})})}
+ function copyRevision(){return act(async()=>{
+  copyId.current=copyId.current||crypto.randomUUID();
+  const data=await sequenceRequest('/films/'+film.id+'/revision-copy','POST',{revision:film.revision,requestId:copyId.current});
+  copyId.current=null;setReviewed(false);return data;
+ })}
  function move(index,delta){const scenes=[...board.scenes];[scenes[index],scenes[index+delta]]=[scenes[index+delta],scenes[index]];change({scenes})}
  const total=board?.scenes.reduce((n,s)=>n+s.duration,0)||0;
  return <section className="space-y-4" aria-label="Vídeo Runway com roteiro DOCX">
@@ -39,6 +44,12 @@ export default function RunwaySequenceForm({projectId,onBusyChange}){
   {error&&<p role="alert" className="text-sm text-amber-400">{error}</p>}
   {board&&<>
    <p role="status">{board.scenes.length} cenas · {total}s{film?' · '+film.status:''}{dirty?' · revisão não salva':''}{film?.progress?' · '+film.progress:''}</p>
+   {film&&<section aria-label="Revisões do vídeo sequencial" className="border rounded p-3 space-y-2">
+    <p>Crie uma revisão independente sem alterar o vídeo atual ou o curso. Copia somente mídias prontas compatíveis; não gera mídias, não usa IA e não herda aprovações. Ao editar e salvar, apenas as mídias afetadas deixam de ser reaproveitadas. Confira o orçamento antes de gerar.</p>
+    <Button disabled={busy||dirty||['generating','planning','unknown'].includes(film.status)} onClick={copyRevision}>Criar cópia de revisão — sem gerar mídias</Button>
+    {Number.isInteger(film.readyMediaCount)&&<p role="status">{film.readyMediaCount} mídias prontas preservadas na versão salva.</p>}
+    {film.revisionOfFilmId&&<><p>Cópia de: {film.revisionOfTitle}. O original permanece intacto.</p><p>{film.reuseNotice}</p><p role="status">{film.reusedMediaCount||0} mídias reaproveitadas compatíveis com esta revisão salva.</p></>}
+   </section>}
    <fieldset disabled={locked} className="space-y-3">
     <label>Título do vídeo<input aria-label="Título do vídeo sequencial" className={input} value={board.title} maxLength={160} onChange={e=>change({title:e.target.value})}/></label>
     {board.scenes.map((s,i)=><section key={i} aria-label={'Cena sequencial '+(i+1)} className="rounded border p-3 space-y-2">

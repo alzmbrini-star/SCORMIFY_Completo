@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
 from fastapi import HTTPException
-from services.educational_film import Board,media_keys,revision,quote,require_ready
+from services.educational_film import Board,media_keys,revision,quote,require_ready,normalized_board
 from services.film_worker import operation_signature
 from services.film_revisions import revision_copy,copy_compatible_media
 from services.asset_store import retrieve_asset_async
@@ -138,3 +138,29 @@ def test_tutor_explains_copy_permissions_storage_reuse_and_new_approvals():
     topic=str(next(t for t in GUIDE if t['id']=='film-revision-copy'))
     for term in ('Criar cópia de revisão','projeto independente','armazenamento','novamente storyboard e orçamento','HTML/SCORM','não chama provedores'):
         assert term in topic
+
+@pytest.mark.asyncio
+async def test_script_scene_two_revision_reuses_exactly_six_media_and_quotes_only_one_clip():
+    f=film(True)
+    f['board']=normalized_board({**f['board'],'workflow':'runway_script','model':'gen4.5','characters':[],'narrationEnabled':True})
+    f.update(revision=revision(f['board']),status='completed',operations={},videoUrl='/original/final.mp4')
+    assets=[]
+    for key in media_keys(f['board']):
+        ext='mp4' if key.startswith('video_') else 'mp3';filename=key+'.'+ext
+        f['operations'][key]={'status':'ready','signature':operation_signature(f['board'],key),'filename':filename,'url':'/old/'+filename,'taskId':'old-task','approval':'old-token'}
+        assets.append({'project_id':f['projectId'],'filename':filename,'data':base64.b64encode(key.encode()).decode(),'content_type':'application/octet-stream'})
+    original=copy.deepcopy(f);s=scope(f)
+    s.db.educational_films=Collection([f]);s.db.projects=Collection([{'id':'original','course':{'slides':['keep'],'questions':['keep']}}]);s.db.project_assets=Collection(assets)
+    user={'id':'u','companyId':'c'}
+    copied=await s.create_revision_copy(f['id'],s.RevisionCopy(revision=f['revision'],requestId=uuid.uuid4()),user)
+    assert copied['readyMediaCount']==7 and not copied.get('recoveryBudget')
+    changed=copy.deepcopy(copied['board']);changed['scenes'][1]['visual']='Plano fechado de um tablet e apenas um par de mãos, sem pessoas ou espelhos.'
+    edited=await s.edit(copied['id'],s.Edit(revision=copied['revision'],board=Board(**changed)),user)
+    assert set(edited['operations'])=={'video_0','video_2','voice_0','voice_1','voice_2','music'}
+    assert edited['readyMediaCount']==6 and edited['reusedMediaCount']==6
+    approved=await s.approve_storyboard(edited['id'],s.Approval(revision=edited['revision']),user)
+    assert approved['quote']['estimatedUsd']==.60
+    assert [(i['quantity'],i['usd']) for i in approved['quote']['items']]==[(0,0),(5,.6),(0,0),(0,0)]
+    assert s.db.educational_films.docs[0]==original
+    assert s.db.projects.docs[0]['course']=={'slides':['keep'],'questions':['keep']}
+    s.run.assert_not_awaited()

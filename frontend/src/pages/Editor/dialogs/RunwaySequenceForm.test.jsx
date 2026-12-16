@@ -63,3 +63,27 @@ test('legacy reconciliation requires administrator capability, receipt and expli
  expect(JSON.parse(calls[0][1].body)).toMatchObject({operation:'video_1',revision:'same',verifiedNoTask:true});
  expect(fetch.mock.calls.some(([p])=>p.endsWith('/generate'))).toBe(false);
 });
+
+test('completed script creates one independent revision without generation or inherited consent',async()=>{
+ const base=global.fetch;
+ const original={id:'done',revision:'original-rev',status:'completed',readyMediaCount:7,board:{scenes,characters:[],title:'Yamaha',narrationEnabled:false,music:false}};
+ const copied={...original,id:'review',status:'draft',revision:'review-rev',revisionOfFilmId:'done',revisionOfTitle:'Yamaha',reusedMediaCount:7,reuseNotice:'7 mídias copiadas.'};
+ global.fetch=jest.fn(async(path,opts)=>{
+  if(path.startsWith('/api/films?'))return{ok:true,json:async()=>({films:[{...original,board:{...original.board,workflow:'runway_script'}}]})};
+  if(path==='/api/films/done')return{ok:true,json:async()=>original};
+  if(path.endsWith('/revision-copy'))return{ok:true,json:async()=>copied};
+  return base(path,opts);
+ });
+ await open();await act(async()=>find('Yamaha · completed').click());
+ expect(host.querySelector('[aria-label="Visual sequencial 1"]').disabled).toBe(false); // disabled by the ancestor fieldset
+ expect(host.querySelector('fieldset').disabled).toBe(true);
+ await act(async()=>{find('Criar cópia de revisão — sem gerar mídias').click();find('Criar cópia de revisão — sem gerar mídias').click()});
+ const posts=fetch.mock.calls.filter(([,o])=>o?.method==='POST');
+ expect(posts).toHaveLength(1);expect(posts[0][0]).toBe('/api/films/done/revision-copy');
+ expect(JSON.parse(posts[0][1].body)).toMatchObject({revision:'original-rev',requestId:'00000000-0000-4000-8000-000000000001'});
+ expect(host.textContent).toContain('7 mídias reaproveitadas');
+ expect(host.querySelector('fieldset').disabled).toBe(false);
+ expect(host.querySelector('[aria-label="Aprovar revisão das cenas"]').checked).toBe(false);
+ expect(host.querySelector('[data-testid="generate-runway-sequence"]').disabled).toBe(true);
+ expect(fetch.mock.calls.some(([p])=>p.endsWith('/generate')||p.includes('approve-budget'))).toBe(false);
+});
