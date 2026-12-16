@@ -1078,7 +1078,8 @@ async def generate_storyboard(session_id: str, content_text: str, structure: dic
             if cached_batch is not None:
                 try:
                     for cached_slide in cached_batch:
-                        validate_lesson(cached_slide)
+                        from services.comic_course import teaching_html as validated_teaching_html
+                        validated_teaching_html(cached_slide, config)
                         if config.get('adaptiveAssessments') is True:
                             if cached_slide.get('type')=='quiz':
                                 validate_generated_levels(cached_slide.get('quizQuestions',[]),True)
@@ -1586,15 +1587,17 @@ licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas exte
                                 if key in source_slide: slide_data[key] = source_slide[key]
                             if source_slide.get('type')=='content':
                                 slide_data['type']='content'
-                                validate_lesson(slide_data)
+                                from services.comic_course import teaching_html as validated_teaching_html
+                                validated_teaching_html(slide_data, config)
                             if source_slide.get('sourceRequired') and source_slide.get('type') == 'content':
                                 slide_data['type'] = 'content'
-                                visible = lesson_html(slide_data)
+                                visible = validated_teaching_html(slide_data, config)
                                 if len(_visible_words(visible)) < 30 or any(marker in visible for marker in ('Compreenda a ideia central de', 'Conecte o conceito a uma situação real')):
                                     raise ValueError('Desenvolva os itens da fonte com explicação e exemplo, não apenas títulos ou orientações genéricas.')
                             if source_slide.get('id'):
                                 slide_data['id'] = source_slide['id']
-                            validate_lesson(slide_data)
+                            from services.comic_course import teaching_html as validated_teaching_html
+                            validated_teaching_html(slide_data, config)
                             if illustrated_journey:
                                 slide_data["narrativeBeat"] = source_slide.get("narrativeBeat", "context")
                                 slide_data["imageRole"] = source_slide.get("imageRole", "action_scene")

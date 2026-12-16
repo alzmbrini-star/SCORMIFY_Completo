@@ -21,13 +21,14 @@ def planned_batches(structure):
     return flat,_build_storyboard_batches(flat)
 
 
-def validate_saved(slides, source, adaptive):
+def validate_saved(slides, source, adaptive, config=None):
     from services.teaching_copy import validate_lesson
     from services.adaptive_assessment import validate_generated_levels
     if not isinstance(slides,list) or len(slides)!=len(source):raise ValueError('Lote incompleto.')
     for slide in slides:
         if not isinstance(slide,dict):raise ValueError('Slide inválido.')
-        validate_lesson(copy.deepcopy(slide))
+        from services.comic_course import teaching_html
+        teaching_html(copy.deepcopy(slide),config or {})
         if slide.get('type')=='quiz':validate_generated_levels(slide.get('quizQuestions',[]),adaptive)
         if adaptive:
             for key in ('assessmentActivity','guidedActivity'):
@@ -64,15 +65,24 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
         if saved is not None:
             try:
                 if saved.get('sourceIds')!=ids:raise ValueError('Os slides salvos não correspondem à estrutura atual.')
-                validate_saved(saved.get('slides'),batch,config.get('adaptiveAssessments') is True)
+                validate_saved(saved.get('slides'),batch,config.get('adaptiveAssessments') is True,config)
                 row['status']='reusable'
             except (ValueError,TypeError,KeyError) as exc:
                 row.update(status='review_required',reason=str(exc)[:300])
         else:
-            candidate=await database.agent_storyboard_batches.find_one({'_id':key+':candidate','sessionId':session['id']},{'_id':1})
+            from services.comic_course import enabled as comic_enabled, inspect_saved_response
+            candidate=await database.agent_storyboard_batches.find_one({'_id':key+':candidate','sessionId':session['id']},
+                {'_id':1,'sourceIds':1,'response':1} if comic_enabled(config) else {'_id':1})
             if candidate is not None:
                 # Never quote a paid replacement for an existing response without review.
                 row.update(status='response_saved_review',reason='Resposta recebida preservada; revisar sem reenvio pago.')
+                if comic_enabled(config):
+                    try:
+                        if candidate.get('sourceIds') != ids:
+                            raise ValueError('Os IDs da resposta salva não correspondem à estrutura atual.')
+                        row['comicReview'] = inspect_saved_response(candidate.get('response'),batch,config)
+                    except (ValueError,TypeError) as exc:
+                        row['comicReviewError'] = str(exc)[:600]
             elif matching and any(d.get('batch')==index for d in approval.get('dispatches',[])):
                 row.update(status='response_saved_review',reason='Etapa já enviada; recuperar a resposta salva sem repetir o envio. Sem resposta recuperável, a retomada será bloqueada.')
         offset+=len(batch)

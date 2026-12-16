@@ -3,6 +3,7 @@ import copy
 import hashlib
 import html
 import json
+import re
 from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -83,6 +84,50 @@ def validate(value, config):
     if lesson.interaction.correct >= len(lesson.interaction.choices):
         raise ValueError('HQ: resposta correta fora das opções.')
     return lesson.model_dump()
+
+
+def teaching_html(slide, config):
+    """Count only validated, learner-visible teaching; never artwork/prompts/answers."""
+    from services.teaching_copy import lesson_html, validate_lesson, visible_teaching_text
+    raw = lesson_html(slide)
+    if not enabled(config) or slide.get('type') != 'content':
+        validate_lesson(slide)
+        return raw
+    spec = validate(slide.get('comicLesson'), config)
+    words = lambda text: re.findall(r'\b[\wÀ-ÿ]+\b', visible_teaching_text(text))
+    # Dialogues cannot disguise a missing explanation. Require instructional prose
+    # in the ordinary copy or in the synthesis, not merely a long visual prompt.
+    if max(len(words(raw)), len(words(spec['takeaway']))) < 12:
+        raise ValueError('HQ: falta uma explicação conceitual desenvolvida no texto ou na síntese; falas e descrições visuais não substituem o ensino.')
+    copy = [spec['takeaway']]
+    for panel in spec['panels']:
+        copy.append(panel['caption'])
+        copy.extend(line['text'] for line in panel['dialogues'])
+    return raw + '\n<p>' + html.escape('\n'.join(copy)) + '</p>'
+
+
+def inspect_saved_response(response, source, config):
+    """Private, read-only evidence for an owned HQ batch; no generated HTML executes."""
+    from services.storyboard_batches import decode_batch
+    from services.teaching_copy import lesson_html, visible_teaching_text
+    rows = []
+    for item, expected in zip(decode_batch(response, source)['slides'], source):
+        slide = dict(item, type=expected.get('type', item.get('type')))
+        raw = visible_teaching_text(lesson_html(slide))
+        row = {'title': str(expected.get('title', ''))[:300], 'type': slide.get('type'),
+               'text': raw[:12000], 'ordinaryWords': len(raw.split())}
+        try:
+            visible = visible_teaching_text(teaching_html(slide, config))
+            row['teachingWords'] = len(visible.split())
+            if slide.get('type') == 'content':
+                row['comicLesson'] = validate(slide.get('comicLesson'), config)
+                if expected.get('sourceRequired') and row['teachingWords'] < 30:
+                    raise ValueError('HQ: o conteúdo da fonte ainda precisa de explicação e exemplo desenvolvidos.')
+            row['valid'] = True
+        except ValueError as exc:
+            row.update(valid=False, issue=str(exc)[:1500])
+        rows.append(row)
+    return rows
 
 
 def instructions(config):

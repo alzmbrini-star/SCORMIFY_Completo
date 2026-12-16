@@ -31,6 +31,18 @@ test('failure does not retry or switch to generation',async()=>{
  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+test('HQ received response is inspectable as escaped text without extra requests',async()=>{
+ const received={...result,rows:[{batch:1,status:'response_saved_review',slides:[{number:1,title:'Empatia'}],comicReview:[{title:'Empatia',ordinaryWords:19,teachingWords:65,valid:true,text:'<script>unsafe()</script>',comicLesson:{takeaway:'Conceito preservado'}}]}],quote:{...result.quote,complete:false,brl:null}};
+ global.fetch.mockResolvedValueOnce({ok:true,json:async()=>received});
+ await act(async()=>root.render(<StoryboardInventory sessionId="draft"/>));
+ await act(async()=>button('Consultar lotes salvos e orçamento — sem gerar').click());
+ expect(container.textContent).toContain('Conferir resposta HQ salva — sem gerar');
+ expect(container.textContent).toContain('19 palavras no bloco comum · 65 no ensino com quadrinhos');
+ expect(container.querySelector('script')).toBeNull();
+ expect(container.textContent).toContain('<script>unsafe()</script>');
+ expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 test('spending requires separate checkbox and uses dedicated protected routes exactly once',async()=>{
  const started=jest.fn(async()=>{});
  global.fetch.mockResolvedValueOnce({ok:true,json:async()=>result})
