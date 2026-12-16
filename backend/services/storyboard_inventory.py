@@ -70,9 +70,9 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
             except (ValueError,TypeError,KeyError) as exc:
                 row.update(status='review_required',reason=str(exc)[:300])
         else:
-            from services.comic_course import enabled as comic_enabled, inspect_saved_response
+            from services.comic_course import enabled as comic_enabled, inspect_saved_response, candidate_response, digest
             candidate=await database.agent_storyboard_batches.find_one({'_id':key+':candidate','sessionId':session['id']},
-                {'_id':1,'sourceIds':1,'response':1} if comic_enabled(config) else {'_id':1})
+                {'_id':1,'sourceIds':1,'response':1,'comicRepair':1} if comic_enabled(config) else {'_id':1})
             if candidate is not None:
                 # Never quote a paid replacement for an existing response without review.
                 row.update(status='response_saved_review',reason='Resposta recebida preservada; revisar sem reenvio pago.')
@@ -80,7 +80,9 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
                     try:
                         if candidate.get('sourceIds') != ids:
                             raise ValueError('Os IDs da resposta salva não correspondem à estrutura atual.')
-                        row['comicReview'] = inspect_saved_response(candidate.get('response'),batch,config)
+                        row['comicReview'] = inspect_saved_response(candidate_response(candidate),batch,config)
+                        row['comicResponseDigest'] = digest(candidate.get('response'))
+                        row['comicCompletionConfirmed'] = bool(candidate.get('comicRepair'))
                     except (ValueError,TypeError) as exc:
                         row['comicReviewError'] = str(exc)[:600]
             elif matching and any(d.get('batch')==index for d in approval.get('dispatches',[])):

@@ -133,7 +133,8 @@ class BatchStore:
             self.check()
             saved=self.db.agent_storyboard_batches.find_one({'_id':self._key(index)+':candidate'})
             if saved and saved.get('sourceIds')==[s.get('id') for s in source_batch]:
-                return saved.get('response')
+                from services.comic_course import candidate_response
+                return candidate_response(saved)
         return await asyncio.to_thread(read)
 
     async def save_candidate(self, index, source_batch, response):

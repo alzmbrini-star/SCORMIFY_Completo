@@ -1,5 +1,7 @@
 """Authenticated, local comic review; never starts models or media generation."""
 import json
+import hashlib
+from datetime import datetime,timezone
 from fastapi import Depends, HTTPException, Request
 from routes.auth import require_agent_access
 from routes.deps import db
@@ -7,6 +9,60 @@ from services import comic_course as comic
 
 
 def register(router):
+    @router.post('/agent/sessions/{session_id}/comic-response-review/{batch_number}')
+    async def complete_response(session_id:str,batch_number:int,request:Request,user:dict=Depends(require_agent_access)):
+        from routes.agent import _owned_diagnostic_session
+        from services.storyboard_jobs import input_fingerprint,run_is_live
+        from services.storyboard_inventory import planned_batches
+        from services.agent_language import normalize_structure_language
+        from services.storytelling import plan_storytelling
+        session=await _owned_diagnostic_session(session_id,user)
+        config=session.get('config') or {}
+        if not comic.enabled(config) or session.get('projectId') or session.get('step')!='structured':
+            raise HTTPException(409,'Somente resposta HQ recebida de rascunho novo e parado, sem alterar cursos.')
+        raw=await request.body()
+        if len(raw)>100000:raise HTTPException(413,'Proposta muito extensa.')
+        try:
+            data=json.loads(raw)
+            if not isinstance(data,dict):raise ValueError('Pedido inválido.')
+            fingerprint=input_fingerprint(session.get('contentText',''),session.get('structure') or {},config)
+            if data.get('fingerprint')!=fingerprint:raise ValueError('A estrutura/configuração mudou; consulte o inventário novamente.')
+            run=await db.agent_storyboard_runs.find_one({'_id':session_id}) or {}
+            if run_is_live(run):raise ValueError('Aguarde a execução ativa antes de revisar a resposta.')
+            cache=(run.get('cacheKey') if run.get('fingerprint')==fingerprint else None) or fingerprint
+            _,batches=planned_batches(plan_storytelling(normalize_structure_language(session['structure'],config),config))
+            if batch_number<1 or batch_number>len(batches):raise ValueError('Lote inexistente.')
+            source=batches[batch_number-1]
+            key=hashlib.sha256((session_id+':'+cache+':'+str(batch_number)).encode()).hexdigest()+':candidate'
+            candidate=await db.agent_storyboard_batches.find_one({'_id':key,'sessionId':session_id})
+            if not candidate or candidate.get('sourceIds')!=[s.get('id') for s in source]:raise ValueError('Resposta original não corresponde aos slides atuais.')
+            original=candidate.get('response')
+            if data.get('sourceDigest')!=comic.digest(original):raise ValueError('A resposta original mudou; revise novamente.')
+            proposed=comic.complete_missing_response(original,source,config,data.get('lessons'))
+            preview_id=comic.digest({'fingerprint':fingerprint,'sourceDigest':data['sourceDigest'],'response':proposed})
+            review=comic.inspect_saved_response(proposed,source,config)
+            if not all(s['valid'] for s in review):raise ValueError('O lote ainda tem campos inválidos; não será confirmado.')
+        except (ValueError,TypeError,KeyError) as exc:raise HTTPException(422,str(exc))
+        if data.get('confirm') is not True:
+            return {'previewId':preview_id,'review':review,'generated':False,'aiCalls':0,'applied':False}
+        if data.get('previewId')!=preview_id:raise HTTPException(409,'Prepare e confira a proposta antes de confirmar.')
+        repair={'version':1,'fingerprint':fingerprint,'sourceDigest':data['sourceDigest'],'sourceIds':candidate['sourceIds'],
+                'response':proposed,'previewId':preview_id,'confirmedBy':user['user_id'],'confirmedAt':datetime.now(timezone.utc).isoformat()}
+        existing=candidate.get('comicRepair')
+        if existing:
+            if existing.get('previewId')==preview_id:return {'confirmed':True,'aiCalls':0,'alreadySaved':True}
+            raise HTTPException(409,'Já há uma complementação confirmada; o original e a revisão foram preservados.')
+        # Compare the owner draft again, and lease state, before annotating its immutable response.
+        current=await _owned_diagnostic_session(session_id,user)
+        if (current.get('projectId') or current.get('step')!='structured' or input_fingerprint(current.get('contentText',''),current.get('structure') or {},current.get('config') or {})!=fingerprint):
+            raise HTTPException(409,'O rascunho mudou durante a confirmação.')
+        live=await db.agent_storyboard_runs.find_one({'_id':session_id}) or {}
+        if run_is_live(live):raise HTTPException(409,'Uma execução foi iniciada; aguarde antes de confirmar.')
+        changed=await db.agent_storyboard_batches.update_one({'_id':key,'sessionId':session_id,'response':original,
+            'sourceIds':candidate['sourceIds'],'comicRepair':{'$exists':False}},{'$set':{'comicRepair':repair}})
+        if changed.matched_count!=1:raise HTTPException(409,'A revisão mudou; nada foi sobrescrito.')
+        return {'confirmed':True,'aiCalls':0,'originalPreserved':True}
+
     @router.get('/agent/sessions/{session_id}/comic-review')
     async def saved(session_id: str, user: dict = Depends(require_agent_access)):
         from routes.agent import _owned_diagnostic_session

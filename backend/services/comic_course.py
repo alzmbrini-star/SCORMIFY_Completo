@@ -114,7 +114,8 @@ def inspect_saved_response(response, source, config):
     for item, expected in zip(decode_batch(response, source)['slides'], source):
         slide = dict(item, type=expected.get('type', item.get('type')))
         raw = visible_teaching_text(lesson_html(slide))
-        row = {'title': str(expected.get('title', ''))[:300], 'type': slide.get('type'),
+        row = {'id':expected.get('id'),'title': str(expected.get('title', ''))[:300], 'type': slide.get('type'),
+               'missingComicLesson':slide.get('type')=='content' and slide.get('comicLesson') is None,
                'text': raw[:12000], 'ordinaryWords': len(raw.split())}
         try:
             visible = visible_teaching_text(teaching_html(slide, config))
@@ -128,6 +129,34 @@ def inspect_saved_response(response, source, config):
             row.update(valid=False, issue=str(exc)[:1500])
         rows.append(row)
     return rows
+
+
+def candidate_response(saved):
+    """Read a confirmed author completion, but never overwrite the received response."""
+    original = saved.get('response')
+    repair = saved.get('comicRepair') or {}
+    if (repair.get('version') == 1 and repair.get('sourceDigest') == digest(original)
+            and repair.get('sourceIds') == saved.get('sourceIds') and isinstance(repair.get('response'), str)):
+        return repair['response']
+    return original
+
+
+def complete_missing_response(original, source, config, lessons):
+    """Author-written missing HQ fields only; all received prose/questions stay exact."""
+    from services.storyboard_batches import decode_batch
+    from services.teaching_copy import visible_teaching_text
+    parsed = decode_batch(original, source)
+    missing = {s.get('id') for s,t in zip(parsed['slides'],source)
+               if t.get('type')=='content' and s.get('comicLesson') is None}
+    if not missing or not isinstance(lessons,dict) or set(lessons)!=missing or None in missing:
+        raise ValueError('Complete somente os campos HQ ausentes, por ID; não substitua quadros já recebidos.')
+    for slide, expected in zip(parsed['slides'],source):
+        if expected.get('type')=='content':
+            if slide['id'] in missing:slide['comicLesson']=validate(lessons[slide['id']],config)
+            text=teaching_html(dict(slide,type='content'),config)
+            if expected.get('sourceRequired') and len(visible_teaching_text(text).split())<30:
+                raise ValueError('O conteúdo da fonte ainda precisa de explicação desenvolvida.')
+    return json.dumps(parsed,ensure_ascii=False)
 
 
 def instructions(config):
@@ -149,6 +178,9 @@ Use 2 ou 3 quadros e 1 a 3 falas por quadro; kind speech ou thought. Cada slide 
 tem uma escolha com feedback explicativo e índice correto zero-based. Não revele o gabarito
 no enunciado. Diálogos são texto editável, nunca texto dentro das imagens. Imagens serão
 orçadas separadamente: não afirme que foram produzidas. Nenhum script/HTML no comicLesson.
+TODO slide solicitado como content precisa de comicLesson completo, inclusive introduções,
+contextualizações e telas cujos títulos contenham instruções do roteiro. Nunca retorne null
+nem omita os quadros por interpretar uma dessas telas como capa ou resumo.
 '''
 
 
