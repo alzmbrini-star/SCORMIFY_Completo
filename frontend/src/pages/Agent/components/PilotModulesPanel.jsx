@@ -18,7 +18,8 @@ export function PilotBudget({estimate}){
   <div className="flex justify-between gap-4"><span>Storyboard · provisão de texto</span><strong>{brl(e.storyboard.brl)}</strong></div>
   <p className="text-sm text-slate-300">{e.storyboard.quantity} chamada(s) no máximo. {e.reusedStoryboard>0?`${e.reusedStoryboard} slides de Storyboard já salvos e reaproveitados.`:e.storyboard.basis}</p>
   <h4 className="font-semibold">Mídias e atividades · simulação preliminar</h4>
-  <ul className="space-y-2 text-sm">{e.media.items.filter(i=>i.quantity>0).map(i=><li key={i.kind} className="flex justify-between gap-4"><span>{i.label} · {i.quantity}</span><span>{brl(i.brl)}</span></li>)}</ul>
+  <ul className="space-y-2 text-sm">{e.media.items.filter(i=>i.quantity>0).map(i=><li key={i.kind} className="flex justify-between gap-4"><span>{i.label} · {i.quantityRange?`${i.quantityRange.min}–${i.quantityRange.max} imagens (total usa o máximo)`:i.quantity}</span><span>{brl(i.brl)}</span></li>)}</ul>
+  {e.media.planningOnly&&<p className="text-sm text-amber-200">HQ antes do Storyboard: projeção de 2 a 3 quadros por conteúdo, sem criar ou validar cenas inexistentes. O orçamento será recalculado após revisar os quadros reais.</p>}
   <div className="border-t pt-3 flex justify-between gap-4"><span>{e.complete?'Total estimado':'Subtotal conhecido · orçamento incompleto'}</span><strong>{brl(e.complete?e.estimatedBrl:e.knownSubtotalBrl)}</strong></div>
   {!e.complete&&<p role="status" className="text-amber-300 text-sm">A confirmar: {(e.missing||[]).join('; ')}. Valores ausentes não são gratuitos.</p>}
   <p className="text-xs text-slate-300">{e.exchange.available?`Dólar de referência: ${brl(e.exchange.rate)} · ${e.exchange.asOfDate} · ${e.exchange.source}`:'Cotação em reais indisponível; consulte novamente.'}</p>

@@ -67,6 +67,36 @@ def test_missing_prices_not_free_and_totals_reconcile_in_brl():
     assert fx_missing['storyboard']['brl'] is None and not fx_missing['complete']
 
 
+def test_hq_outline_preview_without_lessons_is_projection_not_generation():
+    s=source();s['config']['visualCourseMode']='comic_course';before=copy.deepcopy(s)
+    child,view=preview(s,[catalog(s)[0]['key']],FX,RATES,ENV)
+    assert s==before and child['storyboard'] is None
+    assert view['aiCalls']==0 and not view['generated'] and not view['mediaGenerated']
+    assert child['config']['visualCourseMode']=='comic_course'
+    media=view['estimate']['media'];row=next(r for r in media['items'] if r['kind']=='content_image')
+    assert media['planningOnly'] and media['reused']['storyboardSlides']==0
+    assert row['quantityRange']=={'min':2,'max':3} and row['quantity']==3
+    assert row['brl']==.75
+    assert media['estimatedBrl']==sum(i['brl'] for i in media['items'])
+    assert all('comicLesson' not in x for m in child['structure']['modules'] for x in m['slides'])
+
+
+def test_hq_saved_invalid_storyboard_still_fails_and_missing_prices_not_free():
+    s=source();s['config']['visualCourseMode']='comic_course'
+    child,_=scoped(s,[catalog(s)[0]['key']])
+    incomplete=estimate(child,FX,{},ENV)
+    assert not incomplete['complete'] and incomplete['estimatedBrl'] is None
+    s['storyboard']={'slides':[x for m in s['structure']['modules'] for x in m['slides']]}
+    with pytest.raises(ValueError):preview(s,[catalog(s)[0]['key']],FX,RATES,ENV)
+
+
+@pytest.mark.parametrize('change',[{'slideLayouts':{'0':'cards'}},{'contentMode':'didactic_structuring'}])
+def test_hq_projection_does_not_bypass_other_configuration_guards(change):
+    s=source();s['config']['visualCourseMode']='comic_course'
+    child,_=scoped(s,[catalog(s)[0]['key']]);child['config'].update(change)
+    with pytest.raises(ValueError,match='HQ'):estimate(child,FX,RATES,ENV)
+
+
 class DB:
     def __init__(self,s):self.parent=copy.deepcopy(s);self.agent_sessions=self;self.children={};self.writes=[]
     async def find_one(self,q,*args):

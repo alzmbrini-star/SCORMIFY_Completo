@@ -1,6 +1,6 @@
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
-import PilotModulesPanel,{PilotStoryboardGate} from './PilotModulesPanel';
+import PilotModulesPanel,{PilotStoryboardGate,PilotBudget} from './PilotModulesPanel';
 jest.mock('../../../contexts/AuthContext',()=>({authHeaders:()=>({})}));
 jest.mock('../../../utils/apiUrl',()=>({getApiUrl:()=>''}));
 jest.mock('../../../components/ui/dialog',()=>({Dialog:({open,children})=>open?<div role="dialog">{children}</div>:null,DialogContent:({children})=><div>{children}</div>,DialogHeader:({children})=><div>{children}</div>,DialogTitle:({children})=><h2>{children}</h2>,DialogDescription:({children})=><p>{children}</p>}));
@@ -43,4 +43,12 @@ test('missing text prices prevent paid approval',async()=>{
  await act(async()=>root.render(<PilotStoryboardGate sessionId="child" onGenerate={jest.fn()}/>));await act(async()=>button('Consultar orçamento do Storyboard piloto — sem gerar').click());
  expect(container.querySelector('input').disabled).toBe(true);expect(button('Aprovar orçamento e gerar Storyboard do piloto').disabled).toBe(true);
  expect(container.textContent).toContain('A confirmar');
+});
+
+test('HQ outline budget displays honest range without generation or approval',async()=>{
+ const planning={...estimate,media:{planningOnly:true,items:[{kind:'content_image',quantity:3,quantityRange:{min:2,max:3},label:'Ilustrações HQ',brl:3}]}};
+ await act(async()=>root.render(<PilotBudget estimate={planning}/>));
+ expect(container.textContent).toContain('2–3 imagens (total usa o máximo)');
+ expect(container.textContent).toContain('sem criar ou validar cenas inexistentes');
+ expect(fetch).not.toHaveBeenCalled();expect(container.querySelector('button')).toBeNull();
 });

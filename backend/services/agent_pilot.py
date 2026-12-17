@@ -94,6 +94,55 @@ def storyboard_revision(s):
     return digest({k:s.get(k) for k in ('structure','config','contentText','didacticSources','pilot')})
 
 
+def provisional_media(s, flat, exchange, rates):
+    """Quote planning scope, not nonexistent HQ lessons. Never fabricate panels."""
+    virtual=copy.deepcopy(s)
+    ready=bool((s.get('storyboard') or {}).get('slides'))
+    virtual['storyboard']=s.get('storyboard') or {'slides':flat}
+    comic=(s.get('config') or {}).get('visualCourseMode')=='comic_course'
+    if ready or not comic:
+        return media_quote(virtual,exchange,rates,s.get('mediaConfig') or {},True)
+    config=s.get('config') or {}
+    if config.get('contentMode','create')!='create':
+        raise ValueError('HQ: a projeção exige criação de curso novo, sem reescrever originais protegidos.')
+    if config.get('slideLayouts') or config.get('lessonBlockSuggestions'):
+        raise ValueError('HQ: desative layouts alternativos e pequenos blocos antes de revisar o piloto.')
+    from services.comic_course import options
+    options(config)
+    for i,slide in enumerate(flat):
+        if slide.get('type')=='content':
+            if any(slide.get(k) for k in ('sourceImageOnly','guidedActivity','assessmentActivity')):
+                raise ValueError('HQ: atividade ou original protegido não pode virar quadrinho.')
+            selected=(s.get('mediaConfig') or {}).get(str(i),{})
+            if selected.get('type','ai_image') not in ('ai_image','none') or selected.get('didacticImagePrompt'):
+                raise ValueError('HQ: revise as cenas no Storyboard e escolha Imagem IA por quadro ou Sem mídia.')
+    # The real media/generation validators remain strict. Only this read-only
+    # pre-storyboard projection uses the schema's maximum of three panels.
+    virtual['config'].pop('visualCourseMode',None)
+    result=media_quote(virtual,exchange,rates,s.get('mediaConfig') or {},True)
+    content=sum(slide.get('type')=='content'
+        and not any(slide.get(k) for k in ('guidedActivity','assessmentActivity','sourceImageOnly'))
+        and (s.get('mediaConfig') or {}).get(str(i),{}).get('type','none' if slide.get('didacticSourceBlocks') else 'ai_image')=='ai_image'
+        for i,slide in enumerate(flat))
+    row=next(r for r in result['items'] if r['kind']=='content_image')
+    base=row['quantity'];row['quantityRange']={'min':base+content,'max':base+2*content}
+    row['quantity']=base+2*content
+    row['label']='Ilustrações HQ · provisão de até 3 quadros por conteúdo e capa selecionada'
+    row['basis']='Antes do Storyboard: faixa de 2 a 3 quadros por conteúdo; total usa o máximo. Recalcular após revisar os quadros reais.'
+    fx=money(exchange.get('rate')) if exchange.get('available') else None
+    for item in result['items']:
+        price=money(item.get('unitUsd'))
+        usd=Decimal(0) if not item['quantity'] else price*item['quantity'] if price is not None else None
+        item['usd']=rounded(usd,'0.000001') if usd is not None else None
+        item['brl']=float((usd*fx).quantize(Decimal('.01'),rounding=ROUND_CEILING)) if usd is not None and fx else None
+    result['estimatedUsd']=rounded(sum(Decimal(str(i['usd'])) for i in result['items']),'0.000001') if result['complete'] else None
+    result['estimatedBrl']=rounded(sum(Decimal(str(i['brl'])) for i in result['items'])) if result['complete'] else None
+    result['suggestedReserveBrl']=rounded(Decimal(str(result['estimatedBrl']))*Decimal('.20')) if result['complete'] else None
+    result.update(planningOnly=True,comicPanelRange={'min':2,'max':3},reused={'storyboardSlides':0,'assessmentQuestions':0})
+    result['id']=digest(result)
+    return result
+
+
 def estimate(s, exchange, rates, environ):
     assert_scope(s)
     flat=[x for m in s['structure']['modules'] for x in m.get('slides') or []]
@@ -124,10 +173,8 @@ def estimate(s, exchange, rates, environ):
         'brl':brl,'tariff':tariff,'complete':not missing and fx is not None,
         'missing':missing+([] if fx is not None else ['Cotação USD/BRL indisponível']),
         'basis':'Provisão máxima de uma chamada por slide a desenvolver; lotes podem usar menos. Sem retries pagos. Não é nota fiscal; câmbio e tributos podem variar.'}
-    virtual=copy.deepcopy(s)
-    virtual['storyboard']=s.get('storyboard') or {'slides':flat}
     # Provisional only: real media is re-quoted after reviewing the Storyboard.
-    media=media_quote(virtual,exchange,rates,s.get('mediaConfig') or {},True)
+    media=provisional_media(s,flat,exchange,rates)
     complete=text['complete'] and media['complete']
     subtotal=(Decimal(str(brl)) if brl is not None else Decimal(0))+sum((Decimal(str(row['brl'])) for row in media['items'] if row.get('brl') is not None),Decimal(0))
     result={'storyboard':text,'media':media,'exchange':exchange,'complete':complete,
