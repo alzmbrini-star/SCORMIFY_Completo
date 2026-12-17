@@ -46,6 +46,7 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
     source=original.get('structure') or {}
     fingerprint=input_fingerprint(original.get('contentText',''),source,config)
     approval=original.get('storyboardSpendApproval') or {}
+    partial_approval=original.get('partialStoryboardApproval') or {}
     matching=approval.get('fingerprint')==fingerprint and approval.get('ownerId')==original.get('userId')
     structure=plan_storytelling(normalize_structure_language(source,config),config)
     flat,batches=planned_batches(structure)
@@ -99,6 +100,9 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
                         row['comicCompletionConfirmed'] = bool(candidate.get('comicRepair'))
                     except (ValueError,TypeError) as exc:
                         row['comicReviewError'] = str(exc)[:600]
+            elif (partial_approval.get('fingerprint')==fingerprint and partial_approval.get('ownerId')==original.get('userId')
+                  and any(d.get('batch')==index for d in partial_approval.get('dispatches',[]))):
+                row.update(status='response_saved_review',reason='Envio da retomada já reservado; consulte Diagnóstico da retomada — sem gerar. Nunca reenviar como lote novo.')
             elif matching and any(d.get('batch')==index for d in approval.get('dispatches',[])):
                 row.update(status='response_saved_review',reason='Etapa já enviada; recuperar a resposta salva sem repetir o envio. Sem resposta recuperável, a retomada será bloqueada.')
         offset+=len(batch)
@@ -144,7 +148,6 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
            'basis':'Provisão máxima: uma tentativa por etapa, até 16.000 tokens de saída. Conteúdo usa o limite de entrada calculado do material; simulador reserva até 100.000 tokens por etapa e inclui planejamento, composição e revisão (até quatro etapas no Guiado/Avançado). Quadros locais da prévia podem ser analisados na revisão; não são imagens geradas por IA. Sem retries, geração de imagens, áudio, vídeo ou conclusão dos cenários. Não inclui tributos e variação cambial; não é fatura nem aprovação. Os limites devem ser impostos antes do envio.'}
     revision=hashlib.sha256(json.dumps({'fingerprint':fingerprint,'cache':cache,'rows':rows,'quote':quote},sort_keys=True,default=str).encode()).hexdigest()
     execution=None
-    partial_approval=original.get('partialStoryboardApproval') or {}
     partial_execution=None
     if partial_approval.get('fingerprint')==fingerprint and partial_approval.get('ownerId')==original.get('userId'):
         partial_execution={'approvalId':partial_approval['id'],'consumed':bool(partial_approval.get('consumedAt')),

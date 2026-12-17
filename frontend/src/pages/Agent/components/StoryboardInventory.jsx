@@ -5,6 +5,7 @@ import {authHeaders} from '../../../contexts/AuthContext';
 import ComicResponseRepair from './ComicResponseRepair';
 import PartialStoryboardRecovery from './PartialStoryboardRecovery';
 import PartialStoryboardExecution from './PartialStoryboardExecution';
+import PartialStoryboardDiagnostic from './PartialStoryboardDiagnostic';
 const brl=v=>v==null?'Indisponível':new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v);
 const labels={reusable:'Salvo e aproveitável · sem novo envio',missing:'Faltante',review_required:'Salvo · exige revisão',response_saved_review:'Resposta recebida · revisar sem reenvio',partial_saved:'Recuperação parcial salva · sem reenvio'};
 export default function StoryboardInventory({sessionId,onStarted}){
@@ -39,7 +40,7 @@ export default function StoryboardInventory({sessionId,onStarted}){
    setOpen(false);await onStarted();
   }catch(e){setError(e.message)}finally{lock.current=false;setBusy(false)}
  }
- return <><button type="button" onClick={inspect} disabled={busy} className="border border-cyan-600 rounded p-3" data-testid="storyboard-inventory">Consultar lotes salvos e orçamento — sem gerar</button>
+ return <><PartialStoryboardDiagnostic sessionId={sessionId}/><button type="button" onClick={inspect} disabled={busy} className="border border-cyan-600 rounded p-3" data-testid="storyboard-inventory">Consultar lotes salvos e orçamento — sem gerar</button>
   <Dialog open={open} onOpenChange={setOpen}><DialogContent className="!max-w-[1100px] !w-[94vw] max-h-[90vh] overflow-y-auto min-w-0">
    <div className="pr-8"><DialogTitle>Inventário e orçamento do Storyboard</DialogTitle><DialogDescription>Somente leitura. Não altera a estrutura, não reserva saldo e não inicia IA.</DialogDescription></div>
    {busy&&<p role="status">Conferindo lotes e cotação, sem gerar…</p>}{error&&<p role="alert">{error}</p>}

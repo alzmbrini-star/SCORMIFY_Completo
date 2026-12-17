@@ -1,0 +1,30 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import PartialStoryboardDiagnostic from './PartialStoryboardDiagnostic';
+jest.mock('../../../contexts/AuthContext',()=>({authHeaders:()=>({'X-Test':'owner'})}));
+jest.mock('../../../utils/apiUrl',()=>({getApiUrl:()=>''}));
+jest.mock('../../../components/ui/dialog',()=>({Dialog:({open,children})=>open?<div>{children}</div>:null,DialogContent:({children})=><div>{children}</div>,DialogTitle:({children})=><h2>{children}</h2>,DialogDescription:({children})=><p>{children}</p>}));
+global.IS_REACT_ACT_ENVIRONMENT=true;
+let host,root;const button=t=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent===t);
+const report={revision:'a'.repeat(64),savedSlides:4,totalSlides:38,recoverableSlides:4,reservedWithoutResponse:0,reservedCalls:2,reservedBrl:'3.73',ceilingBrl:'20.47',run:{active:false,status:'running'},rows:[{batch:2,titles:['Conteúdo'],status:'received',canComplete:true,review:{recoveredSlides:4,missingSlides:0,reviewSlides:0,rows:[{id:'s',title:'Recebido',text:'<script>unsafe()</script>',received:{text:'original'}}]}}]};
+beforeEach(()=>{host=document.createElement('div');document.body.append(host);root=createRoot(host);global.fetch=jest.fn()});
+afterEach(()=>{act(()=>root.unmount());host.remove()});
+test('read is explicit GET and recovery only posts local revision, then refreshes without generation',async()=>{
+ fetch.mockResolvedValueOnce({ok:true,json:async()=>report}).mockResolvedValueOnce({ok:true,json:async()=>({recoveredSlides:4,completedBatches:1})}).mockResolvedValueOnce({ok:true,json:async()=>({...report,savedSlides:8,recoverableSlides:0})});
+ await act(async()=>root.render(<PartialStoryboardDiagnostic sessionId="draft"/>));expect(fetch).not.toHaveBeenCalled();
+ await act(async()=>button('Diagnóstico da retomada — sem gerar').click());
+ expect(fetch.mock.calls[0][1].method).toBe('GET');expect(host.textContent).toContain('3,73');
+ expect(host.querySelector('script')).toBeNull();expect(host.textContent).toContain('<script>unsafe()</script>');
+ await act(async()=>button('Recuperar apenas respostas recebidas — sem IA').click());
+ expect(fetch.mock.calls[1][0]).toBe('/api/agent/sessions/draft/recover-received-partial-storyboard');
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({revision:report.revision,confirm:true});
+ expect(fetch).toHaveBeenCalledTimes(3);expect(host.textContent).toContain('8 de 38');
+ expect(fetch.mock.calls.every(([url])=>!url.includes('start-')&&!url.includes('generate')&&!url.includes('approve-'))).toBe(true);
+});
+test('active lease disables recovery and absence of response never enables generation',async()=>{
+ fetch.mockResolvedValue({ok:true,json:async()=>({...report,run:{active:true,status:'running'}})});
+ await act(async()=>root.render(<PartialStoryboardDiagnostic sessionId="draft"/>));
+ await act(async()=>button('Diagnóstico da retomada — sem gerar').click());
+ expect(button('Recuperar apenas respostas recebidas — sem IA').disabled).toBe(true);
+ expect(fetch).toHaveBeenCalledTimes(1);
+});
