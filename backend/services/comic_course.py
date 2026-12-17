@@ -169,7 +169,9 @@ continuam independentes e não são convertidos. Personagens fictícios recorren
 do desafio, não fatos inventados apresentados como regras reais. A HQ ensina, não apenas conversa.
 Além de elements de texto didático e narrationScript completos, inclua comicLesson no JSON:
 {"panels":[{"scene":"descrição visual do primeiro quadro","caption":"contexto breve",
-"dialogues":[{"speaker":"NOME EXATO DO ELENCO","text":"fala curta","kind":"speech"}]}],
+"dialogues":[{"speaker":"NOME EXATO DO ELENCO","text":"fala curta","kind":"speech"}]},
+{"scene":"continuação visual do segundo quadro","caption":"continuidade breve",
+"dialogues":[{"speaker":"NOME EXATO DO ELENCO","text":"resposta que desenvolve a ideia","kind":"speech"}]}],
 "takeaway":"Síntese conceitual ensinada, não orientação ao professor",
 "interaction":{"prompt":"Decisão aplicada ao conceito ensinado?",
 "choices":[{"text":"Alternativa","feedback":"Explicação desta escolha"},

@@ -1,0 +1,33 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import ReviewedPartialResume from './ReviewedPartialResume';
+jest.mock('../../../contexts/AuthContext',()=>({authHeaders:()=>({'X-Test':'owner'})}));
+jest.mock('../../../utils/apiUrl',()=>({getApiUrl:()=>''}));
+global.IS_REACT_ACT_ENVIRONMENT=true;
+let host,root;const button=t=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent===t);
+const panel={scene:'Mesmo cenário original',caption:'Legenda original',dialogues:[{speaker:'Lucas',text:'Fala salva'}]};
+const preview={revision:'a'.repeat(64),savedSlides:4,validReceivedSlides:1,corrections:[{batch:2,changes:[{id:'fixed',corrected:{title:'Slide',comicLesson:{panels:[panel,panel]}}}]}]};
+const quote={revision:'b'.repeat(64),approvalId:'c'.repeat(36),savedSlides:8,missingSlides:30,maximumCalls:9,additionalBrl:'16.75',totalBrl:'20.47',ceilingBrl:'20.47'};
+beforeEach(()=>{host=document.createElement('div');document.body.append(host);root=createRoot(host);global.fetch=jest.fn()});
+afterEach(()=>{act(()=>root.unmount());host.remove()});
+test('read and immutable correction explicit, no generation on mounting or local confirmation',async()=>{
+ fetch.mockResolvedValueOnce({ok:true,json:async()=>preview}).mockResolvedValueOnce({ok:true,json:async()=>({correctedSlides:3})});
+ await act(async()=>root.render(<ReviewedPartialResume sessionId="draft"/>));expect(fetch).not.toHaveBeenCalled();
+ await act(async()=>button('Conferir redistribuição dos quadros — sem gerar').click());
+ expect(fetch.mock.calls[0][1].method).toBe('GET');expect(host.textContent).toContain('5 slides já válidos preservados');
+ await act(async()=>button('Confirmar e salvar somente a redistribuição — sem IA').click());
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({revision:preview.revision,confirm:true});
+ expect(fetch.mock.calls.every(([url])=>!url.includes('start-'))).toBe(true);
+});
+test('same-ledger generation gated by current quote ceiling and explicit consent',async()=>{
+ fetch.mockResolvedValueOnce({ok:true,json:async()=>quote}).mockResolvedValueOnce({ok:true,json:async()=>({message:'Somente faltantes, mesmo teto.'})});
+ await act(async()=>root.render(<ReviewedPartialResume sessionId="draft"/>));
+ await act(async()=>button('Conferir faltantes e mesmo teto — sem gerar').click());
+ const generate=button('Confirmar e gerar somente os faltantes revisados');expect(generate.disabled).toBe(true);
+ expect(host.textContent).toContain('30 faltantes');expect(host.textContent).toContain('20,47');
+ await act(async()=>host.querySelector('input[type=checkbox]').click());expect(generate.disabled).toBe(false);
+ await act(async()=>generate.click());
+ expect(fetch.mock.calls[1][0]).toBe('/api/agent/sessions/draft/start-partial-storyboard');
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({approvalId:quote.approvalId,resumeRevision:quote.revision,confirmReviewed:true,additionalCeilingBrl:16.75});
+ expect(fetch).toHaveBeenCalledTimes(2);expect(host.textContent).toContain('Somente faltantes, mesmo teto.');
+});

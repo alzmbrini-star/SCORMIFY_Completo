@@ -95,6 +95,7 @@ async def assemble(database,session,run,approval,generate,progress):
             saved=await store.load(index,source)
             if saved is not None:
                 validate_saved(saved,source,config.get('adaptiveAssessments') is True,config)
+                preserved.update({s['id']:copy.deepcopy(s) for s in saved})
                 result.extend(saved)
                 await progress(index,len(batches),f'{len(result)} de {len(flat)} slides salvos; lote {index} reaproveitado.')
                 continue

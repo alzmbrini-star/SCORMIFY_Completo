@@ -16,6 +16,9 @@ class Approval(BaseModel):
 
 class Start(BaseModel):
     approvalId:str=Field(min_length=36,max_length=36)
+    resumeRevision:str|None=Field(default=None,min_length=64,max_length=64,pattern='^[a-f0-9]+$')
+    confirmReviewed:bool=False
+    additionalCeilingBrl:Decimal|None=Field(default=None,gt=0,le=1000,decimal_places=2)
 
 
 def guard(s,user):
@@ -67,11 +70,22 @@ def register(router):
         from services.storyboard_jobs import input_fingerprint,acquire_run,BatchStore
         s=await _owned_diagnostic_session(session_id,user)
         approval=s.get('partialStoryboardApproval') or {}
-        if approval.get('id')!=data.approvalId or approval.get('ownerId')!=user['user_id']:
+        if s.get('userId')!=user['user_id'] or approval.get('id')!=data.approvalId or approval.get('ownerId')!=user['user_id']:
             raise HTTPException(403,'Aprovação própria ausente.')
-        if approval.get('consumedAt'):
+        reviewed=None
+        if data.resumeRevision:
+            from services.storyboard_reviewed_resume import resume_preview
+            try:reviewed=await resume_preview(db,s)
+            except (ValueError,TypeError,KeyError) as exc:raise HTTPException(409,str(exc))
+            if (not data.confirmReviewed or data.resumeRevision!=reviewed['revision'] or data.additionalCeilingBrl is None
+                or Decimal(reviewed['additionalBrl'])>data.additionalCeilingBrl):
+                raise HTTPException(409,'Confirme a prévia e o teto adicional atuais; nenhuma chamada iniciada.')
+        elif approval.get('consumedAt'):
             return {'status':'processing' if s.get('step')=='storyboarding' else 'already_consumed','message':'Acompanhando a tentativa existente; nenhuma chamada repetida.'}
-        try:guard(s,user)
+        # Read-only session recovery does not rewrite a stale persisted step.
+        # reviewed was computed only after checking that no live lease exists.
+        guarded=dict(s,step='structured') if reviewed and s.get('step')=='storyboarding' else s
+        try:guard(guarded,user)
         except ValueError as exc:raise HTTPException(409,str(exc))
         fingerprint=input_fingerprint(s['contentText'],s['structure'],s['config'])
         if fingerprint!=approval['fingerprint']:raise HTTPException(409,'O rascunho mudou; nenhum envio autorizado.')
@@ -80,11 +94,18 @@ def register(router):
         if run is None:return {'status':'processing','message':'Execução já ativa, sem duplicação.'}
         store=BatchStore(database,session_id,run)
         stamp=datetime.now(timezone.utc).isoformat()
-        changed=await db.agent_sessions.update_one({'id':session_id,'userId':user['user_id'],
-            'step':'structured','structure':s['structure'],'config':s['config'],'updatedAt':s.get('updatedAt'),
-            'partialStoryboardApproval.id':approval['id'],'partialStoryboardApproval.consumedAt':{'$exists':False}},
-            {'$set':{'partialStoryboardApproval.consumedAt':stamp,'step':'storyboarding','storyboardRunId':run['runId'],
-            'error':None,'storyboardProgress':{'batch':0,'total':len(approval['remainingPlan']),'message':'Retomada protegida: somente IDs faltantes, sem mídias.'},'updatedAt':stamp}})
+        claim={'id':session_id,'userId':user['user_id'],'step':'structured','structure':s['structure'],
+            'config':s['config'],'updatedAt':s.get('updatedAt'),'partialStoryboardApproval.id':approval['id'],
+            'partialStoryboardApproval.consumedAt':{'$exists':False}}
+        changes={'step':'storyboarding','storyboardRunId':run['runId'],'error':None,
+            'storyboardProgress':{'batch':0,'total':len(approval['remainingPlan']),'message':'Retomada protegida: somente IDs faltantes, sem mídias.'},'updatedAt':stamp}
+        if reviewed:
+            claim.update(step={'$in':['structured','storyboarding']},partialStoryboardApproval=approval,
+                         partialStoryboardResume={'$exists':False})
+            claim.pop('partialStoryboardApproval.consumedAt')
+            changes['partialStoryboardResume']=dict(reviewed,confirmedAt=stamp,runId=run['runId'],additionalCeilingBrl=str(data.additionalCeilingBrl))
+        else:changes['partialStoryboardApproval.consumedAt']=stamp
+        changed=await db.agent_sessions.update_one(claim,{'$set':changes})
         if changed.matched_count!=1:
             store.finish('interrupted');raise HTTPException(409,'A aprovação ou o piloto mudou; nenhum envio autorizado.')
         run_filter={'id':session_id,'userId':s['userId'],'structure':s['structure'],'config':s['config'],
