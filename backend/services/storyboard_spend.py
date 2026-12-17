@@ -83,7 +83,8 @@ class StoryboardSpendBudget:
         except Exception:
             self.failed=True;raise
 
-def callbacks(database,session_id,approval,run_id,structure=None):
+def callbacks(database,session_id,approval,run_id,structure=None,field='storyboardSpendApproval',config=None):
+    if field not in ('storyboardSpendApproval','partialStoryboardApproval'):raise ValueError('Registro de aprovação inválido.')
     def record(operation,meta):
         maximum=approval['quote']['maximumCalls']
         fx=Decimal(str(approval['quote']['exchange']['rate']))
@@ -92,13 +93,14 @@ def callbacks(database,session_id,approval,run_id,structure=None):
         if price>limit:
             raise ValueError('O teto em reais não cobre a reserva; nenhum envio autorizado.')
         guard={'id':session_id,'userId':approval['ownerId'],
-            'storyboardRunId':run_id,'step':'storyboarding','storyboardSpendApproval.id':approval['id'],
-            'storyboardSpendApproval.operations':{'$ne':operation},'storyboardSpendApproval.reservedCalls':{'$lt':maximum},
-            'storyboardSpendApproval.reservedMicroUsd':{'$lte':limit-price}}
+            'storyboardRunId':run_id,'step':'storyboarding',field+'.id':approval['id'],
+            field+'.operations':{'$ne':operation},field+'.reservedCalls':{'$lt':maximum},
+            field+'.reservedMicroUsd':{'$lte':limit-price}}
         if structure is not None:guard['structure']=structure
+        if config is not None:guard['config']=config
         result=database.agent_sessions.update_one(guard,
-            {'$inc':{'storyboardSpendApproval.reservedCalls':1,'storyboardSpendApproval.reservedMicroUsd':price},
-             '$push':{'storyboardSpendApproval.operations':operation,'storyboardSpendApproval.dispatches':dict(meta,operation=operation)}})
+            {'$inc':{field+'.reservedCalls':1,field+'.reservedMicroUsd':price},
+             '$push':{field+'.operations':operation,field+'.dispatches':dict(meta,operation=operation)}})
         if result.matched_count!=1:raise ValueError('Operação já reservada, teto atingido ou sessão alterada; sem envio.')
     def received(operation,text):
         if not isinstance(text,str) or len(text.encode('utf-8'))>8*1024*1024:raise ValueError('Resposta fora do limite seguro de persistência; não repetir.')

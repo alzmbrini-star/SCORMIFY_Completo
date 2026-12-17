@@ -4,6 +4,7 @@ import {getApiUrl} from '../../../utils/apiUrl';
 import {authHeaders} from '../../../contexts/AuthContext';
 import ComicResponseRepair from './ComicResponseRepair';
 import PartialStoryboardRecovery from './PartialStoryboardRecovery';
+import PartialStoryboardExecution from './PartialStoryboardExecution';
 const brl=v=>v==null?'Indisponível':new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v);
 const labels={reusable:'Salvo e aproveitável · sem novo envio',missing:'Faltante',review_required:'Salvo · exige revisão',response_saved_review:'Resposta recebida · revisar sem reenvio',partial_saved:'Recuperação parcial salva · sem reenvio'};
 export default function StoryboardInventory({sessionId,onStarted}){
@@ -49,7 +50,7 @@ export default function StoryboardInventory({sessionId,onStarted}){
      <p>Até {data.quote.maximumCalls} chamadas de texto · modelo {data.quote.model}. Esta consulta não aprova gastos.</p><p className="text-sm">{data.quote.basis}</p>
      {data.quote.issues.map((issue,i)=><p role="status" key={i} className="text-amber-200">{issue}</p>)}
      <p className="text-xs">{data.quote.exchange.available?`Câmbio: ${data.quote.exchange.rate} R$/US$ · ${data.quote.exchange.asOfDate} · ${data.quote.exchange.source}`:'Cotação indisponível'}</p>
-     {data.quote.executionSupported===false&&<p>Orçamento para análise, sem autorização de execução. A retomada parcial exige um plano separado que não reenvie os slides recebidos.</p>}
+     {data.quote.executionSupported===false&&<p>A consulta não autoriza geração. Use a aprovação separada da retomada parcial abaixo; os slides recebidos não entram no novo envio.</p>}
     </section>
     <ol className="space-y-2">{data.rows.map(row=><li key={row.batch} className="border rounded p-3"><strong>Lote {row.batch} · {labels[row.status]}</strong><p>{row.slides.map(s=>`${s.number}. ${s.title}`).join(' · ')}</p>{row.reason&&<p className="text-amber-200">{row.reason}</p>}
      {row.comicReviewError&&<p role="alert">{row.comicReviewError}</p>}
@@ -61,9 +62,11 @@ export default function StoryboardInventory({sessionId,onStarted}){
       {slide.comicLesson&&<pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(slide.comicLesson,null,2)}</pre>}
      </section>)}</details>}
      <ComicResponseRepair sessionId={sessionId} fingerprint={data.inputFingerprint} row={row} onSaved={inspect}/>
-    </li>)}</ol><p className="text-sm">{data.notice}</p></>}
+    </li>)}</ol><p className="text-sm">{data.notice}</p><PartialStoryboardExecution sessionId={sessionId} data={data} onStarted={onStarted||(()=>window.location.reload())}/></>}
+   {!data?.partialBatches&&!data?.partialExecution&&<>
    {data?.execution?.consumed&&<section className="border rounded p-4 space-y-3"><h3>Aprovação existente · teto {brl(data.execution.ceilingBrl)}</h3><p>{data.execution.reservedCalls} etapas reservadas · provisão acumulada {brl(data.execution.reservedBrl)} (não é fatura). A retomada mantém os mesmos contadores, reaproveita respostas recebidas e só envia etapas ainda não executadas. Sem mídias ou repetições.</p>{onStarted&&data.execution.canResume&&<><button type="button" disabled={busy} onClick={()=>resume()} className="border border-cyan-500 rounded p-3">Retomar aprovação existente — sem repetir envios</button>{data.rows.some(r=>r.status==='response_saved_review'&&r.slides.some(s=>s.type==='simulator'))&&<div className="border rounded p-3 space-y-2"><p>Alternativa: aprovar a versão conceitual do simulador com as regras salvas, sem tentar outra ilustração. Apenas o resumo faltante poderá ser enviado à IA, dentro da mesma aprovação. Não altera a estrutura nem a configuração original.</p><button type="button" disabled={busy} onClick={()=>resume(true)} className="border border-amber-500 rounded p-3">Concluir com simulador conceitual e resumo — mesmo teto</button></div>}</>}</section>}
    {onStarted&&data?.quote.complete&&!data?.execution?.consumed&&data.missingBatches>0&&<section className="border border-amber-600 rounded p-4 space-y-3" aria-label="Aprovação separada da geração protegida"><h3>Executar somente os faltantes · aprovação separada</h3><p>A consulta acima não gera. Este controle autoriza uma única execução com reserva antes de cada envio, sem repetições e sem gerar mídias. Uma falha pode ter custo; os resultados recebidos ficam salvos e não são reenviados automaticamente.</p><label>Teto em reais<input aria-label="Teto do Storyboard em reais" value={ceiling} onChange={e=>{setCeiling(e.target.value);setConsent(false)}} inputMode="decimal" className="block border bg-slate-900 p-2"/></label><label className="flex gap-2"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>Autorizo somente os lotes faltantes dentro deste teto, sem repetir chamadas ou gerar mídias.</label><button type="button" disabled={busy||!consent||!ceiling} onClick={start} className="border border-amber-600 rounded p-3">Aprovar teto e gerar somente faltantes</button></section>}
+   </>}
    <div className="sticky bottom-0 bg-slate-950 py-3 flex justify-end"><button type="button" onClick={()=>setOpen(false)} className="border rounded px-4 py-2">Fechar sem gerar</button></div>
   </DialogContent></Dialog></>;
 }

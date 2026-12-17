@@ -1001,7 +1001,7 @@ REGRAS GERAIS:
     return _premiumize_course_structure(ensure_coverage(_build_fallback_structure(content_text, config, last_error), content_text), config)
 
 
-async def generate_storyboard(session_id: str, content_text: str, structure: dict, config: dict, progress_callback=None, checkpoint_store=None, pilot_scope=None, reuse_only=False) -> dict:
+async def generate_storyboard(session_id: str, content_text: str, structure: dict, config: dict, progress_callback=None, checkpoint_store=None, pilot_scope=None, reuse_only=False, partial_fragment=False) -> dict:
     """Step 3: Generate detailed storyboard - processes slides in batches to avoid timeouts."""
     from services.agent_language import normalize_structure_language
     from services.storytelling import plan_storytelling, instructions as storytelling_instructions
@@ -1806,7 +1806,7 @@ licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas exte
         **({"visualStoryBible": story_bible} if illustrated_journey else {}),
     }
     from services.didactic_highlights import prepare_storyboard
-    if config.get('visualCourseMode') == 'comic_course':
+    if config.get('visualCourseMode') == 'comic_course' and not (partial_fragment and pilot_scope):
         from services.comic_course import specifications
         specifications(result, config)
     return prepare_storyboard(result,config)

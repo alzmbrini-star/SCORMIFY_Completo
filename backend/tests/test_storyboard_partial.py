@@ -151,4 +151,4 @@ async def test_inventory_quotes_only_missing_ids_and_never_enables_partial_execu
 def test_tutor_explains_partial_not_complete_and_no_paid_restart():
     from services.creator_guide import GUIDE
     text=' '.join(next(v for v in GUIDE if v['id']=='storyboard-partial-recovery')['steps'])
-    assert 'registro privado separado' in text and 'retomada parcial permanece bloqueada' in text
+    assert 'registro privado separado' in text and 'aprovação separados' in text

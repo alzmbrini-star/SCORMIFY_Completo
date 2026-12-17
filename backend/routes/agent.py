@@ -26,6 +26,8 @@ from routes.projects_common import load_authorized_project
 logger = logging.getLogger("server")
 
 router = APIRouter(tags=["Agent"])
+from routes.storyboard_partial_run import register as register_partial_storyboard_run
+register_partial_storyboard_run(router)
 from routes.didactic_structuring import register as register_didactic_structuring
 register_didactic_structuring(router)
 from routes.agent_pilot import register as register_agent_pilot
