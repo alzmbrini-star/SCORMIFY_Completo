@@ -30,6 +30,7 @@ def flat(s):return {x['id']:x for m in s['modules'] for x in m['slides']}
 def test_preview_is_pure_preserves_every_slide_and_source_ref_and_activity():
     s,p=fixture();before=copy.deepcopy(s);structure,view=d.preview(s,p)
     assert s==before and flat(structure)==flat(s['structure'])
+    assert view['previewId']==d.digest([d.fingerprint(s),p,structure])
     assert len(structure['modules'])==8 and view['totalSlides']==len(flat(s['structure']))
     assert view['activities']==4 and view['aiCalls']==0 and not view['generated']
     assert structure['modules'][0]['slides'][0]['id']=='cover'

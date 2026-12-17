@@ -96,7 +96,7 @@ def preview(session,raw):
     after=[s for m in modules for s in m['slides']]
     assert {s['id']:s for s in before}=={s['id']:s for s in after}
     assert len(after)==len(before)
-    result={'previewId':digest([fingerprint(session),plan]),'planHash':digest(plan),
+    result={'previewId':digest([fingerprint(session),plan,structure]),'planHash':digest(plan),
         'modules':rows(structure),'totalSlides':len(after),'sourceItems':len(ref_module),
         'activities':sum(r['activities'] for r in rows(structure)),'crossReferences':warnings,
         'applied':False,'generated':False,'aiCalls':0,
