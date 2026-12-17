@@ -27,6 +27,36 @@ async def body(request):
 
 
 def register(router):
+    @router.get('/agent/sessions/{session_id}/module-distribution-status')
+    async def distribution_status(session_id:str,user:dict=Depends(require_agent_access)):
+        from services import module_distribution as distribution
+        s=await owned(session_id,user)
+        return distribution.receipt(s) if s.get(distribution.SNAPSHOT) else {'applied':False}
+
+    @router.get('/agent/sessions/{session_id}/module-distribution-backup')
+    async def distribution_backup(session_id:str,user:dict=Depends(require_agent_access)):
+        from fastapi.responses import JSONResponse
+        from services import module_distribution as distribution
+        s=await owned(session_id,user)
+        return JSONResponse(distribution.backup(s),headers={'Content-Disposition':'attachment; filename="rascunho-original.json"','Cache-Control':'no-store'})
+
+    @router.post('/agent/sessions/{session_id}/module-distribution-preview')
+    async def distribution_preview(session_id:str,request:Request,user:dict=Depends(require_agent_access)):
+        from services import module_distribution as distribution
+        s=await owned(session_id,user);data=await body(request)
+        if user.get('role')=='aprovador':raise HTTPException(403,'Este perfil não reorganiza rascunhos.')
+        try:
+            _,result=distribution.preview(s,data.get('plan'));return result
+        except (ValueError,TypeError) as exc:raise HTTPException(409,str(exc))
+
+    @router.post('/agent/sessions/{session_id}/module-distribution-apply')
+    async def distribution_apply(session_id:str,request:Request,user:dict=Depends(require_agent_access)):
+        from services import module_distribution as distribution
+        s=await owned(session_id,user);data=await body(request)
+        if user.get('role')=='aprovador':raise HTTPException(403,'Este perfil não reorganiza rascunhos.')
+        try:return await distribution.apply(db,s,data.get('plan'),data.get('previewId'),data.get('confirm'))
+        except (ValueError,TypeError) as exc:raise HTTPException(409,str(exc))
+
     @router.get('/agent/sessions/{session_id}/pilot-options')
     async def options(session_id:str,user:dict=Depends(require_agent_access)):
         s=await owned(session_id,user)

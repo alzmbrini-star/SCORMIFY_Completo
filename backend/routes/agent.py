@@ -615,7 +615,7 @@ async def get_agent_session(session_id: str, request: Request, user: dict = Depe
     `contentText` from this endpoint — it manages the textarea state
     locally — so excluding by default is safe.
     """
-    exclude = {"_id": 0}
+    exclude = {"_id": 0, "moduleDistributionSnapshot": 0}
     # Opt-in to the full document. By default we exclude oversized fields.
     if not request.query_params.get("full"):
         exclude["contentText"] = 0
@@ -646,7 +646,7 @@ async def get_owned_agent_draft(session_id: str, user: dict = Depends(require_ag
     if not owner:
         raise HTTPException(401, 'Sua sessão expirou.')
     session = await db.agent_sessions.find_one({'id': session_id, 'userId': owner},
-                                             {'_id': 0, 'pdfPageImages': 0})
+                                             {'_id': 0, 'pdfPageImages': 0, 'moduleDistributionSnapshot': 0})
     if not session:
         raise HTTPException(404, 'Rascunho não encontrado para este usuário.')
     from services.agent_language import normalize_structure_language

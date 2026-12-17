@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import {agentSlideLabel} from '../utils/agentSlideLabels';
 import {waitForStoryboard} from '../utils/storyboardPolling';
 import PilotModulesPanel,{PilotStoryboardGate} from './Agent/components/PilotModulesPanel';
+import ModuleDistributionReview from './Agent/components/ModuleDistributionReview';
 import PedagogyReview from './Agent/components/PedagogyReview';
 import StoryboardInventory from './Agent/components/StoryboardInventory';
 import {runCourseAnalysis, courseAnalysisError} from '../utils/courseAnalysisTransport';
@@ -1955,6 +1956,7 @@ function StructurePanel({ structure, loading, onApprove, progressMsg, sessionId,
   return (
     <div className="space-y-4" data-testid="structure-panel">
       <h2 className="text-lg font-semibold flex items-center gap-2"><Layers className="w-5 h-5 text-emerald-400" /> Estrutura do Curso</h2>
+      {!pilot&&sessionId&&<ModuleDistributionReview sessionId={sessionId} onApplied={()=>window.location.reload()}/>}
       {!pilot&&<div className="flex gap-3 flex-wrap" aria-label="Modo de produção"><Button type="button" variant={pilotMode?'outline':'default'} disabled={loading} onClick={()=>setPilotMode(false)}>Produzir curso completo</Button><Button type="button" variant={pilotMode?'default':'outline'} disabled={loading} onClick={()=>setPilotMode(true)}>Testar módulos · modo piloto</Button></div>}
       {pilotMode&&sessionId&&(pilot?<PilotStoryboardGate sessionId={sessionId} onGenerate={onApprove} loading={loading}/>:<PilotModulesPanel sessionId={sessionId} structure={structure}/>)}
       {structure.sourceCoverage && <div className="rounded-lg border border-cyan-800 bg-cyan-950/40 p-3 text-sm text-cyan-100" data-testid="source-coverage-summary">
