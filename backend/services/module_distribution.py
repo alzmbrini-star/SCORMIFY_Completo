@@ -76,7 +76,11 @@ def preview(session,raw):
             refs=slide.get('sourceRefs') or []
             if any(r not in ref_module for r in refs):raise ValueError('Slide com referência não reconhecida; nada foi movido.')
             seen_refs.update(refs)
-            if refs:
+            if slide.get('type') in ACTIVITIES or slide.get('assessmentRequest'):
+                # Legacy activities can carry generic sourceRefs unrelated to
+                # their actual topic. Preserve the explicit activity destination.
+                target=plan['fallbackByOriginalModule'][str(mi+1)]-1
+            elif refs:
                 votes=Counter(ref_module[r] for r in refs);target=max(votes,key=votes.get)
                 if len(votes)>1:
                     warnings.append({'slideId':slide['id'],'mainModule':target+1,'relatedModules':[n+1 for n in votes if n!=target]})

@@ -36,6 +36,15 @@ def test_preview_is_pure_preserves_every_slide_and_source_ref_and_activity():
     assert structure['modules'][-1]['slides'][-1]['id']=='end'
     assert [x['id'] for x in structure['modules'][2]['slides'] if x.get('type') in d.ACTIVITIES]==['a1','a2']
 
+def test_legacy_activity_references_cannot_override_explicit_topic_destination():
+    s,p=fixture();intro=p['modules'][0]['sourceRefs']
+    for module in s['structure']['modules']:
+        for slide in module['slides']:
+            if slide.get('type') in d.ACTIVITIES:slide['sourceRefs']=intro[:]
+    structure,_=d.preview(s,p)
+    assert flat(structure)==flat(s['structure'])
+    assert [x['id'] for x in structure['modules'][2]['slides'] if x.get('type') in d.ACTIVITIES]==['a1','a2']
+
 @pytest.mark.parametrize('mutation',[
     lambda p:p.update(draftId='another'),lambda p:p.update(sourceTextSha256='wrong'),
     lambda p:p['modules'][0]['sourceRefs'].pop(),
