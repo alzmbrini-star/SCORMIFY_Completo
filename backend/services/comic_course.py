@@ -300,7 +300,7 @@ input{width:20px;height:20px}#feedback{padding:14px;background:#e0f3ee;margin-to
 <header><small>Situação ilustrativa · Curso em Quadrinhos</small><h1>'''+esc(title)+'''</h1></header><main><section class="panels">'''+''.join(panels)+'''</section>
 <p class="lesson">'''+esc(spec['takeaway'])+'''</p>'''+('<details><summary>Conceitos e explicação</summary><p>'+esc(explanation)+'</p></details>' if explanation else '')+'''<fieldset><legend>'''+esc(interaction['prompt'])+'''</legend>'''+choices+'''
 <button id="check" type="button" disabled>Conferir</button><button id="reset" type="button">Tentar novamente</button><div id="feedback" role="status" aria-live="polite" hidden></div></fieldset>
-<p>Prática sem nota formal. Não substitui quizzes, avaliações ou cenários. Avance quando estiver pronto.</p></main>
+</main>
 <script>(function(){'use strict';const spec='''+payload+''';const check=document.getElementById('check'),feedback=document.getElementById('feedback');
 document.querySelectorAll('input[name="choice"]').forEach(function(input){input.addEventListener('change',function(){check.disabled=false;feedback.hidden=true;feedback.textContent='';});});
 check.addEventListener('click',function(){const selected=document.querySelector('input[name="choice"]:checked');if(!selected)return;const i=Number(selected.value);

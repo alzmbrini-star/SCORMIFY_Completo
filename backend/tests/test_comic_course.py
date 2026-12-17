@@ -215,6 +215,7 @@ async def test_html_and_scorm_exports_preserve_interaction_and_do_not_mutate_cou
     docs = [base64.b64decode(v).decode() for v in re.findall(r'__B64__:([A-Za-z0-9+/=]+)', exported)]
     assert any('data-comic-course' in d and 'id="feedback"' in d for d in docs)
     assert any('comic-presentation-v3' in d and 'font-weight:700' in d and 'reserved-band' in d for d in docs)
+    assert all('Prática sem nota formal.' not in d and 'Avance quando estiver pronto.' not in d for d in docs)
     archive = export_scorm_package(Project(**project), str(tmp_path), str(tmp_path), questions=course['quizQuestions'])
     with zipfile.ZipFile(archive) as z:
         data = json.loads(z.read('course.json'))
@@ -223,5 +224,6 @@ async def test_html_and_scorm_exports_preserve_interaction_and_do_not_mutate_cou
         if raw.startswith('__B64__:'): raw = base64.b64decode(raw[8:]).decode()
         assert 'data-comic-course' in raw and 'role="status" aria-live="polite" hidden' in raw
         assert 'comic-presentation-v3' in raw and 'font-weight:700' in raw and 'reserved-band' in raw
+        assert 'Prática sem nota formal.' not in raw and 'Avance quando estiver pronto.' not in raw
         assert any(e['type'] == 'quiz' for e in data['slides'][1]['elements'])
     assert project == before

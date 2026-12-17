@@ -52,3 +52,12 @@ def test_guide_describes_real_layout_safety_without_face_detection_or_migration(
     text=' '.join(topic['steps'])
     for phrase in ['negrito por padrão','altura automática','faixa própria','detecção de rostos','não reescreve nem migra','não há item extra']:
         assert phrase in text
+
+
+def test_generated_hq_omits_administrative_footer_but_keeps_teaching_and_interaction():
+    page=render(sample(),'Lição',explanation='Explicação original preservada')
+    for notice in ['Prática sem nota formal.','Não substitui quizzes, avaliações ou cenários.','Avance quando estiver pronto.']:
+        assert notice not in page
+    for preserved in ['Converse com clareza','Conceitos e explicação','Explicação original preservada',
+                      'Já li a história · Conferir entendimento','id="check"','id="reset"','id="feedback"']:
+        assert preserved in page
