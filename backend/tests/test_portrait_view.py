@@ -2,6 +2,7 @@
 import ast
 import copy
 import re
+import subprocess
 from pathlib import Path
 import pytest
 from services.portrait_view import install_portrait_view
@@ -75,3 +76,28 @@ def test_tutor_explains_saved_preview_portrait_and_reexport():
     text=str(GUIDE)
     for token in ['segundo plano','Ampliar imagem','Reexporte HTML/ZIP','não têm seus textos internos']:
         assert token in text
+
+
+def test_modal_navigation_reuses_controls_and_cannot_complete_or_skip_activity():
+    script=(ROOT/'services/export_assets/portrait-view.js').read_text(encoding='utf-8')
+    for token in ['navigationState','target.click()','state.index>=state.total','blocked(target)',
+                  'Navegação com imagem ampliada',"if(!image){lastFocus=state.next;viewer.close();return;}",
+                  "picture.dataset.zoom!=='true'",'event.stopPropagation()','hasInteractiveContent()']:
+        assert token in script
+    for forbidden in ['CoursePlayer.next(', 'Player.next(', 'goTo(', 'setComplete(', 'LMSSetValue','SP.mark']:
+        assert forbidden not in script
+    css=(ROOT/'services/export_assets/portrait-view.css').read_text(encoding='utf-8')
+    assert '.course-image-dialog[open]{display:flex' in css and '.course-image-nav[hidden]' in css
+    assert 'tools.insertBefore(nav,zoom)' in script and 'viewer.appendChild(nav)' not in script
+
+
+def test_tutor_limits_modal_navigation_to_slide_players():
+    from services.creator_guide import GUIDE
+    text=str(GUIDE)
+    for token in ['contador atual/total','não aciona Concluir curso','Página Única','sem saltar slides','reinicia o zoom','faixa superior','Não há barra inferior']:
+        assert token in text
+
+
+def test_original_control_delegation_and_boundary_guards_in_runtime():
+    result=subprocess.run(['node',str(Path(__file__).with_name('enlarged_navigation_controls.cjs'))],capture_output=True,text=True,encoding='utf-8')
+    assert result.returncode==0,result.stdout+result.stderr

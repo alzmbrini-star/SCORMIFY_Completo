@@ -15,7 +15,7 @@ const dots = node(), sidebar = node();
 const pendingFilter = {checked:false}, pendingCount = node(), empty = node();
 const ctx = {
   console: {log() {}},
-  window: {VideoQuizHost: {configFor: el => el.videoConfig}},
+  window: {VideoQuizHost: {configFor: el => el.videoConfig}, ScormifySidebarThumbnails: {create: () => node()}},
   course: {slides: [
     {title: 'Texto', elements: []},
     {title: 'Dois quizzes', elements: [{id:'q1',type:'quiz'}, {id:'a1',type:'html',assessmentConfig:{}}]},

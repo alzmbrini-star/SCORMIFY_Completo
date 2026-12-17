@@ -15,6 +15,15 @@
 .course-image-tools strong{flex:1;font:600 14px system-ui}
 .course-image-pan{overflow:auto;width:100%;height:calc(100% - 78px);overscroll-behavior:contain;touch-action:pan-x pan-y pinch-zoom}
 .course-image-pan img{display:block;width:100%;height:100%;max-width:none!important;max-height:none!important;object-fit:contain}
+.course-image-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
+.course-image-tools{flex:0 0 auto}
+.course-image-dialog[open] .course-image-pan{flex:1 1 auto;height:auto;min-height:0}
+.course-image-nav{display:flex;align-items:center;justify-content:center;gap:12px;padding:0;flex:0 0 auto;background:#0f172a}
+.course-image-nav[hidden]{display:none!important}
+.course-image-count{min-width:78px;text-align:center;font:600 15px system-ui;font-variant-numeric:tabular-nums}
+.course-image-nav button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:700px){.course-image-tools strong{flex-basis:100%;font-size:12px}.course-image-nav{justify-content:flex-start;gap:8px;flex:1 1 100%}.course-image-count{min-width:52px}}
+@media(max-width:480px){.course-image-tools{padding:8px}.course-image-nav button{padding:8px;font-size:13px}}
 @media(max-width:768px) and (orientation:portrait){
  /* Keep one reading step per viewport so the existing scroll-based progress
     detector can still distinguish adjacent short sections. Only the visual
