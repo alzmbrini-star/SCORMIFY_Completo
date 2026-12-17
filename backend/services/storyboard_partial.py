@@ -45,8 +45,17 @@ def inspect_partial(response, source, config):
                 # Rich activities require their separate complexity/review pipeline.
                 if target.get('type') not in ('title', 'content', 'summary', 'scenario', 'quiz'):
                     raise ValueError('Recurso interativo exige a revisão de qualidade própria; original preservado.')
-                if target.get('type') == 'scenario' and not all(item.get(k) for k in ('scenarioTheme', 'scenarioObjectives', 'scenarioAudience')):
-                    raise ValueError('Cenário recebido sem tema, objetivos ou público completos.')
+                if target.get('type') == 'scenario':
+                    # The generation contract also stores these fields on its
+                    # scenario element. Read that existing shape without moving
+                    # fields, inventing values or merging conflicting versions.
+                    specs = [item] + [e for e in item.get('elements', []) if isinstance(e, dict) and e.get('type') == 'scenario']
+                    fields = ('scenarioTheme', 'scenarioObjectives', 'scenarioAudience')
+                    complete = [s for s in specs if all(isinstance(s.get(k), str) and s[k].strip() for k in fields)]
+                    if not complete:
+                        raise ValueError('Cenário recebido sem tema, objetivos ou público completos.')
+                    if any(any(s.get(k) not in (None, '', complete[0][k]) for k in fields) for s in specs):
+                        raise ValueError('Metadados de cenário conflitantes; revise sem substituir a resposta.')
                 row['status'] = 'valid'
                 valid.append(copy.deepcopy(item))
             except (ValueError, TypeError, KeyError) as exc:

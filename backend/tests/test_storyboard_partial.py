@@ -48,6 +48,17 @@ def test_invalid_received_content_is_not_relabelled_missing_or_recovered():
     assert result['rows'][0]['received']==rows[0]
 
 
+def test_scenario_contract_inside_element_is_read_exactly_without_rewriting():
+    source=[{'id':'scenario','type':'scenario','title':'Caso'}]
+    item={'id':'scenario','type':'scenario','elements':[{'type':'scenario','scenarioTheme':'Aplicação prática',
+          'scenarioObjectives':'Exercitar os conceitos','scenarioAudience':'Gestores'}]}
+    before=copy.deepcopy(item)
+    result=inspect_partial(json.dumps({'slides':[item]}),source,{})
+    assert result['slides']==[before] and item==before and result['recoveredSlides']==1
+    item['scenarioTheme']='Outro tema'
+    assert inspect_partial(json.dumps({'slides':[item]}),source,{})['reviewSlides']==1
+
+
 @pytest.fixture
 def endpoint(monkeypatch):
     import routes.comic_course as route
