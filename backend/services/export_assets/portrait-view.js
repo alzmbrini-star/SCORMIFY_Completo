@@ -75,12 +75,20 @@
  }
  function currentSlideImage(){
   var background=document.querySelector('#slide-container .slide-background,#slide-container .course-slide-image');
-  if(background)return background;
   // Gamma also stores its full-slide visual as a normal image element. Keep
   // its authored click handlers intact and expose a separate reading control.
   var images=Array.from(document.querySelectorAll('#slide-container .image-element img,#slide-elements .image-element img'));
-  return images.filter(function(img){var box=img.getBoundingClientRect(),parent=getComputedStyle(img.parentElement);return box.width>80&&box.height>50&&parent.visibility!=='hidden'&&Number(parent.opacity)>.01;})
-   .sort(function(a,b){return b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight;})[0];
+  var visible=images.filter(function(img){var box=img.getBoundingClientRect(),parent=getComputedStyle(img.parentElement);return box.width>80&&box.height>50&&parent.visibility!=='hidden'&&Number(parent.opacity)>.01;});
+  if(background){
+   // A corrected full-slide image can cover the original imported background.
+   // Read that visible replacement, never resurrect the obsolete background.
+   // Small illustrations and logos must not replace the slide in this reader.
+   var frame=background.getBoundingClientRect();
+   var replacements=visible.filter(function(img){var box=img.getBoundingClientRect();return frame.width>80&&frame.height>50&&Math.abs(box.left-frame.left)<=frame.width*.03&&Math.abs(box.top-frame.top)<=frame.height*.03&&Math.abs(box.width-frame.width)<=frame.width*.03&&Math.abs(box.height-frame.height)<=frame.height*.03&&Number(getComputedStyle(img.parentElement).opacity)>=.98;});
+   replacements.sort(function(a,b){return (parseFloat(getComputedStyle(a.parentElement).zIndex)||0)-(parseFloat(getComputedStyle(b.parentElement).zIndex)||0);});
+   return replacements.length?replacements[replacements.length-1]:background;
+  }
+  return visible.sort(function(a,b){return b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight;})[0];
  }
  function scan(){
   document.querySelectorAll('.sp-visual-canvas[data-course-visual]').forEach(function(stage){if(!stage.closest('[data-locked="true"]'))attach(stage.parentElement,function(){var bg=getComputedStyle(stage).backgroundImage;return /^url\(["']?(.*?)["']?\)$/.exec(bg)?.[1];},stage.dataset.imageLabel);});
