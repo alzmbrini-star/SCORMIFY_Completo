@@ -72,10 +72,24 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
         else:
             from services.comic_course import enabled as comic_enabled, inspect_saved_response, candidate_response, digest
             candidate=await database.agent_storyboard_batches.find_one({'_id':key+':candidate','sessionId':session['id']},
-                {'_id':1,'sourceIds':1,'response':1,'comicRepair':1} if comic_enabled(config) else {'_id':1})
+                {'_id':1,'sourceIds':1,'response':1,'comicRepair':1,'partialRecovery':1})
             if candidate is not None:
                 # Never quote a paid replacement for an existing response without review.
                 row.update(status='response_saved_review',reason='Resposta recebida preservada; revisar sem reenvio pago.')
+                try:
+                    from services.storyboard_partial import inspect_partial, confirmed_recovery
+                    if candidate.get('sourceIds')!=ids:raise ValueError('IDs da resposta incompatíveis com a estrutura.')
+                    partial=inspect_partial(candidate.get('response'),batch,config)
+                    # Full responses retain the established HQ repair workflow.
+                    if partial['missingSlides'] or candidate.get('partialRecovery'):
+                        row['partialReview']=partial
+                        row['partialResponseDigest']=partial['sourceDigest']
+                        recovered=confirmed_recovery(candidate,batch,config,fingerprint)
+                        if recovered:
+                            row.update(status='partial_saved',partialConfirmed=True,
+                                reason='Recuperação parcial separada; original e rascunho preservados. Não inicia geração.')
+                except (ValueError,TypeError,KeyError) as exc:
+                    row['partialReviewError']=str(exc)[:600]
                 if comic_enabled(config):
                     try:
                         if candidate.get('sourceIds') != ids:
@@ -90,15 +104,17 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
         offset+=len(batch)
         rows.append(row)
     missing=[r for r in rows if r['status']=='missing']
+    partials=[r for r in rows if r['status']=='partial_saved']
     reusable=sum(r['status']=='reusable' for r in rows)
-    review=len(rows)-len(missing)-reusable
+    review=len(rows)-len(missing)-reusable-len(partials)+sum(bool(r['partialReview']['reviewSlides']) for r in partials)
     calls=0;issues=[];dispatch_plan=[]
     import math,tiktoken
     base_tokens=len(tiktoken.get_encoding('o200k_base').encode(str(original.get('contentText') or '')+json.dumps(source,ensure_ascii=False)))
     input_cap=math.ceil((base_tokens+16000)/1000)*1000
     if input_cap>100000:issues.append('O contexto excede o limite seguro do orçamento de texto.')
     local=config.get('contentMode')=='didactic_structuring'
-    for row in missing:
+    pending=missing+[dict(r,slides=[s for s in r['partialReview']['rows'] if s['status']=='missing']) for r in partials if r['partialReview']['missingSlides']]
+    for row in pending:
         if local or row['sourceImageOnly']:continue
         # Count the selected first-pass pipeline, including a separate composition
         # plan for guided/advanced visuals. No paid repairs or generated media.
@@ -109,7 +125,8 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
         cap=100000 if simulator else input_cap
         unit=(Decimal(cap)*Decimal('2.5')+Decimal(16000)*Decimal(10))/Decimal(1000000)
         dispatch_plan.append({'batch':row['batch'],'maximumStages':stages,'inputTokenCap':cap,
-            'outputTokenCap':16000,'unitMicroUsd':int(unit*1000000),'validationFrames':simulator and complexity=='guided'})
+            'outputTokenCap':16000,'unitMicroUsd':int(unit*1000000),'validationFrames':simulator and complexity=='guided',
+            **({'partialSourceIds':[s['id'] for s in row['slides']]} if row['status']=='partial_saved' else {})})
         calls+=stages
         if simulator and (simulator_provider!='openai' or simulator_model!='gpt-4o'):
             issues.append('Tarifa do modelo próprio dos simuladores não suportada nesta cotação.')
@@ -120,7 +137,7 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
     # Conservative explicitly bounded dispatch envelope, not a token-use prediction.
     usd=sum((Decimal(p['unitMicroUsd'])*p['maximumStages']/1000000 for p in dispatch_plan),Decimal(0))
     brl=float((usd*Decimal(str(exchange['rate']))).quantize(Decimal('.01'),rounding=ROUND_CEILING)) if exchange.get('available') else None
-    quote={'complete':not issues,'maximumCalls':calls,'inputTokenCap':input_cap,'outputTokenCap':16000,
+    quote={'complete':not issues,'executionSupported':not partials,'maximumCalls':calls,'inputTokenCap':input_cap,'outputTokenCap':16000,
            'dispatchPlan':dispatch_plan,'usd':float(usd),'brl':brl if not issues else None,'knownSubtotalBrl':brl,
            'issues':list(dict.fromkeys(issues)),'exchange':exchange,'model':model,
            'tariffSource':'https://developers.openai.com/api/docs/models/gpt-4o',
@@ -134,5 +151,6 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
             'canResume':not run_is_live(run) and session.get('step')=='structured' and not session.get('projectId') and reusable<len(rows)}
     return {'sessionId':session['id'],'inputFingerprint':fingerprint,'readOnly':True,'structurePreserved':True,'totalSlides':len(flat),
             'totalBatches':len(rows),'reusableBatches':reusable,'missingBatches':len(missing),'reviewBatches':review,
+            'partialBatches':len(partials),'recoveredSlides':sum(r['partialReview']['recoveredSlides'] for r in partials),
             'rows':rows,'quote':quote,'revision':revision,'generated':False,'approved':False,'execution':execution,
             'notice':'Consulta somente de leitura. Não reserva saldo, não renova execuções e não chama IA. Tentativas anteriores não são faturadas novamente nesta consulta; eventual custo anterior não é estorno.'}

@@ -42,7 +42,7 @@ def register(router):
             raise HTTPException(409,'Rascunho já utilizado ou vinculado; não haverá aprovação repetida automática.')
         current=await inspect(session_id,user)
         q=current['quote']
-        if not data.confirm or current['revision']!=data.revision or not q['complete'] or q['brl'] is None:
+        if not data.confirm or current['revision']!=data.revision or not q['complete'] or q['brl'] is None or q.get('executionSupported') is False:
             raise HTTPException(409,'Consulte o inventário atual e confirme o orçamento completo.')
         if Decimal(str(q['brl']))>data.ceilingBrl:raise HTTPException(409,'O orçamento excede o teto autorizado; nenhuma chamada enviada.')
         approval={'id':str(uuid.uuid4()),'ownerId':user['user_id'],'fingerprint':current['inputFingerprint'],

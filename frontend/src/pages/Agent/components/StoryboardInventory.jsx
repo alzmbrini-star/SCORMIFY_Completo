@@ -3,8 +3,9 @@ import {Dialog,DialogContent,DialogTitle,DialogDescription} from '../../../compo
 import {getApiUrl} from '../../../utils/apiUrl';
 import {authHeaders} from '../../../contexts/AuthContext';
 import ComicResponseRepair from './ComicResponseRepair';
+import PartialStoryboardRecovery from './PartialStoryboardRecovery';
 const brl=v=>v==null?'Indisponível':new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v);
-const labels={reusable:'Salvo e aproveitável · sem novo envio',missing:'Faltante',review_required:'Salvo · exige revisão',response_saved_review:'Resposta recebida · revisar sem reenvio'};
+const labels={reusable:'Salvo e aproveitável · sem novo envio',missing:'Faltante',review_required:'Salvo · exige revisão',response_saved_review:'Resposta recebida · revisar sem reenvio',partial_saved:'Recuperação parcial salva · sem reenvio'};
 export default function StoryboardInventory({sessionId,onStarted}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[data,setData]=useState(null),[error,setError]=useState('');
  const lock=useRef(false);
@@ -18,6 +19,7 @@ export default function StoryboardInventory({sessionId,onStarted}){
   }catch(e){setError(e.message)}finally{lock.current=false;setBusy(false)}
  }
  async function start(){
+  if(data?.quote.executionSupported===false){setError('Retomada parcial bloqueada até aprovar um plano sem reenvios.');return;}
   if(lock.current||!consent||!data||!onStarted)return;lock.current=true;setBusy(true);setError('');
   try{
    const post=async(path,body)=>{const response=await fetch(getApiUrl()+'/api/agent/sessions/'+sessionId+'/'+path,{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify(body)});const result=await response.json();if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Não foi possível iniciar a execução protegida.');return result;};
@@ -27,6 +29,7 @@ export default function StoryboardInventory({sessionId,onStarted}){
   }catch(e){setError(e.message);setConsent(false)}finally{lock.current=false;setBusy(false)}
  }
  async function resume(conceptual=false){
+  if(data?.quote.executionSupported===false){setError('Retomada parcial bloqueada até aprovar um plano sem reenvios.');return;}
   if(lock.current||!data?.execution?.canResume||!onStarted)return;lock.current=true;setBusy(true);setError('');
   try{
    const path=conceptual?'complete-conceptual-storyboard-budgeted':'resume-storyboard-budgeted';
@@ -40,14 +43,18 @@ export default function StoryboardInventory({sessionId,onStarted}){
    <div className="pr-8"><DialogTitle>Inventário e orçamento do Storyboard</DialogTitle><DialogDescription>Somente leitura. Não altera a estrutura, não reserva saldo e não inicia IA.</DialogDescription></div>
    {busy&&<p role="status">Conferindo lotes e cotação, sem gerar…</p>}{error&&<p role="alert">{error}</p>}
    {data&&<><p>{data.totalSlides} slides · {data.totalBatches} lotes: {data.reusableBatches} aproveitáveis, {data.missingBatches} faltantes e {data.reviewBatches} para revisão.</p>
+    {!!data.partialBatches&&<p>{data.partialBatches} lote(s) parcialmente recuperado(s) · {data.recoveredSlides} slides válidos preservados separadamente. Não significa Storyboard concluído.</p>}
     <section aria-label="Orçamento somente dos lotes faltantes" className="border rounded p-4 space-y-3">
      <h3 className="font-semibold">{data.quote.complete?'Provisão máxima dos lotes faltantes':'Orçamento incompleto · não aprovar geração'}</h3><strong className="text-xl">{brl(data.quote.brl)}</strong>
      <p>Até {data.quote.maximumCalls} chamadas de texto · modelo {data.quote.model}. Esta consulta não aprova gastos.</p><p className="text-sm">{data.quote.basis}</p>
      {data.quote.issues.map((issue,i)=><p role="status" key={i} className="text-amber-200">{issue}</p>)}
      <p className="text-xs">{data.quote.exchange.available?`Câmbio: ${data.quote.exchange.rate} R$/US$ · ${data.quote.exchange.asOfDate} · ${data.quote.exchange.source}`:'Cotação indisponível'}</p>
+     {data.quote.executionSupported===false&&<p>Orçamento para análise, sem autorização de execução. A retomada parcial exige um plano separado que não reenvie os slides recebidos.</p>}
     </section>
     <ol className="space-y-2">{data.rows.map(row=><li key={row.batch} className="border rounded p-3"><strong>Lote {row.batch} · {labels[row.status]}</strong><p>{row.slides.map(s=>`${s.number}. ${s.title}`).join(' · ')}</p>{row.reason&&<p className="text-amber-200">{row.reason}</p>}
      {row.comicReviewError&&<p role="alert">{row.comicReviewError}</p>}
+     {row.partialReviewError&&<p role="alert">{row.partialReviewError}</p>}
+     <PartialStoryboardRecovery sessionId={sessionId} fingerprint={data.inputFingerprint} row={row} onSaved={inspect}/>
      {row.comicReview&&<details className="mt-3"><summary>Conferir resposta HQ salva — sem gerar</summary>{row.comicReview.map((slide,i)=><section key={i} className="my-3 rounded border p-3 space-y-2">
       <h4 className="font-semibold">{slide.title}</h4><p>{slide.ordinaryWords} palavras no bloco comum · {slide.teachingWords??'—'} no ensino com quadrinhos · {slide.valid?'Contrato validado para recuperação':'Revisão necessária'}</p>
       {slide.issue&&<p role="alert" className="text-amber-200">{slide.issue}</p>}<p className="whitespace-pre-wrap">{slide.text}</p>

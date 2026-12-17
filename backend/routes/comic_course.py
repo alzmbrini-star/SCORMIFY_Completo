@@ -9,6 +9,62 @@ from services import comic_course as comic
 
 
 def register(router):
+    @router.post('/agent/sessions/{session_id}/recover-partial-storyboard/{batch_number}')
+    async def recover_partial(session_id:str,batch_number:int,request:Request,user:dict=Depends(require_agent_access)):
+        from routes.agent import _owned_diagnostic_session
+        from services.storyboard_jobs import input_fingerprint,run_is_live
+        from services.storyboard_inventory import planned_batches
+        from services.storyboard_partial import inspect_partial
+        from services.agent_language import normalize_structure_language
+        from services.storytelling import plan_storytelling
+        session=await _owned_diagnostic_session(session_id,user)
+        if session.get('projectId') or session.get('step')!='structured':
+            raise HTTPException(409,'Somente rascunho próprio parado, sem curso vinculado.')
+        raw=await request.body()
+        if len(raw)>5000:raise HTTPException(413,'Pedido muito extenso.')
+        try:
+            data=json.loads(raw)
+            if not isinstance(data,dict):raise ValueError('Pedido inválido.')
+            config=session.get('config') or {}
+            fingerprint=input_fingerprint(session.get('contentText',''),session.get('structure') or {},config)
+            if data.get('fingerprint')!=fingerprint:raise ValueError('O rascunho mudou; consulte novamente.')
+            run=await db.agent_storyboard_runs.find_one({'_id':session_id}) or {}
+            if run_is_live(run):raise ValueError('Aguarde a execução ativa; nenhuma recuperação será gravada.')
+            cache=(run.get('cacheKey') if run.get('fingerprint')==fingerprint else None) or fingerprint
+            _,batches=planned_batches(plan_storytelling(normalize_structure_language(session['structure'],config),config))
+            if not 1<=batch_number<=len(batches):raise ValueError('Lote inexistente.')
+            source=batches[batch_number-1]
+            key=hashlib.sha256((session_id+':'+cache+':'+str(batch_number)).encode()).hexdigest()+':candidate'
+            candidate=await db.agent_storyboard_batches.find_one({'_id':key,'sessionId':session_id})
+            if not candidate or candidate.get('sourceIds')!=[s.get('id') for s in source]:raise ValueError('Resposta de outra versão; nada será recuperado.')
+            if candidate.get('comicRepair'):raise ValueError('Há complementação HQ confirmada; use a revisão própria, sem substituí-la.')
+            snapshot=inspect_partial(candidate.get('response'),source,config)
+            if data.get('sourceDigest')!=snapshot['sourceDigest']:raise ValueError('A resposta mudou; consulte novamente.')
+            preview_id=comic.digest({'fingerprint':fingerprint,'snapshot':snapshot})
+        except (ValueError,TypeError,KeyError) as exc:raise HTTPException(422,str(exc))
+        if data.get('confirm') is not True:
+            return {'previewId':preview_id,'snapshot':snapshot,'aiCalls':0,'generated':False,'applied':False}
+        if data.get('previewId')!=preview_id:raise HTTPException(409,'Confira a prévia atual antes de confirmar.')
+        previous=candidate.get('partialRecovery')
+        if previous:
+            if previous.get('previewId')==preview_id:return {'confirmed':True,'alreadySaved':True,'aiCalls':0,'originalPreserved':True}
+            raise HTTPException(409,'Já existe uma recuperação; nenhum registro será sobrescrito.')
+        # Recheck ownership, exact inputs and run/cache immediately before CAS.
+        current=await _owned_diagnostic_session(session_id,user)
+        live=await db.agent_storyboard_runs.find_one({'_id':session_id}) or {}
+        if (current.get('projectId') or current.get('step')!='structured'
+            or input_fingerprint(current.get('contentText',''),current.get('structure') or {},current.get('config') or {})!=fingerprint
+            or run_is_live(live) or live.get('cacheKey')!=run.get('cacheKey')):
+            raise HTTPException(409,'O rascunho ou a execução mudou; nada foi sobrescrito.')
+        recovery={'fingerprint':fingerprint,'previewId':preview_id,'snapshot':snapshot,
+                  'confirmedBy':user['user_id'],'confirmedAt':datetime.now(timezone.utc).isoformat()}
+        changed=await db.agent_storyboard_batches.update_one({'_id':key,'sessionId':session_id,
+            'response':candidate['response'],'sourceIds':candidate['sourceIds'],
+            'partialRecovery':{'$exists':False},'comicRepair':{'$exists':False}}, {'$set':{'partialRecovery':recovery}})
+        if changed.matched_count!=1:raise HTTPException(409,'O registro mudou; consulte novamente, sem reenviar à IA.')
+        return {'confirmed':True,'aiCalls':0,'originalPreserved':True,'draftPreserved':True,
+                'recoveredSlides':snapshot['recoveredSlides']}
+
     @router.post('/agent/sessions/{session_id}/comic-response-review/{batch_number}')
     async def complete_response(session_id:str,batch_number:int,request:Request,user:dict=Depends(require_agent_access)):
         from routes.agent import _owned_diagnostic_session
