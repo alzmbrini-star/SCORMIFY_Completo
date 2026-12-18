@@ -4,6 +4,24 @@ import json
 from services.agent_assessments import assessment_context
 from services.teaching_copy import visible_teaching_text
 
+PROTOCOL='module-assessment-plan-v1'
+
+
+def prepare_quote(session,media,exchange,rates,request_id):
+    """Read-only protocol: a legacy quote must never stand in for module binding."""
+    if not isinstance(request_id,str) or len(request_id)!=36:
+        raise ValueError('Atualize a consulta dos módulos antes de salvar.')
+    if not isinstance(media,dict) or len(media)>1000 or any(not isinstance(v,dict) for v in media.values()):
+        raise ValueError('Configuração de mídia inválida.')
+    from services.agent_remaining_cost import quote
+    result=quote(session,exchange,rates,media)
+    expected=plans((session.get('storyboard') or {}).get('slides') or [],media)
+    if not expected or result.get('assessmentBindings')!=expected or not result.get('assessmentBindingRevision'):
+        raise ValueError('Orçamento sem os vínculos integrais solicitados; nenhum salvamento ou geração foi iniciado.')
+    return {'protocol':PROTOCOL,'requestId':request_id,'estimate':result,'generationRecovery':None,
+        'savedBindingRevision':(session.get('moduleAssessmentBindings') or {}).get('revision'),
+        'generated':False,'aiCalls':0}
+
 
 def prepare(slides, index):
     source=slides[index]

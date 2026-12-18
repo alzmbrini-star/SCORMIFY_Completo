@@ -17,17 +17,29 @@ export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode, 
   const [recovery, setRecovery] = useState(null);
   const [reuseGame,setReuseGame]=useState(false);
   const [bindingMessage,setBindingMessage]=useState('');
+  const moduleIndexes=Object.keys(mediaConfig||{}).filter(i=>mediaConfig[i]?.interactiveAssessment?.enabled===true&&mediaConfig[i]?.interactiveAssessment?.contextScope==='module');
   useEffect(() => {
     const abort = new AbortController();
     setEstimate(null); setError(''); setApproval(''); setRecovery(null); setLoading(true);setBindingMessage('');
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`${API}/api/agent/sessions/${sessionId}/remaining-cost-estimate`, {
+        const scoped=Object.keys(mediaConfig||{}).filter(i=>mediaConfig[i]?.interactiveAssessment?.enabled===true&&mediaConfig[i]?.interactiveAssessment?.contextScope==='module');
+        const requestId=scoped.length?crypto.randomUUID():null;
+        const res = await fetch(`${API}/api/agent/sessions/${sessionId}/${scoped.length?'module-assessment-plan':'remaining-cost-estimate'}`, {
           method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), signal: abort.signal,
-          body: JSON.stringify({ mediaConfig, includeAssessmentImages }),
+          cache:'no-store',body: JSON.stringify(scoped.length?{mediaConfig,requestId}:{ mediaConfig, includeAssessmentImages }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Não foi possível consultar o orçamento.');
+        if(scoped.length){
+          const value=data.estimate,bindings=value?.assessmentBindings;
+          if(data.protocol!=='module-assessment-plan-v1'||data.requestId!==requestId||data.generated!==false||data.aiCalls!==0||
+             !/^[a-f0-9]{64}$/.test(value?.assessmentBindingRevision||'')||bindings?.length!==scoped.length||
+             scoped.some(i=>!bindings.some(b=>b.afterSlide===Number(i)+1&&b.sourceSlideIds?.length>0&&b.textSlideIds?.length>0&&b.contextTokens>0))){
+            throw Error('O servidor devolveu uma consulta antiga ou incompleta, sem confirmar todos os módulos. Orçamento e salvamento bloqueados; nada foi gerado.');
+          }
+          if(data.savedBindingRevision===value.assessmentBindingRevision)setBindingMessage(`${bindings.length} avaliações vinculadas e salvas; ${value.totalSlides} slides preservados. Sem questões, mídias ou aprovação de gastos.`);
+        }
         if (!abort.signal.aborted) { setEstimate(data.estimate); setRecovery(data.generationRecovery); }
       } catch (e) { if (!abort.signal.aborted) setError(e.message); }
       finally { if (!abort.signal.aborted) setLoading(false); }
@@ -52,6 +64,7 @@ export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode, 
     try{
       const res=await fetch(`${API}/api/agent/sessions/${sessionId}/save-module-assessment-bindings`,{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({mediaConfig,bindingRevision:estimate.assessmentBindingRevision})});
       const value=await res.json();if(!res.ok)throw Error(typeof value.detail==='string'?value.detail:'Não foi possível salvar os vínculos.');
+      if(value.saved!==true||value.generated!==false||value.aiCalls!==0||value.boundAssessments!==estimate.assessmentBindings.length||value.preservedSlides!==estimate.totalSlides)throw Error('Não foi possível confirmar o salvamento protegido; não gere o curso.');
       setBindingMessage(`${value.boundAssessments} avaliações vinculadas; ${value.preservedSlides} slides preservados. Sem questões, mídias ou aprovação de gastos.`);
     }catch(e){setError(e.message)}finally{setApproving(false)}
   };
@@ -70,8 +83,9 @@ export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode, 
   };
   return <section className="rounded-lg border border-emerald-800/40 bg-slate-900/50 p-4 space-y-3" data-testid="remaining-cost-estimate">
     <h4 className="text-emerald-300 font-semibold">Orçamento do trabalho restante — reais</h4>
-    <label className="flex gap-2 text-sm"><input type="checkbox" checked={includeAssessmentImages} onChange={e => setIncludeAssessmentImages(e.target.checked)} />
+    <label className="flex gap-2 text-sm"><input type="checkbox" disabled={moduleIndexes.length>0} checked={includeAssessmentImages} onChange={e => setIncludeAssessmentImages(e.target.checked)} />
       Orçar também uma imagem por questão das avaliações habilitadas (somente simulação)</label>
+    {moduleIndexes.length>0&&<p className="text-xs text-slate-300">Consulta integral dos módulos: usa as opções de imagem de cada avaliação, sem simulação alternativa. Exige os vínculos completos antes de mostrar valores ou salvar.</p>}
     <p className="text-xs text-slate-400">Esta consulta não habilita imagens, aprova despesas ou inicia geração. Não inclui novamente análise, estrutura ou storyboard já preparados.</p>
     {loading && <p role="status">Calculando sem IA…</p>}
     {error && <p role="alert" className="text-amber-300">{error}</p>}

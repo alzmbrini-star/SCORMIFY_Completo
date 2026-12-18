@@ -2339,6 +2339,25 @@ async def narration_reference(user:dict=Depends(require_agent_access)):
             'exchange':await usd_brl_reference(),'generated':False}
 
 
+@router.post('/agent/sessions/{session_id}/module-assessment-plan')
+async def module_assessment_plan(session_id:str,request:Request,user:dict=Depends(require_agent_access)):
+    """Dedicated, read-only module protocol; never fall back to a legacy quote."""
+    from fastapi.responses import JSONResponse
+    from services.module_assessment_context import prepare_quote
+    from services.agent_remaining_cost import configured_rates
+    from services.film_exchange import usd_brl_reference
+    s=await _owned_diagnostic_session(session_id,user)
+    if not s:raise HTTPException(404,'Sessão não encontrada.')
+    raw=await request.body()
+    if len(raw)>250000:raise HTTPException(413,'Configuração de mídia muito grande.')
+    try:
+        body=json.loads(raw)
+        if not isinstance(body,dict):raise ValueError('Consulta inválida.')
+        result=prepare_quote(s,body.get('mediaConfig'),await usd_brl_reference(),configured_rates(os.environ),body.get('requestId'))
+    except (ValueError,TypeError) as exc:raise HTTPException(400,str(exc))
+    return JSONResponse(result,headers={'Cache-Control':'no-store'})
+
+
 @router.post('/agent/sessions/{session_id}/save-module-assessment-bindings')
 async def save_module_assessment_bindings(session_id:str,request:Request,user:dict=Depends(require_agent_access)):
     """Explicit source-bound config write only. No provider, approval or generation."""

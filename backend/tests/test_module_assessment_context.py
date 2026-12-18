@@ -9,6 +9,57 @@ from services.agent_assessments import apply_media_assessments
 from tests.test_generated_assessment_types import raw_questions
 
 
+def test_dedicated_plan_protocol_is_readonly_and_reports_saved_revision():
+    from services.module_assessment_context import prepare_quote,binding_revision,PROTOCOL
+    s,media=fixture();before=copy.deepcopy(s);nonce='00000000-0000-4000-8000-000000000001'
+    result=prepare_quote(s,media,{'available':True,'rate':5.7258},configured_rates({'OPENAI_API_KEY':'test-only'}),nonce)
+    assert result['protocol']==PROTOCOL and result['requestId']==nonce
+    assert result['generated'] is False and result['aiCalls']==0 and result['savedBindingRevision'] is None
+    assert len(result['estimate']['assessmentBindings'])==2 and s==before
+    s['moduleAssessmentBindings']={'revision':binding_revision(s['storyboard']['slides'],media)}
+    result=prepare_quote(s,media,{'available':True,'rate':5.7258},configured_rates({'OPENAI_API_KEY':'test-only'}),nonce)
+    assert result['savedBindingRevision']==result['estimate']['assessmentBindingRevision']
+    with pytest.raises(ValueError):prepare_quote(s,{}, {},{},nonce)
+    with pytest.raises(ValueError):prepare_quote(s,media,{}, {},None)
+
+
+def test_dedicated_plan_rejects_old_calculator_payload(monkeypatch):
+    from services.module_assessment_context import prepare_quote
+    import services.agent_remaining_cost as pricing
+    s,media=fixture();before=copy.deepcopy(s)
+    monkeypatch.setattr(pricing,'quote',lambda *a,**kw:{'estimatedBrl':23.84,'complete':True})
+    with pytest.raises(ValueError,match='sem os vínculos'):
+        prepare_quote(s,media,{}, {},'00000000-0000-4000-8000-000000000001')
+    assert s==before
+
+
+@pytest.mark.asyncio
+async def test_dedicated_route_is_authenticated_owner_only_and_no_store():
+    import ast
+    from pathlib import Path
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    tree=ast.parse(Path('routes/agent.py').read_text(encoding='utf-8'))
+    node=next(n for n in tree.body if isinstance(n,ast.AsyncFunctionDef) and n.name=='module_assessment_plan')
+    assert any('/module-assessment-plan' in ast.unparse(d) for d in node.decorator_list)
+    assert 'Depends(require_agent_access)' in ast.unparse(node.args.defaults[-1])
+    node.decorator_list=[];node.args.defaults=[]
+    s,media=fixture();owned=AsyncMock(return_value=s)
+    import services.film_exchange as fx
+    fx_original=fx.usd_brl_reference;fx.usd_brl_reference=AsyncMock(return_value={'available':True,'rate':5.7258})
+    env={'Request':object,'HTTPException':HTTPException,'json':json,'os':SimpleNamespace(environ={'OPENAI_API_KEY':'test-only'}),'_owned_diagnostic_session':owned}
+    try:
+        exec(compile(ast.fix_missing_locations(ast.Module(body=[node],type_ignores=[])),'readonly-route','exec'),env)
+        request=SimpleNamespace(body=AsyncMock(return_value=json.dumps({'mediaConfig':media,'requestId':'00000000-0000-4000-8000-000000000001'}).encode()))
+        result=await env['module_assessment_plan']('draft',request,{'id':'owner'})
+        assert result.headers['cache-control']=='no-store' and len(json.loads(result.body)['estimate']['assessmentBindings'])==2
+        owned.assert_awaited_once_with('draft',{'id':'owner'})
+        owned.return_value=None
+        with pytest.raises(HTTPException) as exc:await env['module_assessment_plan']('other',request,{'id':'owner'})
+        assert exc.value.status_code==404
+    finally:fx.usd_brl_reference=fx_original
+
+
 def fixture():
     rows=[{'id':f's{i+1}','type':'content','title':f'Tema {i+1}',
         'moduleName':'Posicionamento' if i<20 else 'Portal e jornadas',
