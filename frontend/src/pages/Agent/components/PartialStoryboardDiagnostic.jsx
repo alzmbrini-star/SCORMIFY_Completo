@@ -3,6 +3,7 @@ import {Dialog,DialogContent,DialogTitle,DialogDescription} from '../../../compo
 import {getApiUrl} from '../../../utils/apiUrl';
 import {authHeaders} from '../../../contexts/AuthContext';
 import ReviewedPartialResume from './ReviewedPartialResume';
+import SavedFlashcardsRepair from './SavedFlashcardsRepair';
 const brl=v=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v);
 const labels={saved:'Salvo e validado',received:'Resposta recebida preservada',reserved_without_response:'Reservado · sem resposta salva localizada',not_sent:'Sem envio registrado',review:'Recebido · revisão necessária'};
 export default function PartialStoryboardDiagnostic({sessionId}){
@@ -22,6 +23,7 @@ export default function PartialStoryboardDiagnostic({sessionId}){
  <Dialog open={open} onOpenChange={setOpen}><DialogContent className="!max-w-[1100px] !w-[94vw] max-h-[90vh] overflow-y-auto"><DialogTitle>Diagnóstico protegido da retomada</DialogTitle><DialogDescription>Consulta privada. Não reinicia tarefas, não envia à IA, não reserva valores e não gera mídias.</DialogDescription>
  {busy&&<p role="status">Conferindo registros salvos…</p>}{error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
  {data&&<><p>{data.savedSlides} de {data.totalSlides} slides concluídos e salvos · {data.recoverableSlides} slides válidos em respostas recebidas · {data.reservedWithoutResponse} envios reservados sem resposta salva localizada.</p>
+ <SavedFlashcardsRepair sessionId={sessionId} rows={data.rows} onChanged={read}/>
  <ReviewedPartialResume sessionId={sessionId}/>
  <p>{data.reservedCalls} envios reservados · provisão acumulada {brl(data.reservedBrl)} · teto {brl(data.ceilingBrl)}. Não é fatura nem estorno.</p>
  <p>Estado registrado: {data.run.status||'desconhecido'} · {data.run.active?'reserva de execução ainda ativa; recuperação bloqueada':'sem reserva de execução ativa; não haverá retomada automática'}.</p><p className="text-xs">Última renovação: {data.run.updatedAt} · validade: {data.run.leaseUntil}. Uma reserva ativa não comprova avanço.</p>

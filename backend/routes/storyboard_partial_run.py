@@ -113,22 +113,31 @@ def register(router):
         def worker():
             from services.storyboard_partial_run import assemble
             from services.ai_agent import generate_storyboard
+            from services.storyboard_finalization import finalize_before_cleanup
             async def progress(index,total,message):
                 store.check()
                 changed=database.agent_sessions.update_one(run_filter,{'$set':{'storyboardProgress':{'batch':index,'total':total,'message':message}}})
                 if changed.matched_count!=1:raise ValueError('Piloto alterado durante a execução; sem novas chamadas.')
+            def succeeded(result):
+                store.check()
+                changed=database.agent_sessions.update_one(run_filter,{'$set':{'storyboard':result,'step':'storyboarded',
+                    'error':None,'storyboardProgress':None,'updatedAt':datetime.now(timezone.utc).isoformat()}})
+                if changed.matched_count!=1:raise ValueError('O piloto mudou; resultado não foi sobrescrito.')
+                store.finish('completed',phase='completed_before_loop_cleanup')
+            def failed(exc):
+                try:
+                    database.agent_sessions.update_one(run_filter,{'$set':{'step':'structured','storyboardProgress':None,
+                        'error':'Retomada parcial interrompida, sem repetição automática. Respostas preservadas. '+str(exc)[:1500]}})
+                finally:store.finish('failed',phase='failed_before_loop_cleanup')
             try:
                 with store:
-                    result=asyncio.run(assemble(database,s,run,approval,generate_storyboard,progress))
-                    store.check()
-                    changed=database.agent_sessions.update_one(run_filter,{'$set':{'storyboard':result,'step':'storyboarded',
-                        'error':None,'storyboardProgress':None,'updatedAt':datetime.now(timezone.utc).isoformat()}})
-                    if changed.matched_count!=1:raise ValueError('O piloto mudou; resultado não foi sobrescrito.')
-                    store.finish('completed')
-            except Exception as exc:
-                database.agent_sessions.update_one(run_filter,{'$set':{'step':'structured','storyboardProgress':None,
-                    'error':'Retomada parcial interrompida, sem repetição automática. Respostas preservadas. '+str(exc)[:1500]}})
-                store.finish('failed')
+                    asyncio.run(finalize_before_cleanup(
+                        lambda:assemble(database,s,run,approval,generate_storyboard,progress),
+                        succeeded,failed,store.stop.set))
+            except BaseException as exc:
+                # Cleanup/import/persistence failure: guarded by the same runId.
+                try:failed(exc)
+                finally:store.stop.set()
         try:threading.Thread(target=worker,daemon=True).start()
         except Exception:
             store.finish('interrupted')

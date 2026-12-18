@@ -166,6 +166,8 @@ class BatchStore:
     def __exit__(self, *args):
         self.stop.set()
 
-    def finish(self, status):
-        self.db.agent_storyboard_runs.update_one(self.owner_filter(),
-            {'$set': {'status': status, 'updatedAt': utcnow(), 'leaseUntil': utcnow()}})
+    def finish(self, status, phase=None):
+        final = {'status': status, 'updatedAt': utcnow(), 'leaseUntil': utcnow()}
+        if phase:
+            final.update(phase=phase, finalizedBeforeCleanup=True)
+        self.db.agent_storyboard_runs.update_one(self.owner_filter(), {'$set': final})
