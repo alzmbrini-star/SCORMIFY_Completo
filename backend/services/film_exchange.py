@@ -7,6 +7,7 @@ from datetime import datetime,timezone,timedelta
 import httpx
 
 URL='https://api.bcb.gov.br/dados/serie/bcdata.sgs.1/dados/ultimos/10?formato=json'
+PERIOD_URL='https://api.bcb.gov.br/dados/serie/bcdata.sgs.1/dados'
 SOURCE_URL='https://dadosabertos.bcb.gov.br/dataset/1-taxa-de-cambio---livre---dolar-americano-venda---diario'
 _cache=None
 _fresh_until=0
@@ -30,11 +31,18 @@ def parse_reference(rows,now):
         'sourceUrl':SOURCE_URL,'stale':False}
 
 async def _fetch_reference():
+    now=datetime.now(timezone.utc)
     async with httpx.AsyncClient(timeout=8,follow_redirects=False) as client:
         response=await client.get(URL)
+        if response.status_code==304:
+            # A cold worker has no response body to reuse for Not Modified.
+            # Read a bounded period of the SAME official series, never invent a rate.
+            response=await client.get(PERIOD_URL,params={'formato':'json',
+                'dataInicial':(now-timedelta(days=7)).strftime('%d/%m/%Y'),
+                'dataFinal':now.strftime('%d/%m/%Y')})
         response.raise_for_status()
         if len(response.content)>24000:raise ValueError('Oversize exchange response')
-        return parse_reference(response.json(),datetime.now(timezone.utc))
+        return parse_reference(response.json(),now)
 
 def _unavailable():
     now=datetime.now(timezone.utc)

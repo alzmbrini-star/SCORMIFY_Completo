@@ -8,6 +8,46 @@ from tests.test_educational_films import scope,film
 
 NOW=datetime(2026,11,19,14,0,tzinfo=timezone.utc)
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('result',['valid','empty','stale','future','bad-status','oversize'])
+async def test_cold_304_reads_only_bounded_same_sgs_series_and_validates_body(monkeypatch,result):
+    import httpx
+    actual=datetime.now(timezone.utc);calls=[]
+    rows=[{'data':actual.strftime('%d/%m/%Y'),'valor':'5.7256'}]
+    if result=='empty':rows=[]
+    if result=='stale':rows[0]['data']=(actual-timedelta(days=8)).strftime('%d/%m/%Y')
+    if result=='future':rows[0]['data']=(actual+timedelta(days=1)).strftime('%d/%m/%Y')
+    class Client:
+        def __init__(self,**kw):assert kw=={'timeout':8,'follow_redirects':False}
+        async def __aenter__(self):return self
+        async def __aexit__(self,*args):pass
+        async def get(self,url,**kw):
+            calls.append((url,kw))
+            if len(calls)==1:return httpx.Response(304,request=httpx.Request('GET',url))
+            return httpx.Response(503 if result=='bad-status' else 200,request=httpx.Request('GET',url),
+                **({'content':b' '*24001} if result=='oversize' else {'json':rows}))
+    monkeypatch.setattr(fx.httpx,'AsyncClient',Client)
+    if result=='valid':
+        value=await fx._fetch_reference();assert value['rate']==5.7256 and value['source'].endswith('(SGS 1)')
+    else:
+        with pytest.raises((ValueError,httpx.HTTPStatusError)):await fx._fetch_reference()
+    assert len(calls)==2 and calls[0][0]==fx.URL and calls[1][0]==fx.PERIOD_URL
+    assert calls[1][1]['params']=={'formato':'json','dataInicial':(actual-timedelta(days=7)).strftime('%d/%m/%Y'),'dataFinal':actual.strftime('%d/%m/%Y')}
+
+
+@pytest.mark.asyncio
+async def test_regular_200_does_not_add_an_extra_official_query(monkeypatch):
+    import httpx
+    actual=datetime.now(timezone.utc);get=AsyncMock(return_value=httpx.Response(200,request=httpx.Request('GET',fx.URL),json=[{'data':actual.strftime('%d/%m/%Y'),'valor':'5.7256'}]))
+    class Client:
+        def __init__(self,**kw):self.get=get
+        async def __aenter__(self):return self
+        async def __aexit__(self,*args):pass
+    monkeypatch.setattr(fx.httpx,'AsyncClient',Client)
+    assert (await fx._fetch_reference())['rate']==5.7256
+    get.assert_awaited_once_with(fx.URL)
+
 def test_parses_most_recent_official_sale_rate_preserving_publication_date():
     data=fx.parse_reference([{'data':'17/11/2026','valor':'5.7851'},{'data':'18/11/2026','valor':'5.8102'}],NOW)
     assert data['rate']==5.8102 and data['asOfDate']=='2026-11-18'
