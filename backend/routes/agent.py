@@ -2339,6 +2339,20 @@ async def narration_reference(user:dict=Depends(require_agent_access)):
             'exchange':await usd_brl_reference(),'generated':False}
 
 
+@router.post('/agent/sessions/{session_id}/save-module-assessment-bindings')
+async def save_module_assessment_bindings(session_id:str,request:Request,user:dict=Depends(require_agent_access)):
+    """Explicit source-bound config write only. No provider, approval or generation."""
+    from services.module_assessment_context import save_bindings
+    s=await _owned_diagnostic_session(session_id,user)
+    if not s:raise HTTPException(404,'Sessão não encontrada.')
+    body=await request.json();media=body.get('mediaConfig');revision=body.get('bindingRevision')
+    if (not isinstance(media,dict) or len(media)>1000 or any(not isinstance(v,dict) for v in media.values())
+        or not isinstance(revision,str) or len(revision)!=64):
+        raise HTTPException(400,'Confira a configuração e o vínculo atuais antes de salvar.')
+    try:return await save_bindings(db,s,media,revision)
+    except (ValueError,TypeError,KeyError) as exc:raise HTTPException(409,str(exc))
+
+
 @router.post('/agent/sessions/{session_id}/approve-additional-assessment-attempt')
 async def approve_additional_assessment_attempt(session_id: str, request: Request, user: dict = Depends(require_agent_access)):
     from services.agent_generation_recovery import prepare_checkpoint

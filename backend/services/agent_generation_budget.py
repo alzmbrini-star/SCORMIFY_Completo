@@ -45,6 +45,13 @@ class PaidPlan:
     def __init__(self, approval, record, previous=None, recovery=None):
         quote = approval['quote']
         self.approval=approval
+        self.assessment_input_cap=4000
+        if quote.get('assessmentBindings'):
+            tariff=quote.get('pricing',{}).get('assessment_text') or {}
+            cap=tariff.get('inputTokenCap')
+            if type(cap) is not int or not 4000<=cap<=100000 or tariff.get('model')!='gpt-4o' or Decimal(str(tariff.get('unitUsd',0)))<(Decimal(cap)*Decimal('2.5')+Decimal(6000)*10)/1000000:
+                raise ValueError('Provisão de contexto por módulo inválida; revise o orçamento sem enviar.')
+            self.assessment_input_cap=cap
         self.limits = {i['kind']: i['quantity'] for i in quote['items']}
         extra = approval.get('additionalAssessmentAttempt') or {}
         if (recovery and extra.get('count') == 1 and extra.get('revision') == approval.get('revision')
@@ -120,7 +127,8 @@ class PaidPlan:
         if model != 'gpt-4o': raise ValueError('O modelo de texto mudou; revise o orçamento.')
         structured = kind == 'assessment_text' and '[ADAPTIVE_THREE_LEVEL_SCHEMA]' in prompt
         response_format = adaptive_response_format('[VARIED_ASSESSMENT_TYPES]' in prompt) if structured else {'type': 'json_object'}
-        if len(tiktoken.get_encoding('o200k_base').encode(system + '\n' + prompt + json.dumps(response_format))) + 32 > 4000:
+        input_cap=self.assessment_input_cap if kind=='assessment_text' else 4000
+        if len(tiktoken.get_encoding('o200k_base').encode(system + '\n' + prompt + json.dumps(response_format))) + 32 > input_cap:
             raise ValueError('O pedido de texto excede a provisão aprovada; revise antes de enviar.')
         self.reserve(kind)
         try:

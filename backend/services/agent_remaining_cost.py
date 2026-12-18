@@ -31,6 +31,18 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
     validate_comic_media(session, media_config if media_config is not None else session.get('mediaConfig') or {})
     slides = (session.get('storyboard') or {}).get('slides') or []
     media = media_config if media_config is not None else session.get('mediaConfig') or {}
+    from services.module_assessment_context import plans,binding_revision
+    bindings=plans(slides,media)
+    rates=copy.deepcopy(rates)
+    if bindings:
+        import math
+        tariff=rates.get('assessment_text') or {}
+        if tariff.get('model')!='gpt-4o' or money(tariff.get('unitUsd')) is None:
+            raise ValueError('Contexto por módulo exige tarifa GPT-4o verificada para recalcular a provisão de entrada.')
+        cap=math.ceil((max(b['contextTokens'] for b in bindings)+4000)/1000)*1000
+        unit=max(money(tariff['unitUsd']),(Decimal(cap)*Decimal('2.5')+Decimal(6000)*10)/1000000)
+        rates['assessment_text']={**tariff,'unitUsd':float(unit),'inputTokenCap':cap,
+            'basis':f'Contexto integral por módulo: até {cap} tokens de entrada (texto medido + 4.000 de margem para instruções/esquema), a US$ 2,50/milhão; 6.000 de saída a US$ 10/milhão. Sem corte; acima do limite, bloqueia antes do envio.'}
     from services.didactic_structuring import validate_media
     validate_media(session,media)
     quantities = {'content_image': 0, 'assessment_image': 0, 'scenario_image': 0,
@@ -93,6 +105,7 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
     # Sum the displayed BRL rows, so their total always reconciles to the cent.
     total = rounded(sum(Decimal(str(i['brl'])) for i in items)) if complete else None
     payload = {'version': 'remaining-work-v2-saved-narration', 'totalSlides': len(slides), 'items': items,
+               **({'assessmentBindings':bindings,'assessmentBindingRevision':binding_revision(slides,media)} if bindings else {}),
                'narration':{'slides':len(narration),'characters':quantities['narration_character'],'source':'saved-script',
                    'scripts':[{'slide':t['sourceIndex']+1,'title':t['slideTitle'],'characters':len(t['text']),'hash':t['scriptHash']} for t in narration]},
                'complete': complete, 'estimatedBrl': total,

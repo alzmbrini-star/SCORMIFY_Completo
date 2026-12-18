@@ -29,3 +29,21 @@ test('quote uses saved-script metadata and never approves or generates on mount'
  expect(Array.from(host.querySelectorAll('button')).find(b=>b.textContent.startsWith('Registrar aprovação')).disabled).toBe(true);
  await act(async()=>root.unmount());host.remove();
 });
+
+test('module binding quote exposes exact source membership and tokens without writing',async()=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const estimate={id:'module-q',assessmentBindingRevision:'b'.repeat(64),complete:true,estimatedBrl:24,items:[],pricing:{assessment_text:{inputTokenCap:9000}},
+  assessmentBindings:[{sourceSlideId:'last-lesson',moduleName:'Portal',sourceSlideNumbers:[21,22,23],textSlideIds:['a','b','c'],contextTokens:4500,contextHash:'a'.repeat(64)}]};
+ global.fetch=jest.fn(async()=>({ok:true,json:async()=>({estimate})}));
+ await act(async()=>root.render(<RemainingCostCard sessionId="draft" mediaConfig={{'22':{interactiveAssessment:{enabled:true,contextScope:'module'}}}}/>));
+ await act(async()=>{await new Promise(resolve=>setTimeout(resolve,360))});
+ expect(host.textContent).toContain('telas 21, 22, 23');expect(host.textContent).toContain('4500 tokens');expect(host.textContent).toContain('9000 tokens');
+ expect(fetch).toHaveBeenCalledTimes(1);expect(fetch.mock.calls[0][0]).toContain('remaining-cost-estimate');
+ expect(Array.from(host.querySelectorAll('button')).find(b=>b.textContent.startsWith('Registrar aprovação')).disabled).toBe(true);
+ fetch.mockResolvedValueOnce({ok:true,json:async()=>({boundAssessments:1,preservedSlides:38})});
+ await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent.startsWith('Salvar somente vínculos')).click());
+ expect(fetch).toHaveBeenCalledTimes(2);expect(fetch.mock.calls[1][0]).toContain('save-module-assessment-bindings');
+ expect(JSON.parse(fetch.mock.calls[1][1].body).bindingRevision).toBe('b'.repeat(64));
+ expect(host.textContent).toContain('38 slides preservados');expect(host.textContent).toContain('Sem questões, mídias ou aprovação de gastos.');
+ await act(async()=>root.unmount());host.remove();
+});

@@ -50,3 +50,16 @@ test('checkbox sends settings without changing other media fields',async()=>{
  expect(changed).toHaveBeenCalledWith({enabled:true,questionCount:3,images:true});
  await act(async()=>root.unmount());host.remove();
 });
+
+test('module context is an explicit opt-in and preserves counts images and adaptive mode',async()=>{
+ global.IS_REACT_ACT_ENVIRONMENT=true;
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const changed=jest.fn();
+ const settings={enabled:true,questionCount:3,images:true,adaptiveMode:true};
+ await act(async()=>root.render(<MediaAssessmentOptions slide={{type:'content',moduleName:'Unidade'}} media={{interactiveAssessment:settings}} onChange={changed}/>));
+ const checkbox=host.querySelector('[aria-label="Usar conteúdo completo do módulo na avaliação"]');
+ expect(checkbox.checked).toBe(false);
+ await act(async()=>checkbox.click());
+ expect(changed).toHaveBeenCalledWith({...settings,contextScope:'module'});
+ expect(settings.contextScope).toBeUndefined();
+ await act(async()=>root.unmount());host.remove();
+});

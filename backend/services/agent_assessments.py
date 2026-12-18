@@ -56,6 +56,8 @@ def media_options(slide, media):
     if 'adaptiveMode' in options and type(options['adaptiveMode']) is not bool:
         raise ValueError('Escolha se a avaliação adaptativa está habilitada.')
     count = options.get('questionCount', 3)
+    if options.get('contextScope','slide') not in ('slide','module'):
+        raise ValueError('Escolha o contexto da tela ou do módulo completo.')
     if type(count) is not int or not 1 <= count <= 10:
         raise ValueError('Escolha de 1 a 10 questões por avaliação interativa.')
     return {**options, 'questionCount': count, 'images': options.get('images', True)}
@@ -83,6 +85,7 @@ def render_assessment(spec, width=1920, height=820):
         element['assessmentConfig']['adaptiveMode']=True
         refresh_assessment_documents({'course':{'slides':[{'elements':[element]}]}})
     element['agentAssessment'] = {'imagesEnabled': spec.get('imagesEnabled', True)}
+    if spec.get('moduleSourceBinding'):element['agentAssessment']['moduleSourceBinding']=copy.deepcopy(spec['moduleSourceBinding'])
     return element
 
 
@@ -93,6 +96,10 @@ async def apply_media_assessments(project_slides, storyboard_slides, media, ask,
     result = []
     for index, (slide, source) in enumerate(zip(project_slides, storyboard_slides)):
         options = media_options(source, media.get(str(index), {}))
+        module_binding=None
+        if options['enabled'] and options.get('contextScope')=='module':
+            from services.module_assessment_context import prepare
+            module_source,module_context,module_binding=prepare(storyboard_slides,index)
         if options.get('presentation')=='traditional':
             if not options['enabled']:continue
             if traditional_questions is None:raise ValueError('Banco do Quiz tradicional indisponível antes de qualquer chamada.')
@@ -124,13 +131,17 @@ async def apply_media_assessments(project_slides, storyboard_slides, media, ask,
                 spec = copy.deepcopy(existing)
                 spec['imagesEnabled'] = options['images']
             elif options['enabled']:
-                context = assessment_context(source)
-                request = assessment_request(source, options['questionCount'], options['images'])
+                request_source=source
+                if options.get('contextScope')=='module':
+                    request_source,context=module_source,module_context
+                else:context = assessment_context(source)
+                request = assessment_request(request_source, options['questionCount'], options['images'])
                 request['moduleName'] = source.get('moduleName', '')
                 spec = await generate_assessment(request, context, ask, options)
             else:
                 continue  # Explicitly omit this planned assessment; source lessons are elsewhere.
             spec['adaptiveMode']=options.get('adaptiveMode') is True
+            if module_binding:spec['moduleSourceBinding']=module_binding
             if source.get('derivedActivity') in ('quiz','image_assessment'):spec['title']=source['title']
             assessment_slide = {**slide, 'id': 'slide_' + uuid.uuid4().hex[:16], 'title': spec['title'],
                                 'elements': [render_assessment(spec)], 'quizQuestionIds': [], 'duration': 120,

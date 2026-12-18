@@ -16,9 +16,10 @@ export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode, 
   const [approving, setApproving] = useState(false);
   const [recovery, setRecovery] = useState(null);
   const [reuseGame,setReuseGame]=useState(false);
+  const [bindingMessage,setBindingMessage]=useState('');
   useEffect(() => {
     const abort = new AbortController();
-    setEstimate(null); setError(''); setApproval(''); setRecovery(null); setLoading(true);
+    setEstimate(null); setError(''); setApproval(''); setRecovery(null); setLoading(true);setBindingMessage('');
     const timer = setTimeout(async () => {
       try {
         const res = await fetch(`${API}/api/agent/sessions/${sessionId}/remaining-cost-estimate`, {
@@ -45,6 +46,14 @@ export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode, 
       setApproval(`Orçamento registrado até ${brl(data.ceilingBrl)} para uma única produção. Nenhuma mídia foi gerada. Use Confirmar Mídia e Gerar Curso para iniciar.`);
     } catch (e) { setError(e.message); }
     finally { setApproving(false); }
+  };
+  const saveBindings=async()=>{
+    setApproving(true);setError('');
+    try{
+      const res=await fetch(`${API}/api/agent/sessions/${sessionId}/save-module-assessment-bindings`,{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({mediaConfig,bindingRevision:estimate.assessmentBindingRevision})});
+      const value=await res.json();if(!res.ok)throw Error(typeof value.detail==='string'?value.detail:'Não foi possível salvar os vínculos.');
+      setBindingMessage(`${value.boundAssessments} avaliações vinculadas; ${value.preservedSlides} slides preservados. Sem questões, mídias ou aprovação de gastos.`);
+    }catch(e){setError(e.message)}finally{setApproving(false)}
   };
   const approveAdditional = async () => {
     setApproving(true); setError('');
@@ -83,6 +92,7 @@ export default function RemainingCostCard({ sessionId, mediaConfig, isEditMode, 
       </>}
     </div>}
     {estimate && !recovery && <>
+      {estimate.assessmentBindings?.length>0&&<div className="space-y-2 text-sm"><strong>Avaliações vinculadas ao módulo completo — sem gerar</strong>{estimate.assessmentBindings.map(b=><p key={b.sourceSlideId}>{b.moduleName} · telas {b.sourceSlideNumbers.join(', ')} · {b.textSlideIds.length} telas com ensino textual · {b.contextTokens} tokens de contexto · vínculo {b.contextHash.slice(0,12)}</p>)}<p>Entrada provisionada por avaliação: até {estimate.pricing?.assessment_text?.inputTokenCap} tokens, incluindo instruções/esquema. Fonte ou seleção alteradas exigem novo orçamento. Não corta textos nem altera os slides.</p><button type="button" onClick={saveBindings} disabled={isEditMode||loading||approving||!!bindingMessage||!estimate.assessmentBindingRevision} className="border rounded p-2">Salvar somente vínculos dos módulos — sem gerar</button>{bindingMessage&&<p role="status">{bindingMessage}</p>}</div>}
       {estimate.narration?.characters>0&&<p className="text-xs">Narração: {estimate.narration.slides} roteiros salvos completos · {estimate.narration.characters.toLocaleString('pt-BR')} caracteres. Uma única narração por slide; sem extrair texto do HTML.</p>}
       {estimate.items.filter(item => item.quantity > 0).map(item => <div key={item.kind} className="flex justify-between gap-3 text-sm">
         <span>{item.label} · {item.quantity}</span><span>{brl(item.brl)}</span>

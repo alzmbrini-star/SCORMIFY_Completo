@@ -37,7 +37,8 @@ export default function MediaAssessmentOptions({slide, media, onChange, defaultI
       <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={settings.images} onChange={e=>update({images:e.target.checked})}/>Gerar imagem IA para cada questão</label>
       <label className="flex gap-2 items-center text-sm"><input type="checkbox" checked={settings.adaptiveMode===true} onChange={e=>update({adaptiveMode:e.target.checked})}/>Avaliação adaptativa: ajustar dificuldade e oferecer reforço após erros</label>
       <p className="text-xs text-amber-200">Usa créditos na geração do curso, não ao marcar esta opção. Imagens no material de apoio e na biblioteca; questões no Banco. Falhas de imagem não apagam as questões. Conteúdo e capturas originais são preservados.</p>
-      {!slide.assessmentRequest && !guided && <p className="text-xs text-slate-300">As questões serão geradas com base no conteúdo desta tela ao confirmar Mídia. Revise a avaliação no Editor antes de distribuir.</p>}
+      {!slide.assessmentRequest && !guided && !slide.assessmentActivity && slide.type==='content' && <label className="flex gap-2 text-sm"><input type="checkbox" aria-label="Usar conteúdo completo do módulo na avaliação" checked={settings.contextScope==='module'} onChange={e=>update({contextScope:e.target.checked?'module':'slide'})}/>Usar conteúdo completo do módulo, não apenas esta tela. Recalcula o orçamento sem gerar.</label>}
+      {!slide.assessmentRequest && !guided && <p className="text-xs text-slate-300">{settings.contextScope==='module'?'O orçamento mostrará as telas vinculadas e medirá o contexto integral do módulo.':'As questões usarão o conteúdo desta tela.'} Somente confirmar Mídia após aprovar os custos inicia a produção. Revise no Editor antes de distribuir.</p>}
     </>}
   </section>;
 }
