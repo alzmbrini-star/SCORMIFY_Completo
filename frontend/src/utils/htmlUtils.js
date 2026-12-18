@@ -17,6 +17,7 @@ import { upgradeClimbHtml } from './climbHtml';
 import { upgradeSimulatorSlide } from './simulatorSlide';
 import { upgradeVideoQuizPlayback } from './videoQuizPlayback';
 import { trustedHostedVideoQuizDocument } from './videoQuizHostedDocument';
+import { prepareComicImages } from './comicImages';
 const API_URL = getApiUrl();
 
 /**
@@ -207,6 +208,8 @@ export const fitGameElementToSlide = (element, slideWidth = 960, slideHeight = 5
 
 export const wrapInteractiveFullbleed = (html, mode = 'page') => {
   if (!html || typeof html !== 'string') return html;
+  // Rendering only: sanitization is also used when saving authored HTML.
+  html = prepareComicImages(html);
   if (html.includes('id="scormify-pptx-viewport-v1"')) return html;
   if (isAgentAstryxLesson(html)) return upgradeAstryxViewport(html);
   if (/id=["']guided-data["']/.test(html)) return html;
