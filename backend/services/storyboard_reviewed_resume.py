@@ -96,16 +96,46 @@ async def apply_correction(database, session, revision, confirm):
     return {'correctedSlides': count, 'aiCalls': 0, 'applied': True, 'generated': False}
 
 
+def previous_resume(session):
+    """Append-only confirmation chain; the original single-use ticket stays intact."""
+    first=session.get('partialStoryboardResume')
+    history=session.get('partialStoryboardResumeHistory') or {}
+    if first is None:
+        if history:raise ValueError('Histórico de retomadas sem confirmação original.')
+        return None
+    if not isinstance(first,dict) or not isinstance(history,dict):raise ValueError('Histórico de retomadas inválido.')
+    current=first;seen=set()
+    while True:
+        revision=current.get('revision')
+        if not isinstance(revision,str) or len(revision)!=64 or revision in seen:raise ValueError('Confirmação anterior inválida; preserve o histórico.')
+        seen.add(revision)
+        children=[(key,v) for key,v in history.items() if isinstance(v,dict) and v.get('previousResumeRevision')==revision]
+        if not children:break
+        if len(children)!=1:raise ValueError('Histórico de retomadas conflitante.')
+        key,current=children[0]
+        if key!=current.get('revision'):raise ValueError('Identificador da retomada incompatível.')
+    if len(seen)!=len(history)+1:raise ValueError('Histórico de retomadas desconectado.')
+    return current
+
+
 async def resume_preview(database, session):
     report = await inspect(database, session)
     approval = session['partialStoryboardApproval']
     if report['run']['active'] or session.get('storyboard') or session.get('projectId'):
         raise ValueError('Execução ativa ou curso pronto; nenhuma retomada autorizada.')
-    if session.get('partialStoryboardResume'):
-        raise ValueError('Esta retomada revisada já foi utilizada; consulte os resultados sem reiniciar.')
+    previous=previous_resume(session)
     pending = [r for r in report['rows'] if r['status'] == 'not_sent']
     if not pending or any(r['status'] not in ('saved', 'not_sent') for r in report['rows']):
         raise ValueError('Conclua a revisão das respostas recebidas antes de retomar; não haverá reenvio.')
+    if previous and (
+        report['run']['status'] not in ('interrupted','failed')
+        or previous.get('runId')!=report['run']['runId']
+        or previous.get('approvalId')!=approval['id']
+        or type(previous.get('reservedCalls')) is not int
+        or approval.get('reservedCalls',0)<=previous['reservedCalls']
+        or report['savedSlides']<=previous.get('savedSlides',report['savedSlides'])
+        or not {r['batch'] for r in pending}<set(previous.get('missingBatches',[]))):
+        raise ValueError('A retomada anterior não encerrou com avanço salvo comprovado; nenhum reenvio autorizado.')
     quote = approval['quote']
     operations = approval.get('operations', [])
     dispatches = approval.get('dispatches', [])
@@ -138,5 +168,6 @@ async def resume_preview(database, session):
              'totalBrl': rounded(total), 'ceilingBrl': approval['ceilingBrl'],
              'reservedCalls': approval['reservedCalls'], 'reservedMicroUsd': approval['reservedMicroUsd'],
              'additionalMicroUsd': additional, 'generated': False}
+    if previous:value['previousResumeRevision']=previous['revision']
     value['revision'] = digest(value)
     return value

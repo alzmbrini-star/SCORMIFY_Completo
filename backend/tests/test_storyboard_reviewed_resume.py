@@ -100,6 +100,49 @@ async def test_resume_refuses_cap_overflow_previously_sent_or_second_resume(revi
     with pytest.raises(ValueError):await service.resume_preview(db,s)
 
 
+async def progressed(reviewed):
+    db,s,_=reviewed
+    p=await service.correction_preview(db,s);await service.apply_correction(db,s,p['revision'],True)
+    previous=await service.resume_preview(db,s)
+    s['partialStoryboardResume']=dict(previous,runId='second-run',confirmedAt='saved')
+    run=db.agent_storyboard_runs.docs['draft'];run.update(runId='second-run',status='interrupted')
+    source=s['structure']['modules'][0]['slides'][8:12]
+    checkpoint=next(v for v in db.agent_storyboard_batches.docs.values() if len(v.get('slides',[]))==4)
+    key=hashlib.sha256(('draft:'+run['cacheKey']+':3').encode()).hexdigest()
+    slides=[dict(copy.deepcopy(v),id=source[i]['id']) for i,v in enumerate(checkpoint['slides'])]
+    db.agent_storyboard_batches.docs[key]={'_id':key,'sessionId':'draft','sourceIds':[v['id'] for v in source],'slides':slides}
+    approval=s['partialStoryboardApproval'];approval['reservedCalls']+=1;approval['reservedMicroUsd']+=325000
+    approval['operations'].append('third-stage');approval['dispatches'].append({'batch':3,'reservedMicroUsd':325000})
+    return db,s,previous
+
+
+@pytest.mark.asyncio
+async def test_new_confirmation_keeps_old_ticket_and_ledger_after_proven_progress(reviewed):
+    db,s,previous=await progressed(reviewed);before=copy.deepcopy(s)
+    q=await service.resume_preview(db,s)
+    assert q['savedSlides']==12 and q['missingSlides']==4 and q['missingBatches']==[4]
+    assert q['previousResumeRevision']==previous['revision'] and q['revision']!=previous['revision']
+    assert q['reservedCalls']==3 and q['reservedMicroUsd']==975000 and q['additionalMicroUsd']==325000
+    assert s==before and q['totalBrl']=='7.45'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('bad',['run','status','no_progress','no_calls','branch','disconnected','cap'])
+async def test_chained_confirmation_refuses_conflicts_and_no_progress(reviewed,bad):
+    db,s,_=await progressed(reviewed)
+    if bad=='run':db.agent_storyboard_runs.docs['draft']['runId']='unrelated'
+    if bad=='status':db.agent_storyboard_runs.docs['draft']['status']='running'
+    if bad=='no_progress':s['partialStoryboardResume']['savedSlides']=12
+    if bad=='no_calls':s['partialStoryboardResume']['reservedCalls']=3
+    if bad=='cap':s['partialStoryboardApproval']['ceilingBrl']='7.44'
+    if bad in ('branch','disconnected'):
+        ticket=dict(s['partialStoryboardResume'],previousResumeRevision=s['partialStoryboardResume']['revision'])
+        s['partialStoryboardResumeHistory']={'a'*64:dict(ticket,revision='a'*64)}
+        if bad=='branch':s['partialStoryboardResumeHistory']['b'*64]=dict(ticket,revision='b'*64)
+        else:s['partialStoryboardResumeHistory']['a'*64]['previousResumeRevision']='f'*64
+    with pytest.raises(ValueError):await service.resume_preview(db,s)
+
+
 def test_single_panel_without_two_saved_dialogues_never_invented():
     from tests.test_storyboard_partial import sample
     _,rows,config=sample();row=rows[0];row['comicLesson']['panels']=row['comicLesson']['panels'][:1]
@@ -116,14 +159,17 @@ def test_real_budget_rounding_does_not_raise_total_cap():
 
 
 @pytest.mark.asyncio
-async def test_reviewed_start_keeps_approval_and_counts_uses_single_cas(monkeypatch,reviewed):
+@pytest.mark.parametrize('chained',[False,True])
+async def test_reviewed_start_keeps_approval_and_counts_uses_single_cas(monkeypatch,reviewed,chained):
     import types
     from unittest.mock import AsyncMock,Mock
     from fastapi import APIRouter,HTTPException
     from routes import storyboard_partial_run as route
     from services import storyboard_jobs
-    db,s,_=reviewed
-    p=await service.correction_preview(db,s);await service.apply_correction(db,s,p['revision'],True)
+    if chained:db,s,_=await progressed(reviewed)
+    else:
+        db,s,_=reviewed
+        p=await service.correction_preview(db,s);await service.apply_correction(db,s,p['revision'],True)
     q=await service.resume_preview(db,s)
     approval=copy.deepcopy(s['partialStoryboardApproval'])
     monkeypatch.setitem(__import__('sys').modules,'routes.agent',types.SimpleNamespace(
@@ -140,9 +186,16 @@ async def test_reviewed_start_keeps_approval_and_counts_uses_single_cas(monkeypa
     result=await start('draft',route.Start(**body),{'user_id':'owner'})
     assert result['status']=='processing' and thread.call_count==1
     claim,changes=update.call_args.args
-    assert claim['partialStoryboardApproval']==approval and claim['partialStoryboardResume']=={'$exists':False}
+    assert claim['partialStoryboardApproval']==approval
+    if chained:
+        assert claim['partialStoryboardResume']==s['partialStoryboardResume']
+        assert claim['partialStoryboardResumeHistory']=={'$exists':False}
+        assert changes['$set']['partialStoryboardResumeHistory.'+q['revision']]['reservedCalls']==3
+        assert 'partialStoryboardResume' not in changes['$set']
+    else:
+        assert claim['partialStoryboardResume']=={'$exists':False}
+        assert changes['$set']['partialStoryboardResume']['reservedCalls']==2
     assert not any(k.startswith('partialStoryboardApproval') for k in changes['$set'])
-    assert changes['$set']['partialStoryboardResume']['reservedCalls']==2
     assert s['partialStoryboardApproval']==approval
     update.reset_mock();thread.reset_mock()
     for values in [dict(body,confirmReviewed=False),dict(body,additionalCeilingBrl=Decimal('.01'))]:

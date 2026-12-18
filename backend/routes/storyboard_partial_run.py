@@ -103,7 +103,14 @@ def register(router):
             claim.update(step={'$in':['structured','storyboarding']},partialStoryboardApproval=approval,
                          partialStoryboardResume={'$exists':False})
             claim.pop('partialStoryboardApproval.consumedAt')
-            changes['partialStoryboardResume']=dict(reviewed,confirmedAt=stamp,runId=run['runId'],additionalCeilingBrl=str(data.additionalCeilingBrl))
+            ticket=dict(reviewed,confirmedAt=stamp,runId=run['runId'],additionalCeilingBrl=str(data.additionalCeilingBrl))
+            if reviewed.get('previousResumeRevision'):
+                # Preserve every prior ticket and the same cost ledger. CAS makes
+                # each fresh, reviewed remainder confirmation single-use too.
+                claim['partialStoryboardResume']=s['partialStoryboardResume']
+                claim['partialStoryboardResumeHistory']=s.get('partialStoryboardResumeHistory',{'$exists':False})
+                changes['partialStoryboardResumeHistory.'+reviewed['revision']]=ticket
+            else:changes['partialStoryboardResume']=ticket
         else:changes['partialStoryboardApproval.consumedAt']=stamp
         changed=await db.agent_sessions.update_one(claim,{'$set':changes})
         if changed.matched_count!=1:
