@@ -25,3 +25,17 @@ test('off/disabled options and changed storyboard never reuse approval',async()=
  await act(async()=>root.render(<Review enabled sessionId="s" storyboard={storyboard} onConfirmed={confirmed}/>));await act(async()=>button('Preparar prévia das pausas').click());
  await act(async()=>root.render(<Review enabled sessionId="s" storyboard={{slides:[]}} onConfirmed={confirmed}/>));expect(button('Confirmar Pausas para praticar')).toBeUndefined();expect(confirmed).toHaveBeenLastCalledWith(false);
 });
+
+test('explicit exclusion changes only the opt-in and requires a protected server acknowledgement',async()=>{
+ const excluded=jest.fn(),config={practicePauses:false,visualCourseMode:'comic_course'};
+ fetch.mockResolvedValue({ok:true,json:async()=>({excluded:true,config,preservedSlides:1,aiCalls:0,generated:false,message:'Pausas retiradas'})});
+ await act(async()=>root.render(<Review enabled sessionId="s" storyboard={storyboard} onExcluded={excluded}/>));
+ expect(fetch).not.toHaveBeenCalled();
+ await act(async()=>button('Não incluir Pausas nesta geração — preservar slides').click());
+ expect(fetch).toHaveBeenCalledTimes(1);expect(fetch.mock.calls[0][0]).toBe('/api/agent/sessions/s/practice-pause-approval');
+ expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({action:'exclude',confirmExclude:true});
+ expect(excluded).toHaveBeenCalledWith(config);expect(host.textContent).toContain('Pausas retiradas');
+ fetch.mockResolvedValueOnce({ok:true,json:async()=>({excluded:true,config,preservedSlides:99,aiCalls:0,generated:false})});
+ await act(async()=>button('Não incluir Pausas nesta geração — preservar slides').click());
+ expect(excluded).toHaveBeenCalledTimes(1);expect(host.textContent).toContain('Não foi possível confirmar');
+});

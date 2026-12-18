@@ -293,7 +293,7 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
       <SlideLayoutButton sessionId={sessionId} currentSlideId={String(activeSlide)} disabled={loading||savingEdits||hasEdits} onSaved={data=>setConfig?.(data.config)}/>
       <DidacticReview key={config?.didacticVisualStyle||'classic'} sessionId={sessionId} enabled={config?.didacticHighlights===true} disabled={loading||savingEdits||hasEdits} onPrepared={value=>{setDidacticConfirmed(false);onDidacticPrepared?.(value);}} onConfirmed={()=>setDidacticConfirmed(true)}/>
       <LessonBlockReview sessionId={sessionId} enabled={config?.lessonBlockSuggestions===true} disabled={loading||savingEdits||hasEdits||(config?.didacticHighlights===true&&!didacticConfirmed)} storyboard={storyboard} config={config} onConfirmed={setBlocksConfirmed}/>
-      <PracticePauseReview sessionId={sessionId} enabled={config?.practicePauses===true} disabled={loading||savingEdits||hasEdits} storyboard={storyboard} onConfirmed={setPracticeConfirmed}/>
+      <PracticePauseReview sessionId={sessionId} enabled={config?.practicePauses===true} disabled={loading||savingEdits||hasEdits} storyboard={storyboard} onConfirmed={setPracticeConfirmed} onExcluded={value=>{setConfig(value);toast.success('Pausas retiradas desta geração; slides preservados.');}}/>
       <ComicReview enabled={config?.visualCourseMode==='comic_course'} sessionId={sessionId} storyboard={storyboard} disabled={loading||savingEdits||hasEdits} onSaved={onDidacticPrepared}/>
 
       {storyboard?.storytellingPlan&&<div className="rounded-lg border border-emerald-700 bg-emerald-950/30 p-3 text-sm" data-testid="storytelling-review">

@@ -102,6 +102,21 @@ async def review(db, session, user, data):
     match = {'id': session['id'], 'projectId': None, 'step': session.get('step'), 'storyboard': session.get('storyboard'), 'config': session.get('config')}
     now = datetime.now(timezone.utc)
     action = data.get('action')
+    if action=='exclude':
+        budget=session.get('generationBudgetApproval') or {}
+        if (data.get('confirmExclude') is not True or session.get('step') not in ('storyboarded','media_configured')
+                or budget.get('consumedAt') or budget.get('reservedMicroUsd') or budget.get('operationIds')
+                or any((budget.get('ledgerCalls') or {}).values()) or any((budget.get('ledgerUnits') or {}).values())
+                or session.get('generationPaidOperations')):
+            raise HTTPException(409,'Retire Pausas somente antes da produção, com confirmação explícita e sem envios pagos.')
+        match.update(generationBudgetApproval=session.get('generationBudgetApproval'),generationPaidOperations=session.get('generationPaidOperations'))
+        updates={'config.practicePauses':False,'practicePauseExclusion':{'userId':owner,'at':now.isoformat(),
+            'sourceRevision':revision,'preservedSlides':len((session.get('storyboard') or {}).get('slides') or [])}}
+        if not (await db.agent_sessions.update_one(match,{'$set':updates})).matched_count:
+            raise HTTPException(409,'O rascunho ou a produção mudou; nenhuma pausa foi retirada.')
+        return {'excluded':True,'config':{**session['config'],'practicePauses':False},
+            'preservedSlides':updates['practicePauseExclusion']['preservedSlides'],'aiCalls':0,'generated':False,
+            'message':'Pausas retiradas desta geração. Slides, propostas salvas e rascunho completo preservados; sem geração ou cobrança.'}
     if action == 'prepare':
         try:
             rows = plan(session.get('storyboard') or {}, data.get('rows'))

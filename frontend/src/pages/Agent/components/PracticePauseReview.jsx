@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {authHeaders} from '../../../contexts/AuthContext';
 import {getApiUrl} from '../../../utils/apiUrl';
 
-export default function PracticePauseReview({sessionId,enabled,disabled,storyboard,onConfirmed}){
+export default function PracticePauseReview({sessionId,enabled,disabled,storyboard,onConfirmed,onExcluded}){
  const [review,setReview]=useState(null),[draft,setDraft]=useState('[]'),[consent,setConsent]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[index,setIndex]=useState(0),[editIndex,setEditIndex]=useState(0);
  const flight=useRef(false),confirmed=useRef(onConfirmed);confirmed.current=onConfirmed;
  useEffect(()=>{setReview(null);setConsent(false);setEditIndex(0);confirmed.current?.(false);setDraft(JSON.stringify((storyboard?.slides||[]).flatMap((s,index)=>s.practicePause?[{index,spec:s.practicePause}]:[]).slice(0,20),null,2));},[sessionId,enabled,storyboard]);
@@ -13,8 +13,12 @@ export default function PracticePauseReview({sessionId,enabled,disabled,storyboa
  function changeSpec(key,value){changed(edits.map((r,i)=>i===editIndex?{...r,spec:{...r.spec,[key]:value}}:r));}
  async function run(action){if(disabled||flight.current)return;flight.current=true;setBusy(true);setMessage('');if(action!=='confirm')onConfirmed?.(false);
   try{const rows=action==='prepare'?JSON.parse(draft):undefined;
-   const response=await fetch(getApiUrl()+'/api/agent/sessions/'+sessionId+'/practice-pause-approval',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({action,rows,proposalId:review?.id,confirm:action==='confirm'&&consent})});
+   const response=await fetch(getApiUrl()+'/api/agent/sessions/'+sessionId+'/practice-pause-approval',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({action,rows,proposalId:review?.id,confirm:action==='confirm'&&consent,...(action==='exclude'?{confirmExclude:true}:{})})});
    const data=await response.json();if(!response.ok)throw Error(data.detail||'Não foi possível revisar as pausas.');
+   if(action==='exclude'){
+    if(data.excluded!==true||data.config?.practicePauses!==false||data.generated!==false||data.aiCalls!==0||data.preservedSlides!==storyboard?.slides?.length)throw Error('Não foi possível confirmar a retirada protegida; recarregue para conferir.');
+    onExcluded?.(data.config);setReview(null);setConsent(false);setMessage(data.message);return;
+   }
    if(action==='prepare'){setReview(data);setConsent(false);setIndex(0);}else if(action==='confirm')onConfirmed?.(true);else{setReview(null);setConsent(false);}setMessage(data.message);
   }catch(e){setMessage(e.message);}finally{flight.current=false;setBusy(false);}
  }
@@ -22,6 +26,8 @@ export default function PracticePauseReview({sessionId,enabled,disabled,storyboa
   <h3 className="font-semibold">Pausas para praticar · revisão obrigatória</h3>
   <p>Até 20 atividades curtas após conceitos escolhidos, em telas adicionais. Não substituem quizzes, avaliações com imagens ou cenários. Sem nota formal, cronômetro ou avanço automático. O resumo final mostra acertos na primeira tentativa, resultado atual e cobertura por assunto, não domínio comprovado.</p>
   <p>As sugestões de texto vêm da geração habitual do Storyboard com IA. Esta revisão, as tentativas e o resumo não chamam IA nem geram mídias. Edite ou exclua propostas abaixo. Revise o gabarito e o feedback; só serão incluídas as pausas que você confirmar.</p>
+  <button type="button" className="border rounded p-2" disabled={locked||!onExcluded} onClick={()=>run('exclude')}>Não incluir Pausas nesta geração — preservar slides</button>
+  <p>Retira somente as telas adicionais e o resumo de Pausas desta produção. Mantém os slides, as interações da HQ, as propostas salvas e o rascunho completo. Não regenera a estrutura nem inicia mídia.</p>
   <label className="block">Pausa para editar<select aria-label="Pausa para editar" className="block w-full bg-slate-800 p-2" value={editIndex} disabled={locked} onChange={e=>setEditIndex(Number(e.target.value))}>{edits.map((r,i)=><option key={i} value={i}>Após slide {r.index+1} · {storyboard?.slides?.[r.index]?.title||'Conceito'}</option>)}</select></label>
   <button type="button" className="border rounded p-2" disabled={locked||edits.length>=20} onClick={()=>{const next=(storyboard?.slides||[]).findIndex((s,i)=>s.type==='content'&&!edits.some(r=>r.index===i));if(next<0){setMessage('Não há outro slide conceitual disponível.');return;}changed([...edits,{index:next,spec:{kind:'choice',prompt:'',options:['',''],correct:0,feedback:''}}]);setEditIndex(edits.length);}}>Adicionar pausa manual</button>
   {editing&&<div className="space-y-2 border rounded p-3">

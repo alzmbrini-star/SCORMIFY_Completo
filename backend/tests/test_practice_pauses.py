@@ -14,6 +14,42 @@ USER={'user_id':'u','roles':['editor']}
 def session():return {'id':'session','projectId':None,'step':'storyboarded','config':{'practicePauses':True},'storyboard':copy.deepcopy(SOURCE)}
 def database():return SimpleNamespace(agent_sessions=SimpleNamespace(update_one=AsyncMock(return_value=SimpleNamespace(matched_count=1))))
 
+
+@pytest.mark.asyncio
+async def test_exclude_keeps_storyboard_proposals_parent_and_unused_budget_exact():
+    s=session();s.update(userId='u',pilot={'parentSessionId':'original'},practicePauseProposal={'id':'saved'},practicePauseApproval={'old':'preserved'},
+        generationBudgetApproval={'ceilingBrl':23.98,'reservedMicroUsd':0,'operationIds':[],'ledgerCalls':{'image':0}},
+        moduleAssessmentBindings={'revision':'preserved'})
+    before=copy.deepcopy(s);db=database()
+    result=await review(db,s,USER,{'action':'exclude','confirmExclude':True})
+    assert result['excluded'] and result['aiCalls']==0 and result['generated'] is False
+    assert result['config']=={**s['config'],'practicePauses':False} and result['preservedSlides']==2 and s==before
+    match,update=db.agent_sessions.update_one.call_args.args
+    assert match['storyboard']==s['storyboard'] and match['config']==s['config']
+    assert match['generationBudgetApproval']==s['generationBudgetApproval']
+    assert set(update['$set'])=={'config.practicePauses','practicePauseExclusion'}
+    assert update['$set']['config.practicePauses'] is False and update['$set']['practicePauseExclusion']['userId']=='u'
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('blocked',['unconfirmed','project','step','consumed','reserved','operation','ledger','paid','conflict','viewer'])
+async def test_exclude_blocks_unsafe_or_concurrent_production_without_clearing_costs(blocked):
+    s=session();db=database();data={'action':'exclude','confirmExclude':True};user=USER
+    if blocked=='unconfirmed':data['confirmExclude']=False
+    if blocked=='project':s['projectId']='existing-course'
+    if blocked=='step':s['step']='generating_course'
+    if blocked in ('consumed','reserved','operation','ledger'):
+        s['generationBudgetApproval']={
+            'consumed':{'consumedAt':'now'},'reserved':{'reservedMicroUsd':1},
+            'operation':{'operationIds':['sent']},'ledger':{'ledgerCalls':{'image':1}}}[blocked]
+    if blocked=='paid':s['generationPaidOperations']=[{'kind':'image'}]
+    if blocked=='conflict':db.agent_sessions.update_one.return_value.matched_count=0
+    if blocked=='viewer':user={'user_id':'u','roles':['viewer']}
+    before=copy.deepcopy(s)
+    with pytest.raises(HTTPException):await review(db,s,user,data)
+    if blocked!='conflict':db.agent_sessions.update_one.assert_not_awaited()
+    assert s==before
+
 def test_opt_in_prompt_and_protected_source_and_validation():
     before=copy.deepcopy(SOURCE)
     assert not prompt({}) and 'practicePause' in prompt({'practicePauses':True})
