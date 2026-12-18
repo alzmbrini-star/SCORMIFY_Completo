@@ -1030,6 +1030,8 @@ async def generate_storyboard(session_id: str, content_text: str, structure: dic
             flat_slides.append({**sl, "moduleName": mod.get("title", "")})
     if pilot_scope and [sl.get('id') for sl in flat_slides]!=pilot_scope.get('slideIds'):
         raise ValueError('O planejamento alterou os slides selecionados do piloto; nenhuma geração foi iniciada.')
+    from services.comic_generation import preflight as comic_preflight
+    comic_preflight(flat_slides,config,partial_fragment=bool(partial_fragment and pilot_scope))
     storyboard_batches = None
     if structure.get('guidedPath') or any(s.get('assessmentRequest') for s in flat_slides):
         storyboard_batches = []
@@ -1110,15 +1112,21 @@ async def generate_storyboard(session_id: str, content_text: str, structure: dic
             await save_batch(batch_num, batch, saved_start)
             continue
         if len(batch)==1 and batch[0].get('assessmentRequest'):
-            from services.agent_assessments import generate_assessment, render_assessment
+            from services.agent_assessments import generate_assessment, render_assessment, media_options
             async def ask_assessment(attempt, prompt):
+                if candidate is not None:return _extract_json(candidate)
                 prompt += storytelling_instructions(config, structure.get('storytellingPlan'), batch)
                 provider,model=(PRIMARY_MODEL,FALLBACK_MODEL)[attempt]
                 chat=_new_chat(f'{session_id}_assessment_{batch_start}_{attempt}',provider=provider,model=model)
-                return _extract_json(await asyncio.wait_for(chat.send_message(UserMessage(text=prompt)),timeout=150))
+                raw=await asyncio.wait_for(chat.send_message(UserMessage(text=prompt)),timeout=150)
+                if checkpoint_store and hasattr(checkpoint_store,'save_candidate'):
+                    await checkpoint_store.save_candidate(batch_num,batch,raw)
+                return _extract_json(raw)
             source=batch[0]
             try:
-                spec=await generate_assessment(source,batch_source(content_text,batch),ask_assessment)
+                activity_options=media_options(source,{})
+                activity_options['singleAttempt']=bool(checkpoint_store or candidate is not None or config.get('visualCourseMode')=='comic_course')
+                spec=await generate_assessment(source,batch_source(content_text,batch),ask_assessment,activity_options)
             except Exception as exc:
                 raise StoryboardActivityError('avaliação interativa',source.get('title'),exc) from exc
             all_slides.append({**source,'assessmentActivity':spec,'elements':[render_assessment(spec,960,540)],
@@ -1128,13 +1136,18 @@ async def generate_storyboard(session_id: str, content_text: str, structure: dic
         if len(batch)==1 and batch[0].get('guidedRequest'):
             from services.guided_path import generate_activity, activity_element
             async def ask_guided(attempt, prompt):
+                if candidate is not None:return _extract_json(candidate)
                 prompt += storytelling_instructions(config, structure.get('storytellingPlan'), batch)
                 provider,model=(PRIMARY_MODEL,FALLBACK_MODEL)[attempt]
                 chat=_new_chat(f'{session_id}_guided_{batch_start}_{attempt}',provider=provider,model=model)
-                return _extract_json(await asyncio.wait_for(chat.send_message(UserMessage(text=prompt)),timeout=150))
+                raw=await asyncio.wait_for(chat.send_message(UserMessage(text=prompt)),timeout=150)
+                if checkpoint_store and hasattr(checkpoint_store,'save_candidate'):
+                    await checkpoint_store.save_candidate(batch_num,batch,raw)
+                return _extract_json(raw)
             source=batch[0]
             try:
-                spec=await generate_activity(source,structure['guidedPath'],
+                activity_path=dict(structure['guidedPath'],singleAttempt=bool(checkpoint_store or candidate is not None or config.get('visualCourseMode')=='comic_course'))
+                spec=await generate_activity(source,activity_path,
                     complete_source(content_text) if source['guidedRequest'] in ('project','final') else batch_source(content_text,batch), ask_guided)
             except Exception as exc:
                 raise StoryboardActivityError('recurso do percurso',source.get('title'),exc) from exc
@@ -1490,7 +1503,12 @@ PARA TODOS OS SLIDES:
                 prompt += '\nVISUAL COM ÊNFASE: use títulos semânticos h1/h2, subtítulos h3/h4 e strong apenas nos conceitos prioritários, não em parágrafos inteiros. A camada visual aplicará fontes Georgia/Arial, tamanhos hierárquicos, cores contrastantes, fundos azul-claro nos títulos e âmbar nos termos-chave e uma entrada suave do bloco. Não gere imagens de texto, scripts de animação, fontes remotas ou estilos arbitrários. Preserve avaliações e exemplos reais; o autor revisará e confirmará a proposta.'
         prompt += storytelling_instructions(config, structure.get('storytellingPlan'), batch)
         from services.comic_course import instructions as comic_instructions
-        prompt += comic_instructions(config)
+        if any(s.get('type')=='content' for s in batch):
+            prompt += comic_instructions(config)
+        from services.comic_generation import flashcard_prompt
+        compact_flashcards=flashcard_prompt(batch,config,batch_source(content_text,batch))
+        if compact_flashcards is not None:
+            prompt=compact_flashcards
         retries = 0
         max_retries = 0 if pilot_scope or config.get('visualCourseMode') == 'comic_course' else 2
         batch_success = False
@@ -1515,7 +1533,7 @@ PARA TODOS OS SLIDES:
             try:
                 chat_id = f"{session_id}_story_b{batch_start}_r{retries}"
                 from services.resource_layouts import PROMPT as resource_layout_prompt
-                attempt_prompt = prompt + '\n\n' + resource_layout_prompt
+                attempt_prompt = prompt if config.get('visualCourseMode')=='comic_course' else prompt + '\n\n' + resource_layout_prompt
                 if config.get('adaptiveAssessments') is True and any(s.get('type')=='quiz' for s in batch):
                     attempt_prompt+='\nCONTRATO FINAL PRIORITÁRIO: preserve cada tipo solicitado. Em CADA slide quiz, quizQuestions tem exatamente três perguntas com difficulty 1, 2 e 3 (números), learningObjective e reinforcement não vazios. Nunca use [] em um quiz. Exemplo de metadados de uma pergunta: {"difficulty":1,"learningObjective":"Reconhecer o conceito ensinado","reinforcement":"Explicação didática do conceito para quem errou"}. Acrescente text, alternatives com quatro opções e uma isCorrect verdadeira, explanation. Os outros tipos mantêm quizQuestions: []. Não omita nenhum destes campos.'
                 if last_batch_error:
@@ -1575,6 +1593,9 @@ licoes aprendidas. A interacao deve funcionar em JavaScript sem bibliotecas exte
                     if checkpoint_store and hasattr(checkpoint_store,'save_candidate'):
                         await checkpoint_store.save_candidate(batch_num,batch,response)
                 data = decode_batch(response, batch)
+                from services.comic_generation import normalize_response as normalize_comic_response
+                data['slides']=normalize_comic_response(data['slides'],batch,config,
+                    allow_panel_split=not reuse_only and candidate is None)
                 if data and isinstance(data.get("slides"), list) and len(data['slides']) == len(batch) and all(isinstance(item, dict) for item in data['slides']):
                     for j, slide_data in enumerate(data["slides"]):
                         if not slide_data.get("moduleName") and j < len(batch):

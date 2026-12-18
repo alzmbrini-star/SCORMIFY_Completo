@@ -68,6 +68,7 @@ async def generate_assessment(source, context, ask, options=None):
     path = {'units': [{'id': 'assessment_unit', 'title': source.get('moduleName') or source['title']}],
             'questionsPerUnit': options['questionCount'], 'assessmentImages': options['images'], 'adaptiveMode':options.get('adaptiveMode') is True,
             'variedQuestionTypes': options['images']}
+    if options.get('singleAttempt') is True:path['singleAttempt']=True
     spec = await generate_activity(request, path, context, ask)
     spec['imagesEnabled'] = options['images']
     spec['adaptiveMode'] = options.get('adaptiveMode') is True

@@ -118,6 +118,9 @@ def validate_activity(raw, request, path):
     if kind in ('assessment','final'):
         questions=raw.get('questions')
         count=path['finalQuestionCount'] if kind=='final' else path['questionsPerUnit']
+        if kind=='assessment' and path.get('adaptiveMode') is True and count==3 and isinstance(questions,dict) and set(questions)=={'easy','intermediate','advanced'}:
+            # Equivalent provider schema only: preserve each authored level/content.
+            questions=[questions[key] for key in ('easy','intermediate','advanced')]
         if not isinstance(questions,list) or len(questions)!=count: raise ValueError(f'A avaliação requer {count} questões contextualizadas.')
         from services.adaptive_assessment import validate_generated_levels
         validate_generated_levels(questions,path.get('adaptiveMode') is True)
@@ -224,7 +227,9 @@ As avaliações usarão o player de Avaliações interativas, não Quiz tradicio
         prompt += '\n[ADAPTIVE_THREE_LEVEL_SCHEMA] Gere questões genuinamente distintas: reconhecer (nível 1), aplicar em uma situação (nível 2) e analisar/decidir em situação complexa (nível 3). O formato estruturado usa questions como objeto com easy, intermediate e advanced, em vez de lista; cada objeto mantém todos os campos da questão.'
     error='';previous=None
     from services.agent_generation_budget import active_budget
-    for attempt in range(1 if active_budget.get() is not None else 2):
+    from services.agent_pilot_budget import active_pilot_budget
+    single_attempt=path.get('singleAttempt') is True or active_budget.get() is not None or active_pilot_budget.get() is not None
+    for attempt in range(1 if single_attempt else 2):
         try:
             correction='\nCorreção necessária: '+error
             if previous is not None:
