@@ -22,6 +22,22 @@ export function ExportDialog({
   },[open,currentProject?.id,currentProject?.singlePageMode,currentProject?.enableVlibras]);
   const options={singlePage:singlePage&&!guided,enableVlibras:includeVlibras};
   const failed=videoExportMessage?.startsWith('Falha');
+  const [progressClock,setProgressClock]=useState({started:0,stage:0,now:0});
+  const documentBusy=open&&exportLoading&&!videoExportJobId&&!downloadUrl;
+  useEffect(()=>{
+    if(!documentBusy){setProgressClock({started:0,stage:0,now:0});return;}
+    const started=Date.now();
+    setProgressClock({started,stage:started,now:started});
+    const timer=setInterval(()=>setProgressClock(clock=>({...clock,now:Date.now()})),1000);
+    return ()=>clearInterval(timer);
+  },[documentBusy]);
+  useEffect(()=>{
+    if(documentBusy)setProgressClock(clock=>({...clock,stage:Date.now(),now:Date.now()}));
+  },[documentBusy,videoExportMessage]);
+  const duration=(from)=>{
+    const seconds=Math.max(0,Math.floor((progressClock.now-from)/1000));
+    return `${Math.floor(seconds/60)}min ${String(seconds%60).padStart(2,'0')}s`;
+  };
   return (
     <Dialog open={open} onOpenChange={(o) => {
       onOpenChange(o);
@@ -98,6 +114,8 @@ export function ExportDialog({
               {exportLoading&&!videoExportJobId&&<div role="status" className="rounded border p-3 space-y-2" data-testid="document-export-progress">
                 <p className="text-sm break-words">{videoExportMessage||'Preparando exportação…'}</p>
                 <progress className="w-full" max="100" value={Math.max(0,Math.min(100,videoExportProgress||0))} aria-label="Progresso da exportação"/>
+                <p className="text-xs" data-testid="document-export-timing">Andamento estimado: {Math.round(Math.max(0,Math.min(100,videoExportProgress||0)))}% · Tempo nesta tela: {progressClock.started?duration(progressClock.started):'0min 00s'}</p>
+                <p className="text-xs text-muted-foreground">Etapa atual há {progressClock.stage?duration(progressClock.stage):'0min 00s'}. A primeira preparação sem perdas pode demorar; cópias prontas são reaproveitadas. O percentual não é uma previsão de tempo restante.</p>
                 <p className="text-xs text-muted-foreground">Aguarde a tarefa atual; não é necessário clicar novamente.</p>
               </div>}
               {!exportLoading&&failed&&<p role="alert" className="rounded border border-red-500 p-3 text-sm break-words">{videoExportMessage}</p>}

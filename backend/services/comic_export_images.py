@@ -18,22 +18,31 @@ def _parts(document):
     return _PROTECTED.split(document)
 
 
-def lossless_image(source):
+def lossless_image(source, on_state=None):
     """Same dimensions and decoded RGBA pixels; keep original if not smaller."""
     source = Path(source)
     if not source.is_file() or source.stat().st_size < 120_000:
         return source
     stat = source.stat()
     digest = hashlib.sha256(b'hq-lossless-v1:')
-    with source.open('rb') as stream:
-        for block in iter(lambda: stream.read(192 * 1024), b''):
-            digest.update(block)
+    try:
+        with source.open('rb') as stream:
+            for block in iter(lambda: stream.read(192 * 1024), b''):
+                digest.update(block)
+    except OSError:
+        return source
     key = digest.hexdigest()
     cache = Path(tempfile.gettempdir()) / 'scormify-hq-export'
     target = cache / (key + '.webp')
     try:
+        # Atomic completed files are immutable. Warm exports must not wait
+        # for an unrelated cold image holding the bounded codec lock.
+        if target.is_file():
+            _notify(on_state, 'cached')
+            return target
         with _LOCK:
             if target.is_file():
+                _notify(on_state, 'cached')
                 return target
             if target.with_suffix('.original').is_file():
                 return source
@@ -49,7 +58,9 @@ def lossless_image(source):
                 cache.mkdir(exist_ok=True)
                 temporary = target.with_suffix('.part')
                 try:
-                    image.save(temporary, 'WEBP', lossless=True, exact=True, method=4)
+                    # In lossless mode quality controls compression effort,
+                    # NOT visual quality. Keep the v1 content cache compatible.
+                    image.save(temporary, 'WEBP', lossless=True, exact=True, method=1, quality=50)
                     if temporary.stat().st_size >= stat.st_size * .9:
                         target.with_suffix('.original').touch()
                         return source
@@ -64,21 +75,38 @@ def lossless_image(source):
         return source
 
 
-def prepare_comic_export_images(document, assets_dir, *, package=False, replaced=None):
+def _notify(callback, *args):
+    if callback:
+        try:
+            callback(*args)
+        except Exception:
+            pass  # Telemetry must never break or change the exported lesson.
+
+
+def prepare_comic_export_images(document, assets_dir, *, package=False, replaced=None, on_progress=None):
     if not isinstance(document, str) or not re.search(r'data-comic-course=["\']v3["\']', document) or not assets_dir:
         return document
     root = Path(assets_dir)
+    parts = _parts(document)
+    total = sum(1 for part in parts[::2] for match in _IMG.finditer(part)
+                if re.fullmatch(r'/api/projects/[A-Za-z0-9_-]+/assets/[^/]+', urlsplit(html.unescape(match[2])).path)
+                and generated_filename(urlsplit(html.unescape(match[2])).path.rsplit('/', 1)[-1]))
+    current = 0
 
     def replace(match):
+        nonlocal current
         url = urlsplit(html.unescape(match[2]))
         asset = re.fullmatch(r'/api/projects/([A-Za-z0-9_-]+)/assets/([^/]+)', url.path)
         if not asset or not generated_filename(asset[2]):
             return match[0]
+        current += 1
+        _notify(on_progress, current, total, 'preparing')
         source = root / asset[2]
         if not source.is_file():
             source = root.parent.parent / asset[1] / 'assets' / asset[2]
-        result = lossless_image(source)
+        result = lossless_image(source, lambda state: _notify(on_progress, current, total, state))
         if result == source:
+            _notify(on_progress, current, total, 'original')
             return match[0]
         if package:
             import shutil
@@ -97,9 +125,9 @@ def prepare_comic_export_images(document, assets_dir, *, package=False, replaced
                 return match[0]
             # Windows MIME tables do not always register WebP.
             replacement = 'data:image/webp;base64,' + replacement.split(';base64,', 1)[1]
+        _notify(on_progress, current, total, 'ready')
         return match[0].replace(match[2], html.escape(replacement, quote=True), 1)
 
-    parts = _parts(document)
     for index in range(0, len(parts), 2):
         parts[index] = _IMG.sub(replace, parts[index])
     return ''.join(parts)

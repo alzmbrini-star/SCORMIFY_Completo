@@ -106,7 +106,8 @@ async def url_to_base64(url: str) -> Optional[str]:
 async def process_html_content_images(
     html_content: str,
     assets_dir: str,
-    base_url: str
+    base_url: str,
+    image_progress=None,
 ) -> str:
     """
     Process images within HTML content (like Rich Text Editor content).
@@ -119,7 +120,7 @@ async def process_html_content_images(
     html_content = upgrade_astryx_viewport(html_content)
     from services.astryx_images import prepare_astryx_images
     from asyncio import to_thread
-    html_content = await to_thread(prepare_astryx_images, html_content, assets_dir)
+    html_content = await to_thread(prepare_astryx_images, html_content, assets_dir, on_comic_progress=image_progress)
     from services.assessment_assets import inline_assessment_assets
     html_content = await to_thread(inline_assessment_assets, html_content, assets_dir)
     
@@ -572,11 +573,13 @@ async def _generate_standalone_html(
                              f'Incorporando imagens e interações do slide {slide_index+1} de {len(slides)}')
                 from services.simulator_slide import upgrade_simulator_slide
                 from services.didactic_pptx_viewport import fit_pptx_document
+                from services.html_export_recovery import image_progress_bridge
                 # Process any images inside the HTML content (including AI-generated images)
                 processed_html = await process_html_content_images(
                     fit_pptx_document(upgrade_simulator_slide(element['htmlContent'])),
                     assets_dir,
-                    base_url
+                    base_url,
+                    image_progress=image_progress_bridge(slide_index, len(slides)),
                 )
                 processed_element['htmlContent'] = await process_html_content_project_assets(
                     processed_html, assets_dir

@@ -136,3 +136,55 @@ def test_profile_and_animation_fall_back_and_encoded_references_protect(tmp_path
     encoded = '__B64__:' + base64.b64encode(('<script>const filename="' + name + '";</script>').encode()).decode()
     omit_replaced_package_originals([doc, encoded], {name}, root)
     assert source.is_file()
+
+
+def test_warm_cache_bypasses_codec_queue_and_reports_reuse(tmp_path, monkeypatch):
+    import services.comic_export_images as module
+    root, name, document = fixture(tmp_path)
+    prepared = lossless_image(root / name)
+    class NoLock:
+        def __enter__(self):
+            raise AssertionError('Hot image must not wait for cold codec')
+        def __exit__(self, *args):
+            pass
+    monkeypatch.setattr(module, '_LOCK', NoLock())
+    events = []
+    assert lossless_image(root / name, events.append) == prepared
+    assert events == ['cached']
+    notifications = []
+    output = prepare_comic_export_images(document, root, on_progress=lambda *event: notifications.append(event))
+    assert output.count('data:image/webp;base64,') == 2
+    assert notifications == [(1,2,'preparing'),(1,2,'cached'),(1,2,'ready'),(2,2,'preparing'),(2,2,'cached'),(2,2,'ready')]
+
+
+def test_thread_progress_is_ordered_scoped_and_optional(tmp_path):
+    from services.html_export_recovery import REPORT, image_progress_bridge
+    from services.html_exporter import generate_standalone_html
+    async def run():
+        assert image_progress_bridge(0,1) is None
+        events = []
+        async def record(event):
+            events.append(event)
+        token = REPORT.set(record)
+        try:
+            callback = image_progress_bridge(26,41)
+            await asyncio.to_thread(callback,1,2,'preparing')
+            await asyncio.to_thread(callback,1,2,'cached')
+            await asyncio.to_thread(callback,1,2,'ready')
+            assert len(events) == 3
+            assert 'Slide 27 de 41 · imagem 1 de 2 deste bloco' in events[0]['message']
+            assert 'reutilizando cópia pronta' in events[1]['message']
+            assert [e['progress'] for e in events] == sorted(e['progress'] for e in events)
+        finally:
+            REPORT.reset(token)
+        assert image_progress_bridge(0,1) is None
+    asyncio.run(run())
+
+
+def test_progress_failures_do_not_change_export_or_learning_rules(tmp_path):
+    root, name, doc = fixture(tmp_path)
+    def broken(*args):
+        raise RuntimeError('progress unavailable')
+    output = prepare_comic_export_images(doc, root, on_progress=broken)
+    assert output.count('data:image/webp;base64,') == 2
+    assert 'const answer=1;const score=7;' in output

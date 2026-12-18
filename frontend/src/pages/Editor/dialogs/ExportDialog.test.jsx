@@ -50,3 +50,23 @@ test.each([
   expect(link.getAttribute('download')).toBe(url.startsWith('blob:')?name:null);
   expect(link.getAttribute('data-testid')).toBe('download-export-btn');
 });
+
+test('document timer advances without starting another export and resets per stage',async()=>{
+ jest.useFakeTimers();
+ try{
+  await act(async()=>root.render(<ExportDialog {...props} exportLoading videoExportProgress={60} videoExportMessage="Slide 27 · imagem 1 de 2: preparando cópia sem perdas"/>));
+  await act(async()=>jest.advanceTimersByTime(65000));
+  expect(div.querySelector('[data-testid=document-export-timing]').textContent).toContain('60%');
+  expect(div.querySelector('[data-testid=document-export-timing]').textContent).toContain('1min 05s');
+  expect(div.textContent).toContain('Etapa atual há 1min 05s');
+  await act(async()=>root.render(<ExportDialog {...props} exportLoading videoExportProgress={61} videoExportMessage="Slide 27 · imagem 2 de 2: reutilizando cópia pronta"/>));
+  expect(div.textContent).toContain('Etapa atual há 0min 00s');
+  expect(div.querySelector('[data-testid=document-export-timing]').textContent).toContain('1min 05s');
+  expect(props.handleExport).not.toHaveBeenCalled();
+  expect(props.handleExportHTML).not.toHaveBeenCalled();
+  await act(async()=>root.render(<ExportDialog {...props} exportLoading={false}/>));
+  expect(div.querySelector('[data-testid=document-export-timing]')).toBe(null);
+  await act(async()=>jest.advanceTimersByTime(5000));
+  expect(props.handleExportHTML).not.toHaveBeenCalled();
+ }finally{jest.useRealTimers();}
+});

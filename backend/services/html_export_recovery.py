@@ -45,6 +45,26 @@ async def report(progress, message):
     if callback: await callback({'progress':progress,'message':message})
 
 
+def image_progress_bridge(slide_index, slide_total):
+    """Ordered, bounded worker-thread notifications; never starts another job."""
+    callback = REPORT.get()
+    if not callback:
+        return None
+    loop = asyncio.get_running_loop()
+    labels = {'preparing': 'preparando cópia sem perdas', 'cached': 'reutilizando cópia pronta',
+              'ready': 'imagem pronta', 'original': 'usando original preservado'}
+    def notify(index, total, state):
+        done = index if state in ('ready', 'original') else index - 1
+        progress = 35 + int(40 * (slide_index + done / max(1, total)) / max(1, slide_total))
+        message = f'Slide {slide_index+1} de {slide_total} · imagem {index} de {total} deste bloco: {labels[state]}'
+        future = asyncio.run_coroutine_threadsafe(callback({'progress': progress, 'message': message}), loop)
+        try:
+            future.result(timeout=5)
+        except Exception:
+            future.cancel()  # Failed progress reporting must not abort encoding.
+    return notify
+
+
 async def hydrate_assets(project, db, assets_dir):
     """Restore only referenced own-project files, never the historical library.
 
