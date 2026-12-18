@@ -1770,8 +1770,21 @@ _active_export_tasks = set()
 
 # Static file serving
 
+# Bound the complete cold-asset lifetime, not just the database lookup or codec.
+# Otherwise dozens of restored PNG buffers wait in memory for serialized WebP
+# encoding when all HQ thumbnails mount together on a 512 MB instance.
+_generated_asset_gate = asyncio.Semaphore(2)
+
 @router.get("/projects/{project_id}/assets/{filename}")
 async def serve_asset(project_id: str, filename: str, request: Request, astryx_image: str = ''):
+    from services.astryx_images import generated_filename
+    if generated_filename(filename):
+        async with _generated_asset_gate:
+            return await _serve_asset(project_id, filename, request, astryx_image)
+    return await _serve_asset(project_id, filename, request, astryx_image)
+
+
+async def _serve_asset(project_id, filename, request, astryx_image):
     """Serve project asset - falls back to MongoDB if local file is missing"""
     file_path = PROJECTS_DIR / project_id / "assets" / filename
     if file_path.exists():
@@ -1793,10 +1806,13 @@ async def serve_asset(project_id: str, filename: str, request: Request, astryx_i
                     file_path.parent.mkdir(parents=True, exist_ok=True)
                     with open(file_path, 'wb') as f:
                         f.write(data)
-                    return await _astryx_display_response(file_path, astryx_image, request)
                 except Exception:
                     from fastapi.responses import Response
                     return Response(content=data, media_type=content_type)
+                # The durable original is now on disk; don't retain its decoded
+                # database payload while waiting for the image-processing lock.
+                del data
+                return await _astryx_display_response(file_path, astryx_image, request)
         except Exception as e:
             logger.warning(f"MongoDB asset fallback failed for {project_id}/{filename}: {e}")
     

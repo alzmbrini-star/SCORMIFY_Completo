@@ -110,3 +110,43 @@ def test_scorm_uses_smaller_payload_without_editing_snapshot(tmp_path):
         assert 'data:image/webp;base64,' in content and 'astryx_image=' not in content
         assert 'const questions=[1,2,3]' in content
     assert saved==before
+
+
+def test_generated_asset_lifetime_is_bounded_before_restore(monkeypatch):
+    from routes import export
+    async def run():
+        monkeypatch.setattr(export, '_generated_asset_gate', asyncio.Semaphore(2))
+        active = peak = 0
+        async def restore_and_encode(project, name, request, version):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            try:
+                await asyncio.sleep(.002)
+                return name
+            finally:
+                active -= 1
+        monkeypatch.setattr(export, '_serve_asset', restore_and_encode)
+        names = [f'ai_img_{n:012x}.png' for n in range(70)]
+        assert await asyncio.gather(*(export.serve_asset('p', n, None, 'v1') for n in names)) == names
+        assert peak == 2 and active == 0
+    asyncio.run(run())
+
+
+def test_asset_gate_released_after_failure_and_other_assets_unchanged(monkeypatch):
+    from routes import export
+    async def run():
+        monkeypatch.setattr(export, '_generated_asset_gate', asyncio.Semaphore(2))
+        async def fail(*args):
+            raise RuntimeError('restore failed')
+        monkeypatch.setattr(export, '_serve_asset', fail)
+        import pytest
+        with pytest.raises(RuntimeError):
+            await export.serve_asset('p', 'ai_img_abcdef123456.png', None, 'v1')
+        assert export._generated_asset_gate._value == 2
+        async def normal(*args):
+            assert export._generated_asset_gate._value == 2
+            return args
+        monkeypatch.setattr(export, '_serve_asset', normal)
+        assert await export.serve_asset('p', 'logo.png', None, '') == ('p', 'logo.png', None, '')
+    asyncio.run(run())
