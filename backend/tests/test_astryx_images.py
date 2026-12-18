@@ -150,3 +150,25 @@ def test_asset_gate_released_after_failure_and_other_assets_unchanged(monkeypatc
         monkeypatch.setattr(export, '_serve_asset', normal)
         assert await export.serve_asset('p', 'logo.png', None, '') == ('p', 'logo.png', None, '')
     asyncio.run(run())
+
+
+def test_cached_image_does_not_wait_for_cold_asset_queue(tmp_path, monkeypatch):
+    from routes import export
+    import services.astryx_images as variants
+    source = asset(tmp_path)
+    cached = display_image(source)
+    class NoLock:
+        def __enter__(self):
+            raise AssertionError('Cached file must bypass codec queue')
+        def __exit__(self, *args):
+            pass
+    monkeypatch.setattr(variants, '_LOCK', NoLock())
+    assert display_image(source) == cached
+    async def run():
+        monkeypatch.setattr(export, 'PROJECTS_DIR', tmp_path)
+        monkeypatch.setattr(export, '_generated_asset_gate', asyncio.Semaphore(0))
+        async def ready(*args):
+            return 'cached'
+        monkeypatch.setattr(export, '_serve_asset', ready)
+        assert await asyncio.wait_for(export.serve_asset('project1', source.name, None, 'v1'), .5) == 'cached'
+    asyncio.run(run())

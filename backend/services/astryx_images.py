@@ -28,6 +28,12 @@ def display_image(original):
             return original
         key = hashlib.sha256(f'{VERSION}:{original.resolve()}:{stat.st_size}:{stat.st_mtime_ns}'.encode()).hexdigest()[:24]
         cached = Path(tempfile.gettempdir()) / 'scormify-astryx-display' / (key + '.webp')
+        # Completed files are installed atomically; hot slides must not wait
+        # behind the codec queue for cold, off-screen thumbnails.
+        if cached.is_file():
+            return cached
+        if cached.with_suffix('.original').is_file():
+            return original
         with _LOCK:
             if cached.is_file():
                 return cached

@@ -1778,7 +1778,7 @@ _generated_asset_gate = asyncio.Semaphore(2)
 @router.get("/projects/{project_id}/assets/{filename}")
 async def serve_asset(project_id: str, filename: str, request: Request, astryx_image: str = ''):
     from services.astryx_images import generated_filename
-    if generated_filename(filename):
+    if generated_filename(filename) and not (PROJECTS_DIR / project_id / 'assets' / filename).is_file():
         async with _generated_asset_gate:
             return await _serve_asset(project_id, filename, request, astryx_image)
     return await _serve_asset(project_id, filename, request, astryx_image)
