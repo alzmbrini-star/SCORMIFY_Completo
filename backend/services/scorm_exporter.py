@@ -558,6 +558,7 @@ def _export_scorm_package(project: Project, storage_dir: str, output_dir: str, q
     
     # Fix all asset URLs in slides - embed images as base64 data URIs
     package_assets = package_dir / "assets"
+    replaced_comic_files = set()
 
     # Helper for rewriting company-asset URLs.
     _company_url_re = re.compile(r"/api/companies/[^/]+/assets/([^/]+)/file/?", re.IGNORECASE)
@@ -839,7 +840,12 @@ def _export_scorm_package(project: Project, storage_dir: str, output_dir: str, q
                     from services.astryx_viewport import upgrade_astryx_viewport
                     html_content = upgrade_astryx_viewport(html_content)
                     from services.astryx_images import prepare_astryx_images
-                    html_content = prepare_astryx_images(html_content, str(package_assets))
+                    if re.search(r'data-comic-course=["\']v3["\']', html_content):
+                        from services.comic_export_images import prepare_comic_export_images
+                        html_content = prepare_comic_export_images(
+                            html_content, package_assets, package=True, replaced=replaced_comic_files)
+                    else:
+                        html_content = prepare_astryx_images(html_content, str(package_assets))
                     if 'data-astryx-slide=' not in html_content and 'data-astryx-lesson=' not in html_content:
                         html_content = re.sub(r'--tw-[^;:]+:[^;]*;?\s*', '', html_content)
                         html_content = re.sub(r'outline-style:\s*dashed\s*;?\s*', '', html_content)
@@ -1048,6 +1054,8 @@ def _export_scorm_package(project: Project, storage_dir: str, output_dir: str, q
     from services.scorm_initial_loading import externalize_scorm_images
     image_stats = externalize_scorm_images(course_data, package_dir / 'assets')
     logger.info('SCORM raster assets: %s', image_stats)
+    from services.comic_export_images import omit_replaced_package_originals
+    omit_replaced_package_originals(course.model_dump(), replaced_comic_files, package_assets)
 
     # Log summary of embedded images
     embedded_count = sum(1 for s in course_data.get('slides', []) 
