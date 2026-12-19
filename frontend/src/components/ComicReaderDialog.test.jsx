@@ -1,0 +1,37 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import ComicReaderDialog from './ComicReaderDialog';
+jest.mock('./ui/dialog',()=>Object.fromEntries(['Dialog','DialogContent','DialogHeader','DialogTitle','DialogDescription'].map(name=>[name,({children})=><div>{children}</div>])));
+jest.mock('./ui/button',()=>({Button:({children,...props})=><button {...props}>{children}</button>}));
+jest.mock('../contexts/AuthContext',()=>({authHeaders:()=>({'Authorization':'test-session'})}));
+jest.mock('../utils/apiUrl',()=>({getApiUrl:()=>''}));
+jest.mock('../utils/htmlUtils',()=>({resolveAssetUrls:source=>source.replace('/api/projects/','https://backend.test/api/projects/')}));
+global.IS_REACT_ACT_ENVIRONMENT=true;
+let div,root,props;
+beforeEach(()=>{div=document.createElement('div');document.body.appendChild(div);root=createRoot(div);props={projectId:'p',onClose:jest.fn(),onSaved:jest.fn(),onBeforeReview:jest.fn()};global.fetch=jest.fn();});
+afterEach(()=>{act(()=>root.unmount());div.remove();});
+const response=data=>({ok:true,json:async()=>data});
+test('read-only preview resolves images; explicit approval sends fingerprint once and reports backup',async()=>{
+ fetch.mockResolvedValueOnce(response({fingerprint:'abc',originalSlides:41,resultSlides:24,chapters:[{sources:[3,5],title:'HQ',html:'<img src="/api/projects/p/assets/a.png">'}]})).mockResolvedValueOnce(response({backupId:'backup'}));
+ await act(async()=>root.render(<ComicReaderDialog {...props}/>));
+ expect(fetch).not.toHaveBeenCalled();
+ await act(async()=>[...div.querySelectorAll('button')].find(b=>b.textContent.includes('Preparar')).click());
+ expect(props.onBeforeReview).toHaveBeenCalledTimes(1);
+ expect(fetch.mock.calls[0][1].method).toBe('GET');
+ expect(div.querySelector('iframe').getAttribute('srcdoc')).toContain('https://backend.test/api/projects/');
+ const apply=[...div.querySelectorAll('button')].find(b=>b.textContent.includes('Aplicar'));
+ expect(apply.disabled).toBe(true);
+ await act(async()=>div.querySelector('input[type=checkbox]').click());
+ await act(async()=>apply.click());
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({fingerprint:'abc',confirm:true});
+ expect(props.onSaved).toHaveBeenCalledTimes(1);
+ expect(div.textContent).toContain('Cópia anterior preservada: backup');
+ expect([...div.querySelectorAll('button')].some(b=>b.textContent.includes('Aplicar'))).toBe(false);
+});
+test('failed preview has no apply action and does not issue a mutation',async()=>{
+ fetch.mockResolvedValueOnce({ok:false,json:async()=>({detail:'Sem permissão'})});
+ await act(async()=>root.render(<ComicReaderDialog {...props}/>));
+ await act(async()=>[...div.querySelectorAll('button')].find(b=>b.textContent.includes('Preparar')).click());
+ expect(div.querySelector('[role=alert]').textContent).toBe('Sem permissão');
+ expect(fetch).toHaveBeenCalledTimes(1);expect(props.onSaved).not.toHaveBeenCalled();
+});

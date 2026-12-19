@@ -33,6 +33,9 @@ logger = logging.getLogger("server")
 
 router = APIRouter(tags=["Projects"])
 
+from routes.comic_reader import register as register_comic_reader
+register_comic_reader(router)
+
 
 # Project-owned records stored outside the main ``projects`` document. Keep
 # this list explicit: company assets, users and brand kits are deliberately

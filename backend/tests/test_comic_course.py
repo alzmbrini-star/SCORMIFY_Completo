@@ -95,8 +95,8 @@ def test_render_escapes_copy_and_script_closure_and_does_not_reveal_feedback():
     document = comic.render(value, '<h1>unsafe</h1>', 'javascript:alert(1)')
     assert '<img src=x' not in document and '&lt;img' in document
     assert '\\u003c/script\\u003e' in document
-    assert '<div id="feedback" role="status" aria-live="polite" hidden></div>' in document
-    assert '<button id="check" type="button" disabled>' in document
+    assert '<div id="feedback" role="status" aria-live="polite" hidden class="feedback"></div>' in document
+    assert '<button id="check" type="button" disabled class="check">' in document
     assert 'javascript:' not in document
     assert 'postMessage' not in document and 'localStorage' not in document
 
@@ -214,7 +214,7 @@ async def test_html_and_scorm_exports_preserve_interaction_and_do_not_mutate_cou
     exported = await generate_standalone_html(project, str(asset_dir), questions=course['quizQuestions'])
     docs = [base64.b64decode(v).decode() for v in re.findall(r'__B64__:([A-Za-z0-9+/=]+)', exported)]
     assert any('data-comic-course' in d and 'id="feedback"' in d for d in docs)
-    assert any('comic-presentation-v3' in d and 'font-weight:700' in d and 'reserved-band' in d for d in docs)
+    assert any('comic-reader-v4' in d and 'font-weight:800' in d and 'class="dialogues"' in d for d in docs)
     assert all('Prática sem nota formal.' not in d and 'Avance quando estiver pronto.' not in d for d in docs)
     archive = export_scorm_package(Project(**project), str(tmp_path), str(tmp_path), questions=course['quizQuestions'])
     with zipfile.ZipFile(archive) as z:
@@ -223,7 +223,7 @@ async def test_html_and_scorm_exports_preserve_interaction_and_do_not_mutate_cou
         raw = data['slides'][0]['elements'][0]['htmlContent']
         if raw.startswith('__B64__:'): raw = base64.b64decode(raw[8:]).decode()
         assert 'data-comic-course' in raw and 'role="status" aria-live="polite" hidden' in raw
-        assert 'comic-presentation-v3' in raw and 'font-weight:700' in raw and 'reserved-band' in raw
+        assert 'comic-reader-v4' in raw and 'font-weight:800' in raw and 'class="dialogues"' in raw
         assert 'Prática sem nota formal.' not in raw and 'Avance quando estiver pronto.' not in raw
         assert any(e['type'] == 'quiz' for e in data['slides'][1]['elements'])
     assert project == before

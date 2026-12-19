@@ -153,7 +153,7 @@ async def test_full_hq_flow_storyboard_approval_saved_media_course_html_scorm_an
     assets=tmp_path/'assets';assets.mkdir()
     exported=await generate_standalone_html(project,str(assets),questions=course['quizQuestions'])
     docs=[base64.b64decode(v).decode() for v in re.findall(r'__B64__:([A-Za-z0-9+/=]+)',exported)]
-    assert any('comic-presentation-v3' in d and 'id="feedback"' in d and 'hidden' in d for d in docs)
+    assert any('comic-reader-v4' in d and 'id="feedback"' in d and 'hidden' in d for d in docs)
     archive=export_scorm_package(Project(**project),str(tmp_path/'storage'),str(tmp_path/'exports'),questions=course['quizQuestions'])
     with zipfile.ZipFile(archive) as z:
         data=json.loads(z.read('course.json'));assert len(data['slides'])==6 and 'imsmanifest.xml' in z.namelist()

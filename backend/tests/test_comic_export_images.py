@@ -7,6 +7,7 @@ import zipfile
 from pathlib import Path
 
 from PIL import Image
+import pytest
 from services.comic_export_images import lossless_image, prepare_comic_export_images, omit_replaced_package_originals
 
 
@@ -92,11 +93,13 @@ def test_packaged_files_dedup_and_conservative_original_pruning(tmp_path):
     assert not (copied / name).exists() and (root / name).exists()
 
 
-def test_real_exporters_preserve_snapshot_and_scorm_assets(tmp_path):
+@pytest.mark.parametrize('profile',['legacy','light'])
+def test_real_exporters_preserve_snapshot_and_scorm_assets(tmp_path,profile):
     from models import Project
     from services.scorm_exporter import export_scorm_package
     from services.html_exporter import generate_standalone_html
     root, name, doc = fixture(tmp_path)
+    if profile=='light': doc=doc.replace('data-comic-course="v3"','data-comic-course="v3" data-comic-image-profile="light-v1"')
     saved = {'id': 'p1', 'name': 'HQ', 'enableVlibras': False, 'course': {'slides': [
         {'id': 's1', 'title': 'HQ', 'elements': [{'id': 'e1', 'type': 'html', 'width': 960, 'height': 540, 'htmlContent': doc}]}]}}
     before = copy.deepcopy(saved)

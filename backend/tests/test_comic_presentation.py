@@ -1,6 +1,12 @@
 import pytest
 from services.comic_presentation import upgrade_html, STYLE, SCRIPT
-from services.comic_course import render
+from services.comic_course import _render_original
+
+
+def render(*args, **kwargs):
+    # Regression coverage of the legacy upgrade remains unchanged. New Agent
+    # reader and migration are independently tested in test_comic_reader.py.
+    return upgrade_html(_render_original(*args, **kwargs))
 
 
 def sample():

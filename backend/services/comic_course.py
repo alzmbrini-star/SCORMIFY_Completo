@@ -267,8 +267,11 @@ def revised_storyboard(session, edits):
 
 
 def render(spec, title, image_url='', explanation=''):
-    from services.comic_presentation import upgrade_html
-    return upgrade_html(_render_original(spec, title, image_url, explanation))
+    from services.comic_reader import extract, render as reader
+    lesson = extract(_render_original(spec, title, image_url, explanation), title)
+    # Deterministic variation, not another provider call or paid generation.
+    layout = ('classic', 'lateral', 'banner')[sum(title.encode('utf-8')) % 3]
+    return reader([lesson], layout)
 
 
 def _render_original(spec, title, image_url='', explanation=''):

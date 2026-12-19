@@ -83,6 +83,45 @@ def _notify(callback, *args):
             pass  # Telemetry must never break or change the exported lesson.
 
 
+def light_image(source, on_state=None):
+    """Explicitly opted-in screen derivative. Originals remain byte-identical."""
+    source = Path(source)
+    if not source.is_file(): return source
+    try:
+        digest = hashlib.sha256(b'hq-light-q88-1440-v1:')
+        with source.open('rb') as stream:
+            for block in iter(lambda: stream.read(192 * 1024), b''):
+                digest.update(block)
+        cache = Path(tempfile.gettempdir()) / 'scormify-hq-export'
+        target = cache / (digest.hexdigest() + '.webp')
+        if target.is_file():
+            _notify(on_state, 'cached'); return target
+        with _LOCK:
+            if target.is_file():
+                _notify(on_state, 'cached'); return target
+            from PIL import Image
+            with Image.open(source) as original:
+                if (original.format not in ('PNG','JPEG','WEBP') or getattr(original,'is_animated',False)
+                        or original.width * original.height > 16_000_000
+                        or original.info.get('icc_profile') or original.getexif()): return source
+                image = original.convert('RGBA' if 'A' in original.getbands() else 'RGB')
+                image.thumbnail((1440,1440),Image.Resampling.LANCZOS)
+                cache.mkdir(exist_ok=True)
+                temporary = target.with_suffix('.part')
+                try:
+                    image.save(temporary,'WEBP',quality=88,method=4)
+                    if temporary.stat().st_size >= source.stat().st_size * .9: return source
+                    with Image.open(temporary) as check:
+                        check.load()
+                        if check.size != image.size: return source
+                    temporary.replace(target)
+                finally:
+                    temporary.unlink(missing_ok=True)
+        return target
+    except Exception:
+        return source
+
+
 def prepare_comic_export_images(document, assets_dir, *, package=False, replaced=None, on_progress=None):
     if not isinstance(document, str) or not re.search(r'data-comic-course=["\']v3["\']', document) or not assets_dir:
         return document
@@ -104,7 +143,8 @@ def prepare_comic_export_images(document, assets_dir, *, package=False, replaced
         source = root / asset[2]
         if not source.is_file():
             source = root.parent.parent / asset[1] / 'assets' / asset[2]
-        result = lossless_image(source, lambda state: _notify(on_progress, current, total, state))
+        profile = light_image if re.search(r'data-comic-image-profile=["\']light-v1["\']', document) else lossless_image
+        result = profile(source, lambda state: _notify(on_progress, current, total, state))
         if result == source:
             _notify(on_progress, current, total, 'original')
             return match[0]
