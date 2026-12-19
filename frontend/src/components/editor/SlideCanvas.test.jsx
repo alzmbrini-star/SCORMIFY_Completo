@@ -32,6 +32,22 @@ describe('SlideCanvas element interactions', () => {
     expect(onSelectAnnotation).toHaveBeenLastCalledWith('draw');expect(onSelectElement).toHaveBeenLastCalledWith(null);
   });
 
+  test('comic reader fits available width AND height without modifying saved geometry or other slides',()=>{
+    Object.defineProperty(container,'clientWidth',{configurable:true,value:1200});
+    Object.defineProperty(container,'clientHeight',{configurable:true,value:520});
+    container.style.padding='32px';
+    const comic={...slide,id:'comic',width:1920,height:1080,elements:[{...slide.elements[0],comicCourseVersion:4,width:1920,height:1080,htmlContent:'<html><body data-comic-reader="v4">HQ</body></html>'}]};
+    const before=JSON.stringify(comic);
+    act(()=>root.render(<SlideCanvas slide={comic} onSelectElement={jest.fn()} onUpdateElement={onUpdateElement}/>));
+    const canvas=container.querySelector('[data-testid="slide-canvas"]');
+    expect(parseFloat(canvas.style.width)).toBeCloseTo(456*1920/1080,3);
+    expect(canvas.style.maxHeight).toBe('100%');
+    expect(JSON.stringify(comic)).toBe(before);expect(onUpdateElement).not.toHaveBeenCalled();
+    act(()=>root.render(<SlideCanvas slide={slide} onSelectElement={jest.fn()} onUpdateElement={onUpdateElement}/>));
+    expect(canvas.style.width).toBe('960px');
+    expect(canvas.style.maxHeight).toBe('calc(100vh - 200px)');
+  });
+
   const slide = {
     id: 'slide-1',
     width: 960,

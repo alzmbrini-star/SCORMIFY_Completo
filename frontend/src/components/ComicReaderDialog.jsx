@@ -13,7 +13,7 @@ export default function ComicReaderDialog({projectId,onClose,onSaved,onBeforeRev
     const data=await response.json();if(!response.ok)throw Error(data.detail||'Não foi possível concluir a revisão.');return data;
   }
   async function prepare(){setBusy(true);setError('');try{await onBeforeReview?.();setPreview(await request('preview'));setIndex(0);setConfirm(false);}catch(e){setError(e.message);}finally{setBusy(false);}}
-  async function apply(){setBusy(true);setError('');try{const data=await request('apply',{fingerprint:preview.fingerprint,confirm});setSaved(data);await onSaved?.();}catch(e){setError(e.message);}finally{setBusy(false);}}
+  async function apply(){setBusy(true);setError('');try{const data=await request('apply',{fingerprint:preview.fingerprint,confirm});setSaved(data);await onSaved?.();onClose?.();}catch(e){setError(e.message);}finally{setBusy(false);}}
   return <Dialog open onOpenChange={open=>{if(!open&&!busy)onClose();}}><DialogContent className="!max-w-[96vw] w-[96vw] h-[94vh] flex flex-col overflow-hidden"><DialogHeader><DialogTitle>HQ · leitura em etapas e exportação leve</DialogTitle><DialogDescription>Reaproveita imagens e textos. Não gera conteúdo, mídias ou cobranças. Só aplica depois da confirmação.</DialogDescription></DialogHeader>
     <div className="overflow-y-auto min-h-0 flex-1 space-y-3">
       {!preview&&<Button disabled={busy} onClick={prepare}>Preparar prévia — sem aplicar</Button>}

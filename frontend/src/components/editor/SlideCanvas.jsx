@@ -116,6 +116,23 @@ const SlideCanvas = ({
 
   const canvasWidth = slide?.width || 960;
   const canvasHeight = slide?.height || 540;
+  const isComicReader = !!slide?.elements?.some(element => element.type === 'html' &&
+    (Number(element.comicCourseVersion) >= 4 || element.htmlContent?.includes('data-comic-reader="v4"')));
+  const [fittedComicWidth,setFittedComicWidth] = useState(null);
+  useEffect(() => {
+    if (!isComicReader) { setFittedComicWidth(null); return; }
+    const viewport=canvasRef.current?.parentElement;
+    if (!viewport) return;
+    const fit=()=>{
+      const css=getComputedStyle(viewport),n=value=>parseFloat(value)||0;
+      const width=viewport.clientWidth-n(css.paddingLeft)-n(css.paddingRight);
+      const height=viewport.clientHeight-n(css.paddingTop)-n(css.paddingBottom);
+      if (width>0&&height>0) setFittedComicWidth(Math.min(Number(canvasWidth),width,height*canvasWidth/canvasHeight));
+    };
+    fit();const observer=new ResizeObserver(fit);observer.observe(viewport);
+    window.addEventListener('resize',fit);
+    return ()=>{observer.disconnect();window.removeEventListener('resize',fit);};
+  },[isComicReader,canvasWidth,canvasHeight]);
   useEffect(()=>{if(slide)readyTimelineFonts([slide]).catch(()=>{});},[slide]);
 
   // Calculate scale when canvas size changes
@@ -134,7 +151,7 @@ const SlideCanvas = ({
       window.removeEventListener('resize', updateScale);
       observer.disconnect();
     };
-  }, [canvasWidth]);
+  }, [canvasWidth,canvasHeight,fittedComicWidth]);
 
   // Focus textarea and place cursor at end when editing starts
   useEffect(() => {
@@ -669,10 +686,10 @@ const SlideCanvas = ({
       ref={canvasRef}
       className="relative shadow-2xl overflow-hidden"
       style={{
-        width: canvasWidth,
+        width: isComicReader && fittedComicWidth ? fittedComicWidth : canvasWidth,
         height: 'auto',
         maxWidth: '100%',
-        maxHeight: 'calc(100vh - 200px)',
+        maxHeight: isComicReader ? '100%' : 'calc(100vh - 200px)',
         aspectRatio: `${canvasWidth} / ${canvasHeight}`,
         ...(slide.background?.includes?.('gradient')
           ? { background: slide.background }
