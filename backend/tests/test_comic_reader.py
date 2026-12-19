@@ -80,6 +80,14 @@ def test_long_text_and_malicious_copy_are_not_cut_or_executable():
     assert '\\u003c/script\\u003e' in page and 'line-clamp' not in page
 
 
+def test_names_are_centered_with_padding_and_dialogue_is_modestly_smaller():
+    page=agent_render(lesson(),'Tema')
+    assert 'clamp(16px,1.25vw,26px)' in page and 'font-weight:800' in page
+    assert 'padding:17px 22px;border-radius:24px' in page
+    assert 'text-align:center' in page.split('.scene .bubble small{',1)[1].split('}',1)[0]
+    assert 'Fala completa' in page and '<small>Lucas</small>' in page
+
+
 def test_light_profile_is_opt_in_and_does_not_touch_original(tmp_path):
     from PIL import Image
     from services.comic_export_images import light_image,prepare_comic_export_images
