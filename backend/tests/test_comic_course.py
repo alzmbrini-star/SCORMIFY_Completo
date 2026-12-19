@@ -156,7 +156,8 @@ async def test_generation_blocks_before_media_without_paid_plan_and_compiles_wit
         active_budget.reset(token)
     assert s == before
     element = result['slides'][0]['elements'][0]
-    assert element['comicCourseVersion'] == 1 and 'data-comic-course' in element['htmlContent']
+    assert element['comicCourseVersion'] == 4 and 'data-comic-course' in element['htmlContent']
+    assert element['height']==1080 and result['slides'][0]['height']==1080
     assert result['slides'][0]['autoAdvance'] is False
     assert len(result['quizQuestions']) == 1
 

@@ -195,7 +195,9 @@ def image_prompt(spec, config):
 def panel_image_prompt(spec, config, index):
     return ('One instructional comic illustration, landscape 3:2, single scene, not a collage. '
             'Consistent illustrated style and character appearance. NO text, letters, balloons, '
-            'captions, logos or watermarks. Fictional character design: '
+            'captions, logos or watermarks. Reserve clear contextual negative space in the upper third '
+            'and lower quarter for editable dialogue overlays; keep faces and essential evidence in '
+            'the central unobstructed area. Do not draw any balloons in this space. Fictional character design: '
             + json.dumps([{'name':p.name,'appearance':p.appearance} for p in options(config).characters], ensure_ascii=False)
             + '. Scene to illustrate: ' + spec['panels'][index]['scene'])
 

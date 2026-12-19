@@ -67,17 +67,29 @@ def render(lessons, layout='classic'):
         raise ValueError('Composição inválida.')
     esc = lambda text: html.escape(str(text), quote=True)
     sections = []
-    panels = [panel for lesson in lessons for panel in lesson['panels']]
+    panels = []
+    for lesson in lessons:
+        for source_panel in lesson['panels']:
+            panel = copy.deepcopy(source_panel)
+            if panels and panel['src'] and panels[-1]['src'] == panel['src']:
+                # Reused artwork is shown once, with every original utterance.
+                # Captions/prose still appear in their complete reading stages.
+                panels[-1]['dialogues'].extend(panel['dialogues'])
+                panels[-1]['scene'] += ' · '+panel['scene']
+            else:
+                panels.append(panel)
     for start in range(0, len(panels), 4):
         art = []
         for panel in panels[start:start+4]:
-            # Dialogue lives in a dedicated band connected to the artwork,
-            # never positioned on a face, cropped, line-clamped or shortened.
+            # Editable HTML balloons overlay the art, not a separate caption
+            # strip. The lower anchor avoids the usual upper-face area.
             lines = ''.join('<p class="bubble"><small>'+esc(d['speaker'])+'</small>'+esc(d['text'])+'</p>' for d in panel['dialogues'])
             src = panel['src']
             safe = bool(re.match(r'^(?:https?://|/api/|assets/|data:image/(?:png|jpeg|jpg|webp);base64,)', src, re.I))
             image = '<img tabindex="0" role="button" aria-label="Ampliar cena inteira" src="'+esc(src)+'" alt="'+esc(panel['scene'])+'">' if safe else '<p>'+esc(panel['scene'])+'</p>'
-            art.append('<article class="scene"><div class="dialogues">'+lines+'</div><div class="art">'+image+'</div></article>')
+            anchor = panel.get('balloonAnchor') or 'bottom'
+            if anchor not in ('top','bottom'): anchor='top'
+            art.append('<article class="scene" data-balloon-anchor="'+anchor+'"><div class="dialogues">'+lines+'</div><div class="art">'+image+'</div></article>')
         sections.append('<section class="screen story" data-stage="História"><div class="comic '+layout+' count-'+str(len(art))+'">'+''.join(art)+'</div></section>')
     for lesson in lessons:
         # Retain captions and prose without repeating the illustrations when
@@ -130,7 +142,10 @@ def plan(course):
         records = [x[2] for x in pending]
         first['elements'][0]['htmlContent'] = render(records, ('classic','lateral','banner')[(serial-1)%3])
         first['elements'][0]['comicCourseVersion'] = 4
-        # Existing geometry/display mode/element identity and source title stay.
+        # Only converted HQ pages receive the approved widescreen canvas.
+        # Protected activities and their existing geometry remain exact.
+        first.update(width=1920,height=1080)
+        first['elements'][0].update(x=0,y=0,width=1920,height=1080,htmlDisplayMode='page')
         first['comicReaderSources'] = [{'id':s['id'], 'title':s.get('title',''), 'originalSlide':n} for n,s,_ in pending]
         for key in ('notes','narrationScript','librasScript'):
             values = [s.get(key,'') for _,s,_ in pending if s.get(key)]

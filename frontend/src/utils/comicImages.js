@@ -1,7 +1,7 @@
 // Display-only derivatives. Never save a changed course or regenerate artwork.
 export function prepareComicImages(source) {
   if (typeof source !== 'string' || !/data-comic-course=["']v3["']/.test(source) ||
-      !/id=["']comic-presentation-v3["']/.test(source)) return source;
+      !/id=["']comic-(?:presentation-v3|reader-v4)["']/.test(source)) return source;
   // Scripts and inert examples may contain image-looking strings, not images.
   return source.split(/(<(?:script|style|textarea|pre|code|template)\b[^>]*>[\s\S]*?<\/(?:script|style|textarea|pre|code|template)\s*>)/gi)
     .map((part, index) => index % 2 ? part : part.replace(/<img\b[^>]*>/gi, tag => {

@@ -115,7 +115,7 @@ export function ExportDialog({
                 <p className="text-sm break-words">{videoExportMessage||'Preparando exportação…'}</p>
                 <progress className="w-full" max="100" value={Math.max(0,Math.min(100,videoExportProgress||0))} aria-label="Progresso da exportação"/>
                 <p className="text-xs" data-testid="document-export-timing">Andamento estimado: {Math.round(Math.max(0,Math.min(100,videoExportProgress||0)))}% · Tempo nesta tela: {progressClock.started?duration(progressClock.started):'0min 00s'}</p>
-                <p className="text-xs text-muted-foreground">Etapa atual há {progressClock.stage?duration(progressClock.stage):'0min 00s'}. A primeira preparação sem perdas pode demorar; cópias prontas são reaproveitadas. O percentual não é uma previsão de tempo restante.</p>
+                <p className="text-xs text-muted-foreground">Etapa atual há {progressClock.stage?duration(progressClock.stage):'0min 00s'}. A primeira preparação das imagens pode demorar; cópias prontas são reaproveitadas conforme o perfil do curso. O percentual não é uma previsão de tempo restante.</p>
                 <p className="text-xs text-muted-foreground">Aguarde a tarefa atual; não é necessário clicar novamente.</p>
               </div>}
               {!exportLoading&&failed&&<p role="alert" className="rounded border border-red-500 p-3 text-sm break-words">{videoExportMessage}</p>}

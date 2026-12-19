@@ -27,6 +27,8 @@ def test_migration_conserves_all_questions_prose_images_and_protected_slides():
     assert course==before and len(updated['slides'])==3 and len(rows)==2
     assert updated['slides'][1]==protected and updated['quizQuestions']==course['quizQuestions']
     assert rows[0]['sources']==[1,2] and rows[1]['sources']==[4]
+    assert (updated['slides'][0]['width'],updated['slides'][0]['height'])==(1920,1080)
+    assert updated['slides'][0]['elements'][0]['height']==1080
     for row in rows:
         doc=row['html'];soup=BeautifulSoup(doc,'html.parser')
         assert soup.select('.practice') and all(not s.select('img') for s in soup.select('.practice,.reading'))
@@ -58,6 +60,17 @@ def test_new_agent_uses_reader_but_legacy_pages_are_not_automigrated():
     assert 'data-comic-reader' not in source
 
 
+def test_reused_art_has_one_panel_with_all_original_dialogue_and_no_separate_band():
+    original=extract(_render_original(lesson(),'Tema',['/api/projects/p/assets/a.png']*2))
+    before=copy.deepcopy(original)
+    page=render([original],'lateral')
+    soup=BeautifulSoup(page,'html.parser')
+    assert len(soup.select('.scene'))==1 and len(soup.select('.scene .bubble'))==2
+    assert all(d['text'] in page for p in original['panels'] for d in p['dialogues'])
+    assert 'position:absolute' in page.split('.scene>.dialogues{',1)[1].split('}',1)[0]
+    assert original==before and 'scene.style.minHeight' in page
+
+
 def test_long_text_and_malicious_copy_are_not_cut_or_executable():
     value=extract(_render_original(lesson(),'T'))
     value['panels'][0]['dialogues'][0]['text']='Longa '*500+'<script>alert(1)</script>'
@@ -77,5 +90,5 @@ def test_light_profile_is_opt_in_and_does_not_touch_original(tmp_path):
     assert source.read_bytes()==before and light.stat().st_size<len(before)*.1
     doc=agent_render(lesson(),'Tema',['/api/projects/p/assets/'+name]*2)
     exported=prepare_comic_export_images(doc,root)
-    assert exported.count('data:image/webp;base64,')==2
+    assert exported.count('data:image/webp;base64,')==1
     assert '/api/projects/' not in exported and source.read_bytes()==before

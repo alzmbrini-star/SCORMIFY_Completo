@@ -24,3 +24,11 @@ test('keeps queries, data URLs and non-HQ courses opaque',()=>{
  }
  expect(prepareComicImages(body.replaceAll('v3','v2'))).toBe(body.replaceAll('v3','v2'));
 });
+
+test('new overlay reader reuses display derivatives without changing stored source',()=>{
+ const source=body.replace('comic-presentation-v3','comic-reader-v4');
+ const display=prepareComicImages(source);
+ expect(display).toContain(`src="${url}?astryx_image=v1"`);
+ expect(source).not.toContain('?astryx_image');
+ expect(display).toContain("const example='<img src=\""+url+"\">'");
+});

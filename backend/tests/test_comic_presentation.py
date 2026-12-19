@@ -56,8 +56,8 @@ def test_guide_describes_real_layout_safety_without_face_detection_or_migration(
     from services.creator_guide import GUIDE
     topic=next(t for t in GUIDE if t['id']=='agent-comic-course')
     text=' '.join(topic['steps'])
-    for phrase in ['negrito por padrão','altura automática','faixa própria','detecção de rostos','não reescreve nem migra','não há item extra']:
-        assert phrase in text
+    for phrase in ['negrito por padrão','altura automática','balões dentro dos cenários','detecção de rostos','não reescreve nem migra','não há item extra']:
+        assert phrase in text.casefold()
 
 
 def test_generated_hq_omits_administrative_footer_but_keeps_teaching_and_interaction():
