@@ -4340,9 +4340,8 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
             media = slide_media.get(i, {"type": "image"})
             if comic_enabled(config) and stype == 'content':
                 from services.comic_course import render as render_comic
-                from services.teaching_copy import visible_teaching_text
                 slide_elements = [{'id':generate_id(),'type':'html',
-                    'htmlContent':render_comic(sb_slide['comicLesson'],sb_slide.get('title',''),media.get('comicImages',[]),visible_teaching_text(lesson_html(sb_slide))),
+                    'htmlContent':render_comic(sb_slide['comicLesson'],sb_slide.get('title',''),media.get('comicImages',[]),explanation_html=lesson_html(sb_slide)),
                     'x':0,'y':0,'width':1920,'height':1080,'zIndex':1,'htmlDisplayMode':'page','comicCourseVersion':4}]
             elif media.get("type") == "video":
                 slide_elements = _build_content_slide_with_video(sb_slide, palette, module_name, media["video_info"])

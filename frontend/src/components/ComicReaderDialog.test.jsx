@@ -35,3 +35,29 @@ test('failed preview has no apply action and does not issue a mutation',async()=
  expect(div.querySelector('[role=alert]').textContent).toBe('Sem permissão');
  expect(fetch).toHaveBeenCalledTimes(1);expect(props.onSaved).not.toHaveBeenCalled();
 });
+
+test('imports only an approved reading revision and requires explicit confirmation',async()=>{
+ const revision={projectId:'p',rows:[{slideId:'s1',reading:'<section>Texto</section>'}]};
+ fetch.mockResolvedValueOnce(response({fingerprint:'reading',chapters:[{slide:6,titles:['Título completo'],changed:true}]}))
+  .mockResolvedValueOnce(response({applied:1,backupId:'prior'}));
+ const button=text=>[...div.querySelectorAll('button')].find(b=>b.textContent.includes(text));
+ await act(async()=>root.render(<ComicReaderDialog {...props}/>));
+ await act(async()=>button('Importar revisão').click());
+ const file=div.querySelector('input[type=file]');
+ Object.defineProperty(file,'files',{value:[{size:150,text:async()=>JSON.stringify(revision)}]});
+ await act(async()=>file.dispatchEvent(new Event('change',{bubbles:true})));
+ expect(fetch).not.toHaveBeenCalled();
+ await act(async()=>button('Conferir revisão').click());
+ expect(fetch.mock.calls[0][0]).toBe('/api/projects/p/comic-reader/reading-preview');
+ expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(revision);
+ expect(div.textContent).toContain('Título completo');
+ const apply=button('Aplicar somente');
+ expect(apply.disabled).toBe(true);
+ await act(async()=>div.querySelector('input[type=checkbox]').click());
+ await act(async()=>apply.click());
+ expect(fetch.mock.calls[1][0]).toBe('/api/projects/p/comic-reader/reading-apply');
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({fingerprint:'reading',confirm:true,revision});
+ expect(props.onBeforeReview).not.toHaveBeenCalled();
+ expect(props.onSaved).toHaveBeenCalledTimes(1);
+ expect(props.onClose).toHaveBeenCalledTimes(1);
+});

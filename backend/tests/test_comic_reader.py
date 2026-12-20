@@ -4,7 +4,7 @@ import re
 
 from bs4 import BeautifulSoup
 from services.comic_course import _render_original, render as agent_render
-from services.comic_reader import extract, plan, render, fingerprint
+from services.comic_reader import extract, plan, render, fingerprint, _reading_sections
 
 
 def lesson():
@@ -100,3 +100,39 @@ def test_light_profile_is_opt_in_and_does_not_touch_original(tmp_path):
     exported=prepare_comic_export_images(doc,root)
     assert exported.count('data:image/webp;base64,')==1
     assert '/api/projects/' not in exported and source.read_bytes()==before
+
+
+def test_agent_reads_explanation_headings_and_lists_without_image_instructions():
+    source = lesson()
+    doc = agent_render(source, 'Título genérico', ['/api/projects/p/assets/same.png']*2,
+                       explanation_html='<h2>Papel do RH</h2><p>Dani propõe <strong>um novo currículo</strong>.</p>'
+                       '<p>Como medir a aplicação?</p><ul><li>Observe a prática.</li><li>Compare resultados.</li></ul>'
+                       '<p>[IMG:Pessoa numa reunião]</p><script>não renderizar</script>')
+    soup = BeautifulSoup(doc, 'html.parser')
+    reading = soup.select_one('.reading')
+    assert reading.h2.get_text() == 'Papel do RH'
+    assert 'Dani propõe um novo currículo.' in reading.get_text(' ', strip=True)
+    assert [li.get_text() for li in reading.select('li')] == ['Observe a prática.', 'Compare resultados.']
+    assert reading.select_one('.reading-insight').get_text(' ', strip=True) == 'Ideia-chave: Síntese original'
+    assert 'Legenda 0' not in reading.get_text() and 'Legenda 0' in soup.select_one('.scene img')['aria-label']
+    assert 'Pessoa numa reunião' not in doc and 'não renderizar' not in doc
+    assert soup.select_one('.practice legend').get_text() == source['interaction']['prompt']
+
+
+def test_reading_pages_never_split_a_sentence_or_repeat_an_exact_takeaway():
+    long = 'Esta é uma frase completa ' + 'com mais palavras ' * 42 + 'sem cortes.'
+    pages = list(_reading_sections({'title': 'Tema', 'explanationBlocks': [
+        ('p', long), ('p', 'Verifique as evidências. Confira o resultado.')],
+        'takeaway': 'Verifique as evidências.'}))
+    assert len(pages) == 2
+    assert long.strip() in pages[0]
+    assert 'Verifique as evidências. Confira o resultado.' in pages[1] and 'Ideia-chave' not in pages[1]
+
+
+def test_reader_uses_complete_heading_instead_of_truncated_slide_title():
+    truncated = 'A KT-Didaxis conecta planejamento e acompanhamento da...'
+    structured = list(_reading_sections({'title':truncated,'explanationBlocks':[
+        ('heading','Como os recursos da KT-Didaxis se conectam'), ('p','Veja a lógica do percurso.')]}))
+    assert '<h2>Como os recursos da KT-Didaxis se conectam</h2>' in structured[0]
+    assert truncated not in structured[0]
+    assert '<h2>Entenda o conceito</h2>' in next(_reading_sections({'title':truncated,'explanation':'Conheça o percurso.'}))

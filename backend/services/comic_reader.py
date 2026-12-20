@@ -7,11 +7,61 @@ import json
 import re
 from pathlib import Path
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Comment, NavigableString
 
 
 def fingerprint(course):
     return hashlib.sha256(json.dumps(course, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+def explanation_blocks(markup):
+    """Read authored prose as text, retaining headings, paragraphs and lists."""
+    from services.teaching_copy import clean_image_instructions
+
+    root = BeautifulSoup(clean_image_instructions(markup), 'html.parser')
+    for node in reversed(root.select('summary,script,style,template,noscript,pre,code,button,fieldset,[hidden]')):
+        node.decompose()
+    for br in root.select('br'):
+        br.replace_with('\n')
+    blocks = []
+
+    def add(kind, value):
+        for line in value.splitlines():
+            text = re.sub(r'\s+([.,;:!?…])', r'\1', ' '.join(line.split()))
+            if text:
+                blocks.append((kind, text))
+
+    def walk(node, list_kind=None):
+        if isinstance(node, Comment):
+            return
+        if isinstance(node, NavigableString):
+            add('p', str(node))
+        elif node.name in ('ul', 'ol'):
+            for child in node.children:
+                walk(child, node.name)
+        elif node.name == 'li':
+            add(list_kind or 'ul', node.get_text(' ', strip=False))
+        elif re.fullmatch(r'h[1-6]', node.name or ''):
+            add('heading', node.get_text(' ', strip=False))
+        elif node.name in ('p', 'blockquote'):
+            add('p', node.get_text(' ', strip=False))
+        else:
+            inline = []
+            for child in node.children:
+                if isinstance(child, Comment):
+                    continue
+                if isinstance(child, NavigableString):
+                    inline.append(str(child))
+                elif child.name in ('span', 'strong', 'em', 'b', 'i', 'a', 'mark', 'small'):
+                    inline.append(child.get_text(' ', strip=False))
+                else:
+                    add('p', ''.join(inline))
+                    inline.clear()
+                    walk(child)
+            add('p', ''.join(inline))
+
+    walk(root)
+    return blocks
 
 
 def extract(document, title=''):
@@ -53,12 +103,83 @@ def extract(document, title=''):
     return {'title': title or (soup.h1.get_text(' ', strip=True) if soup.h1 else 'História'),
             'panels': panels, 'question': question,
             'explanation': explanation.get_text(' ', strip=True) if explanation else '',
+            'explanationBlocks': explanation_blocks(str(explanation)) if explanation else [],
             'takeaway': takeaway.get_text(' ', strip=True) if takeaway else ''}
 
 
-def _chunks(text, limit=85):
-    words = text.split()
-    return [' '.join(words[i:i+limit]) for i in range(0, len(words), limit)]
+def _sentences(text):
+    # Prefer a larger reading card when no sentence boundary is known.
+    pieces = re.split(r'(?<=[.!?…])\s+(?=[A-ZÀ-Ü“"])', text)
+    result = []
+    for part in pieces:
+        if result and re.search(r'(?:\b(?:ex|sr|sra|dr|dra|prof|etc)|\b[A-Z])\.$', result[-1], re.I):
+            result[-1] += ' ' + part
+        else:
+            result.append(part)
+    return result
+
+
+def _reading_sections(lesson, limit=105):
+    esc = lambda value: html.escape(str(value), quote=True)
+    def complete_title(text):
+        # A title truncated upstream is not made whole by removing its ellipsis.
+        return 'Entenda o conceito' if not text.strip() or re.search(r'(?:…|\.{3})\s*$', text) else text
+
+    blocks = lesson.get('explanationBlocks') or [('p', lesson.get('explanation', ''))]
+    terms = lambda value: ' '.join(re.findall(r'\w+', value.casefold()))
+    takeaway = lesson.get('takeaway', '').strip()
+    if terms(takeaway) in {terms(s) for _, text in blocks for s in _sentences(text)}:
+        takeaway = ''
+    pages, page, words = [], [], 0
+
+    def flush():
+        nonlocal words
+        if page:
+            pages.append(page.copy())
+            page.clear()
+        words = 0
+
+    for kind, text in [*blocks, ('takeaway', takeaway)]:
+        if not text.strip():
+            continue
+        pieces = _sentences(text) if kind == 'p' and len(text.split()) > limit else [text]
+        for index, part in enumerate(pieces):
+            size = len(part.split())
+            if words + size > limit and page and page[-1][0] != 'heading':
+                flush()
+            if index and page and page[-1][0] == 'p':
+                page[-1] = ('p', page[-1][1] + ' ' + part)
+            else:
+                page.append((kind, part))
+            words += size
+    flush()
+    active_title = complete_title(lesson['title'])
+    for page in pages:
+        if page[0][0] == 'heading' and len(page) > 1:
+            _, heading = page.pop(0)
+            active_title = complete_title(heading)
+        title = active_title
+        body, list_kind = [], None
+        for kind, text in page:
+            if list_kind and kind != list_kind:
+                body.append('</'+list_kind+'>')
+                list_kind = None
+            if kind in ('ul', 'ol'):
+                if not list_kind:
+                    list_kind = kind
+                    body.append('<'+kind+'>')
+                body.append('<li>'+esc(text)+'</li>')
+            elif kind == 'heading':
+                if terms(text) != terms(active_title):
+                    body.append('<h3>'+esc(text)+'</h3>')
+                active_title = complete_title(text)
+            elif kind == 'takeaway':
+                body.append('<p class="reading-insight"><strong>Ideia-chave:</strong> '+esc(text)+'</p>')
+            else:
+                body.append('<p>'+esc(text)+'</p>')
+        if list_kind:
+            body.append('</'+list_kind+'>')
+        yield '<section class="screen reading" data-stage="Entenda"><h2>'+esc(title)+'</h2>'+''.join(body)+'</section>'
 
 
 def render(lessons, layout='classic'):
@@ -73,9 +194,11 @@ def render(lessons, layout='classic'):
             panel = copy.deepcopy(source_panel)
             if panels and panel['src'] and panels[-1]['src'] == panel['src']:
                 # Reused artwork is shown once, with every original utterance.
-                # Captions/prose still appear in their complete reading stages.
+                # Keep captions associated with the scene, not the prose.
                 panels[-1]['dialogues'].extend(panel['dialogues'])
                 panels[-1]['scene'] += ' · '+panel['scene']
+                panels[-1]['caption'] = ' · '.join(dict.fromkeys(
+                    part for part in (panels[-1].get('caption'), panel.get('caption')) if part))
             else:
                 panels.append(panel)
     for start in range(0, len(panels), 4):
@@ -86,18 +209,15 @@ def render(lessons, layout='classic'):
             lines = ''.join('<p class="bubble"><small>'+esc(d['speaker'])+'</small>'+esc(d['text'])+'</p>' for d in panel['dialogues'])
             src = panel['src']
             safe = bool(re.match(r'^(?:https?://|/api/|assets/|data:image/(?:png|jpeg|jpg|webp);base64,)', src, re.I))
-            image = '<img tabindex="0" role="button" aria-label="Ampliar cena inteira" src="'+esc(src)+'" alt="'+esc(panel['scene'])+'">' if safe else '<p>'+esc(panel['scene'])+'</p>'
+            caption = panel.get('caption', '').strip()
+            label = 'Ampliar cena inteira' + (': '+caption if caption else '')
+            image = '<img tabindex="0" role="button" aria-label="'+esc(label)+'" src="'+esc(src)+'" alt="'+esc(panel['scene'])+'">' if safe else '<p>'+esc(panel['scene'])+'</p>'
             anchor = panel.get('balloonAnchor') or 'bottom'
             if anchor not in ('top','bottom'): anchor='top'
             art.append('<article class="scene" data-balloon-anchor="'+anchor+'"><div class="dialogues">'+lines+'</div><div class="art">'+image+'</div></article>')
         sections.append('<section class="screen story" data-stage="História"><div class="comic '+layout+' count-'+str(len(art))+'">'+''.join(art)+'</div></section>')
     for lesson in lessons:
-        # Retain captions and prose without repeating the illustrations when
-        # advancing to explanatory screens. No generated summary replaces it.
-        paragraphs = [lesson.get('takeaway', ''), lesson.get('explanation', '')]
-        paragraphs += [p.get('caption', '') for p in lesson['panels']]
-        for chunk in _chunks('\n\n'.join(p for p in paragraphs if p)):
-            sections.append('<section class="screen reading" data-stage="Entenda"><h2>'+esc(lesson['title'])+'</h2><p>'+esc(chunk)+'</p></section>')
+        sections.extend(_reading_sections(lesson))
     questions = []
     for index, lesson in enumerate(lessons):
         question = lesson['question']
