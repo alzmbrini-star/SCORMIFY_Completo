@@ -358,18 +358,21 @@ IMSMD_XSD = '''<?xml version="1.0" encoding="UTF-8"?>
     <xsd:element name="langstring" type="xsd:string"/>
 </xsd:schema>'''
 
-def export_scorm_package(project: Project, storage_dir: str, output_dir: str, questions: list = None, tutor_config: dict = None, backend_url: str = "", gamification_config: dict = None) -> str:
+def export_scorm_package(project: Project, storage_dir: str, output_dir: str, questions: list = None, tutor_config: dict = None, backend_url: str = "", gamification_config: dict = None, *, on_progress=None) -> str:
+    from tempfile import TemporaryDirectory
     from services.export_media_stream import CURRENT, MediaStream
     stream = MediaStream()
     token = CURRENT.set(stream)
     try:
-        return _export_scorm_package(project, storage_dir, output_dir, questions, tutor_config, backend_url, gamification_config)
+        Path(output_dir).mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix="scorm-stage-", dir=output_dir) as staging:
+            return _export_scorm_package(project, storage_dir, output_dir, Path(staging), questions, tutor_config, backend_url, gamification_config, on_progress)
     finally:
         CURRENT.reset(token)
         stream.close()
 
 
-def _export_scorm_package(project: Project, storage_dir: str, output_dir: str, questions: list = None, tutor_config: dict = None, backend_url: str = "", gamification_config: dict = None) -> str:
+def _export_scorm_package(project: Project, storage_dir: str, output_dir: str, package_dir: Path, questions: list = None, tutor_config: dict = None, backend_url: str = "", gamification_config: dict = None, on_progress=None) -> str:
     """
     Export a project as a SCORM 1.2 package
     Returns the path to the generated ZIP file
@@ -385,23 +388,36 @@ def _export_scorm_package(project: Project, storage_dir: str, output_dir: str, q
     logger.info(f"Exporting SCORM package for project: {project.id}")
     
     course = project.course
-    
-    # Create temp directory for package
-    package_dir = Path(output_dir) / f"scorm_{project.id}"
-    package_dir.mkdir(parents=True, exist_ok=True)
+
+    def stage(progress, message):
+        logger.info("SCORM %s %s: %s", project.id, progress, message)
+        if on_progress:
+            try:
+                on_progress(progress, message)
+            except Exception:
+                logger.warning("SCORM progress update failed; export continues")
     
     # Create directory structure
     (package_dir / "assets").mkdir(exist_ok=True)
     (package_dir / "resources").mkdir(exist_ok=True)
     (package_dir / "scripts").mkdir(exist_ok=True)
     
-    # Copy assets from storage
+    # Restore into the project's read-through file cache, not into a temporary
+    # package. This reuses originals across HTML, Editor previews and SCORM jobs.
+    stage(28, "Reunindo mídias salvas do projeto...")
     project_assets = Path(storage_dir) / project.id / "assets"
+    mongo_url = os.environ.get('MONGO_URL')
+    db_name = os.environ.get('DB_NAME')
+    if mongo_url and db_name:
+        from services.asset_store import restore_project_assets_sync
+        restored = restore_project_assets_sync(mongo_url, db_name, project.id, str(project_assets))
+        logger.info("SCORM project asset cache restored %s missing files", restored)
+
     logger.info(f"Looking for project assets in: {project_assets}")
     if project_assets.exists():
         asset_count = 0
         for asset in project_assets.iterdir():
-            if asset.is_dir():
+            if not asset.is_file() or asset.name.startswith('.scorm-restore-'):
                 continue
             shutil.copy2(asset, package_dir / "assets" / asset.name)
             asset_count += 1
@@ -409,20 +425,6 @@ def _export_scorm_package(project: Project, storage_dir: str, output_dir: str, q
         logger.info(f"Total project assets copied: {asset_count}")
     else:
         logger.warning(f"Project assets directory does not exist: {project_assets}")
-    
-    # Restore missing assets from MongoDB (production environments with ephemeral storage)
-    try:
-        from services.asset_store import restore_project_assets_sync
-        mongo_url = os.environ.get('MONGO_URL')
-        db_name = os.environ.get('DB_NAME')
-        if mongo_url and db_name:
-            restored = restore_project_assets_sync(
-                mongo_url, db_name, project.id, str(package_dir / "assets")
-            )
-            if restored > 0:
-                logger.info(f"Restored {restored} missing assets from MongoDB for SCORM package")
-    except Exception as e:
-        logger.warning(f"Failed to restore assets from MongoDB (non-fatal): {e}")
     
     # Collect gallery images from other referenced projects
     import re as _re
@@ -451,7 +453,7 @@ def _export_scorm_package(project: Project, storage_dir: str, output_dir: str, q
             ref_assets = Path(storage_dir) / ref_pid / "assets"
             if ref_assets.exists():
                 for asset in ref_assets.iterdir():
-                    if asset.is_dir():
+                    if not asset.is_file() or asset.name.startswith('.scorm-restore-'):
                         continue
                     dest = package_dir / "assets" / asset.name
                     if not dest.exists():
@@ -460,6 +462,7 @@ def _export_scorm_package(project: Project, storage_dir: str, output_dir: str, q
             # Also restore from MongoDB
             try:
                 if mongo_url and db_name:
+                    from services.asset_store import restore_project_assets_sync
                     restored = restore_project_assets_sync(
                         mongo_url, db_name, ref_pid, str(package_dir / "assets")
                     )
@@ -547,6 +550,7 @@ def _export_scorm_package(project: Project, storage_dir: str, output_dir: str, q
         with open(package_dir / "scripts" / "gamification.js", 'w', encoding='utf-8') as f:
             f.write(_read_asset("gamification.js"))
     
+    stage(42, "Preparando os slides e reaproveitando as cópias leves das imagens...")
     # Prepare course.json - Fix asset URLs for SCORM package
     course_data = course.model_dump()
     from services.simulator_slide import refresh_simulator_slides
@@ -1172,18 +1176,22 @@ def _export_scorm_package(project: Project, storage_dir: str, output_dir: str, q
     if not clean_name:
         clean_name = 'course'
     
-    zip_filename = f"{clean_name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.zip"
+    from uuid import uuid4
+    zip_filename = f"{clean_name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid4().hex[:8]}.zip"
     zip_path = Path(output_dir) / zip_filename
-    
-    with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
+
+    stage(71, "Compactando os arquivos do pacote SCORM...")
+    with zipfile.ZipFile(zip_path, 'x', zipfile.ZIP_DEFLATED) as zipf:
         for root, dirs, files in os.walk(package_dir):
             for file in files:
                 file_path = Path(root) / file
                 arcname = file_path.relative_to(package_dir)
-                zipf.write(file_path, arcname)
-    
-    # Cleanup temp directory
-    shutil.rmtree(package_dir)
+                # This WebP is already compressed; do not spend CPU deflating
+                # its payload again. Original and derivative bytes are unchanged.
+                if arcname.parts[0] == "assets" and re.fullmatch(r"hq-[a-f0-9]{64}\.webp", file):
+                    zipf.write(file_path, arcname, compress_type=zipfile.ZIP_STORED)
+                else:
+                    zipf.write(file_path, arcname)
     
     logger.info(f"SCORM package created: {zip_path}")
     return str(zip_path)

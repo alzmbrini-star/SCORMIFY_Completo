@@ -498,6 +498,19 @@ async def _run_scorm_export_job(
                 await prepare_company_assets_for_export(project_doc, db, _proj_assets_dir)
             except Exception as exc:
                 logger.warning(f"company assets pre-extract for traditional SCORM failed (non-fatal): {exc}")
+            loop = asyncio.get_running_loop()
+
+            def report_scorm_stage(progress, message):
+                # Only a few stage changes, not one database write per image.
+                # Keep those writes ordered before the final result is stored.
+                future = asyncio.run_coroutine_threadsafe(
+                    update_job(job_id, {"progress": progress, "message": message}), loop)
+                try:
+                    future.result(timeout=3)
+                except Exception:
+                    future.cancel()
+                    raise
+
             zip_path = await asyncio.to_thread(
                 export_scorm_package,
                 project,
@@ -506,7 +519,8 @@ async def _run_scorm_export_job(
                 questions=questions,
                 tutor_config=tutor_settings,
                 backend_url=external_url,
-                gamification_config=gamification_settings
+                gamification_config=gamification_settings,
+                on_progress=report_scorm_stage,
             )
 
         await update_job(job_id, {"progress": 80, "message": "Limpando exports antigos..."})

@@ -12,6 +12,8 @@ import asyncio
 import base64
 import logging
 import hashlib
+import os
+from tempfile import NamedTemporaryFile
 from pathlib import Path
 from pymongo import MongoClient
 from gridfs import GridFSBucket
@@ -260,8 +262,9 @@ async def retrieve_asset_async(db, project_id: str, filename: str) -> tuple:
 
 
 def restore_project_assets_sync(mongo_url: str, db_name: str, project_id: str, assets_dir: str) -> int:
-    """Restore all assets for a project from MongoDB to the local filesystem.
-    Returns the number of files restored."""
+    """Restore missing assets only, without loading the project library into memory."""
+    client = None
+    restored = 0
     try:
         is_atlas = "mongodb.net" in mongo_url or "mongodb+srv" in mongo_url
         sel_timeout = 60000 if is_atlas else 10000
@@ -275,32 +278,50 @@ def restore_project_assets_sync(mongo_url: str, db_name: str, project_id: str, a
             retryReads=True,
         )
         db = client[db_name]
-        docs = list(db.project_assets.find(
-            {"project_id": project_id},
-            {"_id": 0, "filename": 1, "data": 1, "gridfs_id": 1}
-        ))
-
-        if not docs:
-            client.close()
-            return 0
-
         dest = Path(assets_dir)
         dest.mkdir(parents=True, exist_ok=True)
-        restored = 0
-        for doc in docs:
-            fp = dest / doc['filename']
-            if not fp.exists() and (doc.get('data') or doc.get('gridfs_id')):
-                with open(fp, 'wb') as f:
-                    if doc.get('gridfs_id'):
-                        GridFSBucket(db, bucket_name='slidekiln_assets').download_to_stream(doc['gridfs_id'], f)
-                    else:
-                        f.write(base64.b64decode(doc['data']))
-                restored += 1
-        client.close()
-        return restored
+        present = sorted(path.name for path in dest.iterdir() if path.is_file())
+        query = {"project_id": project_id}
+        # Bound the query for projects with very large libraries. The fallback
+        # still iterates a bounded cursor and never writes an existing file.
+        if present and len(present) <= 4096:
+            query["filename"] = {"$nin": present}
+        with db.project_assets.find(
+            query, {"_id": 0, "filename": 1, "data": 1, "gridfs_id": 1}
+        ).batch_size(8) as docs:
+            for doc in docs:
+                filename = doc.get('filename')
+                if (not isinstance(filename, str) or not filename or filename in ('.', '..')
+                        or any(c in filename for c in '/\\:\0')):
+                    continue
+                target = dest / filename
+                if target.exists() or not (doc.get('data') or doc.get('gridfs_id')):
+                    continue
+                partial = None
+                try:
+                    with NamedTemporaryFile(dir=dest, prefix='.scorm-restore-', suffix='.partial', delete=False) as stream:
+                        partial = Path(stream.name)
+                        if doc.get('gridfs_id'):
+                            GridFSBucket(db, bucket_name='slidekiln_assets').download_to_stream(doc['gridfs_id'], stream)
+                        else:
+                            stream.write(base64.b64decode(doc['data']))
+                    # Publish a complete file only, and never overwrite an upload
+                    # or another export which restored the same missing original.
+                    os.link(partial, target)
+                    restored += 1
+                except FileExistsError:
+                    pass
+                except Exception as exc:
+                    logger.warning("Could not restore an export asset: %s", exc)
+                finally:
+                    if partial is not None:
+                        partial.unlink(missing_ok=True)
     except Exception as e:
         logger.warning(f"Failed to restore project assets: {e}")
-        return 0
+    finally:
+        if client is not None:
+            client.close()
+    return restored
 
 
 
