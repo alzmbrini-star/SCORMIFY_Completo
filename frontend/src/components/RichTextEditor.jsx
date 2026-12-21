@@ -1,6 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { getApiUrl } from '../utils/apiUrl';
 import { applyRichTextPixelSize } from '../utils/richTextFontSize';
+import { cleanEditorFragment, hasRichText, validRichTextUrl } from '../utils/richTextSafety';
 import {CHALK_FONTS,ensureTimelineFonts,bundledFontsInHtml} from '../lib/timelineFonts';
 import {EDITOR_EMOJIS,emojiSearch} from '../lib/editorEmojis';
 import { 
@@ -79,6 +80,7 @@ const COLORS = [
 
 const MenuButton = ({ onClick, isActive, disabled, children, title }) => (
   <button
+    onMouseDown={e=>e.preventDefault()}
     onClick={(e) => {
       e.preventDefault();
       onClick?.();
@@ -106,6 +108,10 @@ export const RichTextEditor = ({
 }) => {
   const [showAIPrompt, setShowAIPrompt] = useState(false);
   const [aiPrompt, setAIPrompt] = useState('');
+  const [aiTextPreview, setAITextPreview] = useState('');
+  const [aiTextError, setAITextError] = useState('');
+  const [aiTextPending, setAITextPending] = useState(false);
+  const aiTextFlight = useRef(false), aiTextEpoch = useRef(0);
   const [showAIImagePrompt, setShowAIImagePrompt] = useState(false);
   const [aiImagePrompt, setAIImagePrompt] = useState('');
   const [aiImagePreview, setAIImagePreview] = useState(null); // URL da imagem gerada para preview
@@ -130,6 +136,7 @@ export const RichTextEditor = ({
   const [currentFontSize, setCurrentFontSize] = useState('14');
   const [fontSizeNotice, setFontSizeNotice] = useState('');
   const fontSizeRangeRef = useRef(null);
+  const linkRangeRef=useRef(null), imageRangeRef=useRef(null), tableRangeRef=useRef(null);
   const fontFamilyRangeRef=useRef(null),emojiRangeRef=useRef(null),emojiHtmlRef=useRef(null);
   const [showEmojiPicker,setShowEmojiPicker]=useState(false),[emojiQuery,setEmojiQuery]=useState(''),[toolbarNotice,setToolbarNotice]=useState('');
   const [customColor, setCustomColor] = useState('#FFFFFF');
@@ -201,7 +208,7 @@ export const RichTextEditor = ({
 
     if (editorRef.current && initialContentRef.current) {
       // Normalize ANY pre-existing legacy `<font>` so downstream saves are clean.
-      const normalized = normalizeLegacyMarkup(initialContentRef.current);
+      const normalized = normalizeLegacyMarkup(cleanEditorFragment(initialContentRef.current));
       if (normalized !== initialContentRef.current) {
         initialContentRef.current = normalized;
         lastContentRef.current = normalized;
@@ -230,7 +237,7 @@ export const RichTextEditor = ({
     if (!isMountedRef.current) return;
 
     if (editorRef.current && content !== lastContentRef.current) {
-      const normalized = normalizeLegacyMarkup(content || '');
+      const normalized = normalizeLegacyMarkup(cleanEditorFragment(content));
       // Use RAF to ensure this runs outside React's render cycle
       requestAnimationFrame(() => {
         if (isMountedRef.current && editorRef.current && normalized !== lastContentRef.current) {
@@ -518,6 +525,30 @@ export const RichTextEditor = ({
     else{const end=document.createRange();end.selectNodeContents(editor);end.collapse(false);restoreSelection(end);}
     return true;
   },[restoreSelection]);
+  const notifyDraft = useCallback(() => {
+    const html = editorRef.current?.innerHTML;
+    if (html !== undefined && html !== lastContentRef.current) {
+      lastContentRef.current = html;
+      onChange?.(html);
+    }
+  }, [onChange]);
+  const insertFragment = useCallback((html, requestedRange) => {
+    if (!html || !focusAtRange(requestedRange)) return false;
+    if (!document.execCommand?.('insertHTML', false, html)) {
+      const range = scopedSelection();
+      if (!range) return false;
+      const fragment = range.createContextualFragment(html);
+      const last = fragment.lastChild;
+      if (!last) return false;
+      range.deleteContents();
+      range.insertNode(fragment);
+      range.setStartAfter(last);
+      range.collapse(true);
+      restoreSelection(range);
+    }
+    notifyDraft();
+    return true;
+  }, [focusAtRange, scopedSelection, restoreSelection, notifyDraft]);
   const insertEmoji=useCallback(emoji=>{
     if(emojiHtmlRef.current!==null&&editorRef.current?.innerHTML!==emojiHtmlRef.current){setToolbarNotice('O texto mudou enquanto o seletor estava aberto. Selecione novamente onde deseja inserir o emoji.');setShowEmojiPicker(false);return;}
     if(!EDITOR_EMOJIS.some(item=>item.value===emoji)||!focusAtRange(emojiRangeRef.current))return;
@@ -576,39 +607,47 @@ export const RichTextEditor = ({
   }, [syncFontSizeFromSelection]);
 
   const execCommand = useCallback((command, value = null) => {
-    const savedRange = saveSelection();
+    if (!focusAtRange(scopedSelection())) return;
     enableModernStyling();
-    document.execCommand(command, false, value);
-    restoreSelection(savedRange);
+    document.execCommand?.(command, false, value);
+    notifyDraft();
+  }, [focusAtRange, scopedSelection, enableModernStyling, notifyDraft]);
 
-    // Update content after command
-    setTimeout(() => {
-      if (editorRef.current) {
-        const newContent = editorRef.current.innerHTML;
-        lastContentRef.current = newContent;
-        onChange?.(newContent);
-      }
-    }, 0);
-  }, [onChange, saveSelection, restoreSelection, enableModernStyling]);
+  const closeAIText = useCallback(() => {
+    aiTextEpoch.current += 1;
+    setShowAIPrompt(false);
+    setAITextPreview('');
+    setAITextError('');
+  }, []);
 
   const handleAIGenerate = useCallback(async () => {
-    if (!aiPrompt.trim() || !onGenerateAI) return;
-    
+    const prompt = aiPrompt.trim();
+    if (prompt.length < 3 || prompt.length > 4000 || !onGenerateAI || isGenerating || aiTextFlight.current) return;
+    aiTextFlight.current = true;
+    const epoch = ++aiTextEpoch.current;
+    setAITextPending(true);
+    setAITextError('');
+    setAITextPreview('');
     try {
-      const generatedContent = await onGenerateAI(aiPrompt);
-      if (generatedContent) {
-        if (editorRef.current) {
-          editorRef.current.innerHTML = generatedContent;
-        }
-        lastContentRef.current = generatedContent;
-        onChange?.(generatedContent);
-      }
-      setShowAIPrompt(false);
-      setAIPrompt('');
+      const generated = cleanEditorFragment(await onGenerateAI(prompt), {generated:true});
+      if (!isMountedRef.current || epoch !== aiTextEpoch.current) return;
+      if (!hasRichText(generated)) throw new Error('A resposta não trouxe texto utilizável.');
+      setAITextPreview(generated);
     } catch (error) {
-      console.error('Error generating AI content:', error);
+      if (isMountedRef.current && epoch === aiTextEpoch.current) {
+        setAITextError(error?.message || 'Falha ao gerar texto. O rascunho foi mantido.');
+      }
+    } finally {
+      aiTextFlight.current = false;
+      if (isMountedRef.current) setAITextPending(false);
     }
-  }, [aiPrompt, onGenerateAI, onChange]);
+  }, [aiPrompt, onGenerateAI, isGenerating]);
+
+  const insertAIText = useCallback(() => {
+    if (!aiTextPreview || !insertFragment(aiTextPreview, null)) return;
+    closeAIText();
+    setAIPrompt('');
+  }, [aiTextPreview, insertFragment, closeAIText]);
 
   const handleAIImageGenerate = useCallback(async () => {
     if (!aiImagePrompt.trim() || !onGenerateAIImage) return;
@@ -638,17 +677,17 @@ export const RichTextEditor = ({
   const handleInsertAIImage = useCallback(() => {
     if (!aiImagePreview || !editorRef.current) return;
     
-    // Create the image HTML
-    const imgHtml = `<div style="text-align: center; width: 100%; margin: 12px 0; clear: both;"><img src="${aiImagePreview}" alt="${aiImagePrompt}" class="rtf-image-center ai-generated" style="max-width: 80%; height: auto; border-radius: 4px; display: inline-block;" /></div>`;
-    
-    // Append the image to the end of the existing content
-    const currentContent = editorRef.current.innerHTML || '';
-    const newContent = currentContent + imgHtml;
-    
-    // Update the editor content
-    editorRef.current.innerHTML = newContent;
-    lastContentRef.current = newContent;
-    onChange?.(newContent);
+    const src = validRichTextUrl(aiImagePreview, {image:true});
+    if (!src) {setToolbarNotice('O endereço da imagem gerada é inválido.');return;}
+    const wrapper = document.createElement('div');
+    wrapper.style.cssText = 'text-align:center;width:100%;margin:12px 0;clear:both';
+    const img = document.createElement('img');
+    img.setAttribute('src', src);
+    img.alt = aiImagePrompt;
+    img.className = 'rtf-image-center ai-generated';
+    img.style.cssText = 'max-width:80%;height:auto;border-radius:4px;display:inline-block';
+    wrapper.append(img);
+    if (!insertFragment(wrapper.outerHTML, null)) return;
     
     // Scroll to the bottom to show the new image
     editorRef.current.scrollTop = editorRef.current.scrollHeight;
@@ -658,7 +697,7 @@ export const RichTextEditor = ({
     setAIImagePrompt('');
     setAIImagePreview(null);
     setAIImageStep('prompt');
-  }, [aiImagePreview, aiImagePrompt, onChange]);
+  }, [aiImagePreview, aiImagePrompt, insertFragment]);
 
   const handleRegenerateAIImage = useCallback(() => {
     // Voltar para gerar novamente com o mesmo prompt
@@ -684,75 +723,57 @@ export const RichTextEditor = ({
   }, []);
 
   const addLink = useCallback(() => {
-    if (!linkUrl.trim()) return;
-    
-    // Focus the editor first
-    if (editorRef.current) {
-      editorRef.current.focus();
-    }
-    
-    // Get the selected text
-    const selection = window.getSelection();
-    if (selection && selection.toString()) {
-      // Wrap selected text with link
-      document.execCommand('createLink', false, linkUrl);
+    const href = validRichTextUrl(linkUrl);
+    if (!href) {setToolbarNotice('Informe um endereço de link válido.');return;}
+    if (!focusAtRange(linkRangeRef.current)) return;
+    const range = scopedSelection();
+    if (range && !range.collapsed && document.execCommand?.('createLink', false, href)) {
+      notifyDraft();
     } else {
-      // Insert link with URL as text
-      const linkHtml = `<a href="${linkUrl}" target="_blank" style="color: #22d3ee; text-decoration: underline;">${linkUrl}</a>`;
-      document.execCommand('insertHTML', false, linkHtml);
+      const link = document.createElement('a');
+      link.setAttribute('href', href);
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.style.cssText = 'color:#22d3ee;text-decoration:underline';
+      if (range && !range.collapsed) link.append(range.cloneContents());
+      else link.textContent = href;
+      if (!insertFragment(link.outerHTML, range)) return;
     }
-    
-    // Update content
-    if (editorRef.current) {
-      const newContent = editorRef.current.innerHTML;
-      lastContentRef.current = newContent;
-      onChange?.(newContent);
-    }
-    
+    setToolbarNotice('');
     setLinkUrl('');
     setShowLinkInput(false);
-  }, [linkUrl, onChange]);
+  }, [linkUrl, focusAtRange, scopedSelection, notifyDraft, insertFragment]);
 
   const addImage = useCallback((alignment = 'inline') => {
-    if (!imageUrl.trim()) return;
-    
-    // Focus the editor first
-    if (editorRef.current) {
-      editorRef.current.focus();
-    }
+    const src = validRichTextUrl(imageUrl, {image:true});
+    if (!src) {setToolbarNotice('Informe um endereço de imagem válido.');return;}
+    const safeSrc = src.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     
     let imgHtml;
     switch (alignment) {
       case 'left':
         // Float left - text wraps around on the right
-        imgHtml = `<img src="${imageUrl}" alt="image" class="rtf-image-float-left" style="float: left; max-width: 45%; height: auto; border-radius: 4px; margin: 0 16px 12px 0; clear: left;" />`;
+        imgHtml = `<img src="${safeSrc}" alt="Imagem" class="rtf-image-float-left" style="float: left; max-width: 45%; height: auto; border-radius: 4px; margin: 0 16px 12px 0; clear: left;" />`;
         break;
       case 'right':
         // Float right - text wraps around on the left
-        imgHtml = `<img src="${imageUrl}" alt="image" class="rtf-image-float-right" style="float: right; max-width: 45%; height: auto; border-radius: 4px; margin: 0 0 12px 16px; clear: right;" />`;
+        imgHtml = `<img src="${safeSrc}" alt="Imagem" class="rtf-image-float-right" style="float: right; max-width: 45%; height: auto; border-radius: 4px; margin: 0 0 12px 16px; clear: right;" />`;
         break;
       case 'center':
         // Centered image - text above and below only
-        imgHtml = `<div style="text-align: center; width: 100%; margin: 12px 0; clear: both;"><img src="${imageUrl}" alt="image" class="rtf-image-center" style="max-width: 80%; height: auto; border-radius: 4px; display: inline-block;" /></div>`;
+        imgHtml = `<div style="text-align: center; width: 100%; margin: 12px 0; clear: both;"><img src="${safeSrc}" alt="Imagem" class="rtf-image-center" style="max-width: 80%; height: auto; border-radius: 4px; display: inline-block;" /></div>`;
         break;
       case 'inline':
       default:
         // Inline image - follows text flow
-        imgHtml = `<img src="${imageUrl}" alt="image" class="rtf-image-inline" style="max-width: 100%; height: auto; border-radius: 4px; margin: 8px 0; display: block;" />`;
+        imgHtml = `<img src="${safeSrc}" alt="Imagem" class="rtf-image-inline" style="max-width: 100%; height: auto; border-radius: 4px; margin: 8px 0; display: block;" />`;
         break;
     }
-    document.execCommand('insertHTML', false, imgHtml);
-    
-    // Update content
-    if (editorRef.current) {
-      const newContent = editorRef.current.innerHTML;
-      lastContentRef.current = newContent;
-      onChange?.(newContent);
-    }
-    
+    if (!insertFragment(imgHtml, imageRangeRef.current)) return;
+    setToolbarNotice('');
     setImageUrl('');
     setShowImageInput(false);
-  }, [imageUrl, onChange]);
+  }, [imageUrl, insertFragment]);
 
   const insertTable = useCallback(() => {
     const rows = Math.max(1, Math.min(10, tableRows));
@@ -775,24 +796,8 @@ export const RichTextEditor = ({
     
     const table = `<table class="rtf-table"><thead><tr>${headerCells}</tr></thead><tbody>${bodyCells}</tbody></table><p><br></p>`;
     
-    // Focus editor first
-    if (editorRef.current) {
-      editorRef.current.focus();
-    }
-    
-    // Small delay to ensure focus, then insert
-    setTimeout(() => {
-      document.execCommand('insertHTML', false, table);
-      // Update content
-      if (editorRef.current) {
-        const newContent = editorRef.current.innerHTML;
-        lastContentRef.current = newContent;
-        onChange?.(newContent);
-      }
-    }, 50);
-    
-    setShowTableConfig(false);
-  }, [onChange, tableRows, tableCols]);
+    if (insertFragment(table, tableRangeRef.current)) setShowTableConfig(false);
+  }, [insertFragment, tableRows, tableCols]);
 
   // Apply font family to selection
   const applyFont = useCallback(async (fontFamily) => {
@@ -873,43 +878,36 @@ export const RichTextEditor = ({
   }, [onChange]);
 
   const handlePaste = useCallback((e) => {
-    // Sanitize incoming HTML so legacy `<font>` markup from Word, Google
-    // Docs, or older browsers gets normalized to modern inline CSS at
-    // paste time. Falls through to default behavior for plain text.
     const dt = e.clipboardData;
     if (!dt) return;
     const html = dt.getData('text/html');
-    if (!html || !/<font[\s>]/i.test(html)) {
-      return; // nothing to clean
-    }
+    if (!html) return;
     e.preventDefault();
-    const cleaned = normalizeLegacyMarkup(html);
-    document.execCommand('insertHTML', false, cleaned);
-    // Bubble the change up
-    setTimeout(() => {
-      if (editorRef.current) {
-        const newContent = editorRef.current.innerHTML;
-        lastContentRef.current = newContent;
-        onChange?.(newContent);
-      }
-    }, 0);
-  }, [normalizeLegacyMarkup, onChange]);
+    const cleaned = normalizeLegacyMarkup(cleanEditorFragment(html));
+    if (hasRichText(cleaned)) insertFragment(cleaned, scopedSelection());
+    else {
+      const text = document.createElement('div');
+      text.textContent = dt.getData('text/plain');
+      if (text.textContent) insertFragment(text.innerHTML.replace(/\r?\n/g, '<br>'), scopedSelection());
+    }
+  }, [normalizeLegacyMarkup, insertFragment, scopedSelection]);
 
+  const textBusy = isGenerating || aiTextPending;
   return (
     <div className={`border rounded-lg overflow-hidden bg-slate-900 ${className}`}>
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-0.5 p-2 border-b bg-slate-800/50">
         {/* AI Generate Button */}
-        <Popover open={showAIPrompt} onOpenChange={setShowAIPrompt}>
+        <Popover open={showAIPrompt} onOpenChange={open=>open?setShowAIPrompt(true):closeAIText()}>
           <PopoverTrigger asChild>
             <Button
               variant="ghost"
               size="sm"
               type="button"
               className="gap-1 text-purple-400 hover:text-purple-300 hover:bg-purple-500/20"
-              disabled={isGenerating}
+              disabled={textBusy || !onGenerateAI}
             >
-              {isGenerating ? (
+              {textBusy ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <Sparkles className="w-4 h-4" />
@@ -922,18 +920,29 @@ export const RichTextEditor = ({
               <h4 className="font-medium text-sm">Descreva o que deseja gerar</h4>
               <Textarea
                 value={aiPrompt}
-                onChange={(e) => setAIPrompt(e.target.value)}
+                onChange={(e) => {setAIPrompt(e.target.value);setAITextError('');setAITextPreview('');}}
                 placeholder="Ex: Crie um texto explicando os benefícios de..."
+                aria-label="Pedido para gerar texto"
+                maxLength={4000}
+                disabled={textBusy}
                 className="bg-slate-900 border-slate-700 min-h-[80px]"
               />
+              <p className="text-xs text-slate-300">Gerar envia um pedido de texto à IA e pode consumir créditos. Só inserir altera o rascunho.</p>
+              {aiTextError&&<p role="alert" className="text-sm text-red-300">{aiTextError}</p>}
+              {aiTextPreview&&<div className="space-y-2">
+                <p className="text-xs text-slate-300">Prévia do texto gerado</p>
+                <div aria-label="Prévia do texto gerado" className="max-h-52 overflow-auto rounded border p-3 text-sm"
+                  dangerouslySetInnerHTML={{__html:aiTextPreview}} />
+                <Button type="button" onClick={insertAIText}>Inserir ao final do rascunho</Button>
+              </div>}
               <div className="flex gap-2">
                 <Button
                   onClick={handleAIGenerate}
-                  disabled={!aiPrompt.trim() || isGenerating}
+                  disabled={aiPrompt.trim().length<3 || textBusy || Boolean(aiTextPreview)}
                   type="button"
                   className="flex-1 bg-purple-600 hover:bg-purple-700"
                 >
-                  {isGenerating ? (
+                  {textBusy ? (
                     <>
                       <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                       Gerando...
@@ -948,9 +957,9 @@ export const RichTextEditor = ({
                 <Button
                   variant="ghost"
                   type="button"
-                  onClick={() => setShowAIPrompt(false)}
+                  onClick={closeAIText}
                 >
-                  Cancelar
+                  Fechar
                 </Button>
               </div>
             </div>
@@ -1301,6 +1310,8 @@ export const RichTextEditor = ({
               type="button"
               className="p-1.5 rounded hover:bg-slate-700 text-slate-300"
               title="Inserir link"
+              onMouseDown={()=>{linkRangeRef.current=scopedSelection();}}
+              onKeyDown={()=>{linkRangeRef.current=scopedSelection()||linkRangeRef.current;}}
             >
               <LinkIcon className="w-4 h-4" />
             </button>
@@ -1327,6 +1338,8 @@ export const RichTextEditor = ({
               type="button"
               className="p-1.5 rounded hover:bg-slate-700 text-slate-300"
               title="Inserir imagem"
+              onMouseDown={()=>{imageRangeRef.current=scopedSelection();}}
+              onKeyDown={()=>{imageRangeRef.current=scopedSelection()||imageRangeRef.current;}}
               data-testid="rtf-image-btn"
             >
               <ImageIcon className="w-4 h-4" />
@@ -1434,6 +1447,8 @@ export const RichTextEditor = ({
               type="button"
               className="p-1.5 rounded hover:bg-slate-700 text-slate-300"
               title="Inserir tabela"
+              onMouseDown={()=>{tableRangeRef.current=scopedSelection();}}
+              onKeyDown={()=>{tableRangeRef.current=scopedSelection()||tableRangeRef.current;}}
             >
               <TableIcon className="w-4 h-4" />
             </button>

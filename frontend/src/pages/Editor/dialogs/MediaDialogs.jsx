@@ -7,6 +7,7 @@ import { Input } from '../../../components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../components/ui/tabs';
 import { Loader2, Sparkles, Plus, Check, Code, Image, Palette, Music, Mic, Trash2, FileText, Upload } from 'lucide-react';
 import RichTextEditor from '../../../components/RichTextEditor';
+import { hasRichText } from '../../../utils/richTextSafety';
 import KlingVideoForm from './KlingVideoForm';
 import RunwayVideoForm from './RunwayVideoForm';
 import SimulatorExperienceOptions from '../../../components/SimulatorExperienceOptions';
@@ -688,13 +689,13 @@ export function FlipbookDialog({ open, onOpenChange, flipbookConfig, setFlipbook
 export function RichTextDialog({
   open, onOpenChange,
   richTextContent, setRichTextContent,
-  richTextGenerating, richTextImageGenerating,
+  richTextGenerating, richTextImageGenerating, richTextSaving, rtfSaveFailed,
   editingHtmlElementId,
   generateTextWithAI, generateImageWithAI,
   handleAddRichTextToSlide, handleCloseRichText,
 }) {
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) handleCloseRichText(); else onOpenChange(o); }}>
+    <Dialog open={open} onOpenChange={(o) => { if (richTextSaving) return; if (!o) handleCloseRichText(); else onOpenChange(o); }}>
       <DialogContent className="sm:max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -705,7 +706,7 @@ export function RichTextDialog({
             {editingHtmlElementId ? 'Edite o texto existente ou gere novo conteúdo com IA' : 'Escreva seu texto ou use a IA para gerar conteúdo formatado automaticamente'}
           </DialogDescription>
         </DialogHeader>
-        <div className="py-4">
+        <div className="py-4" inert={richTextSaving || undefined}>
           <RichTextEditor
             key={editingHtmlElementId || 'new'}
             content={richTextContent}
@@ -718,10 +719,11 @@ export function RichTextDialog({
             className="min-h-[400px]"
           />
         </div>
+        {rtfSaveFailed&&<p role="status" className="text-sm text-amber-300">O salvamento não foi confirmado. Seu rascunho continua aqui.</p>}
         <DialogFooter className="flex justify-between">
-          <Button variant="ghost" onClick={handleCloseRichText}>Cancelar</Button>
-          <Button onClick={handleAddRichTextToSlide} disabled={!richTextContent.trim()} className="bg-purple-600 hover:bg-purple-700">
-            {editingHtmlElementId ? (<><Check className="w-4 h-4 mr-2" />Salvar Alterações</>) : (<><Plus className="w-4 h-4 mr-2" />Adicionar ao Slide</>)}
+          <Button variant="ghost" disabled={richTextSaving} onClick={handleCloseRichText}>Cancelar</Button>
+          <Button onClick={handleAddRichTextToSlide} disabled={richTextSaving || !hasRichText(richTextContent)} className="bg-purple-600 hover:bg-purple-700">
+            {richTextSaving ? 'Salvando...' : editingHtmlElementId ? (<><Check className="w-4 h-4 mr-2" />Salvar Alterações</>) : (<><Plus className="w-4 h-4 mr-2" />Adicionar ao Slide</>)}
           </Button>
         </DialogFooter>
       </DialogContent>

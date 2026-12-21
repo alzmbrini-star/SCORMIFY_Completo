@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { getApiUrl } from '../../../utils/apiUrl';
 import { authHeaders } from '../../../contexts/AuthContext';
 import { sanitizeHtmlContent, stripDomainFromAssetUrls, resolveAssetUrls } from '../../../utils/htmlUtils';
+import { cleanEditorFragment, editorTextError, hasRichText, needsHtmlEditor } from '../../../utils/richTextSafety';
 
 export function useEditorAI({ currentProject, currentSlide, addElement, updateElement, fetchProject }) {
   const [showRichTextDialog, setShowRichTextDialog] = useState(false);
@@ -13,17 +14,27 @@ export function useEditorAI({ currentProject, currentSlide, addElement, updateEl
   const [editingHtmlElementId, setEditingHtmlElementId] = useState(null);
   const [editingHtmlSlideId, setEditingHtmlSlideId] = useState(null);
   const [rtfSaveFailed, setRtfSaveFailed] = useState(false);
+  const [richTextSaving, setRichTextSaving] = useState(false);
+  const textFlight = useRef(false), saveFlight = useRef(false), draftTarget = useRef(null);
 
   const API_URL = getApiUrl();
 
   const generateTextWithAI = async (prompt) => {
+    const instruction = String(prompt || '').trim();
+    if (instruction.length < 3 || instruction.length > 4000) {
+      throw new Error('Descreva o texto em 3 a 4.000 caracteres.');
+    }
+    if (textFlight.current) return null;
+    textFlight.current = true;
     setRichTextGenerating(true);
     try {
+      const sourceSlide = (currentProject?.course?.slides || [])
+        .find(slide => slide.id === draftTarget.current?.slideId) || currentSlide;
       const slideContext = [
         currentProject?.name,
-        currentSlide?.title,
-        ...(currentSlide?.elements || []).map((element) =>
-          element?.htmlContent || element?.content || element?.text || ''
+        sourceSlide?.title,
+        ...(sourceSlide?.elements || []).filter(element => !needsHtmlEditor(element)).map((element) =>
+          String(element?.htmlContent || element?.content || element?.text || '').slice(0, 3500)
         ),
       ]
         .filter(Boolean)
@@ -31,26 +42,24 @@ export function useEditorAI({ currentProject, currentSlide, addElement, updateEl
         .replace(/<[^>]+>/g, ' ')
         .replace(/\s+/g, ' ')
         .slice(0, 3000);
+      const headers = authHeaders({ 'Content-Type': 'application/json' });
       const response = await axios.post(
         `${API_URL}/api/ai/generate-text`,
-        { prompt, context: slideContext || undefined, format: 'html' },
+        { prompt: instruction, context: slideContext || undefined, format: 'html' },
         {
-          headers: authHeaders({ 'Content-Type': 'application/json' }),
-          withCredentials: true,
+          headers,
+          // The Editor also supports sessions established only by cookie.
+          withCredentials: !headers.Authorization,
+          timeout: 60000,
         },
       );
-      if (response.data.success && response.data.content) {
-        setRichTextContent(response.data.content);
-        toast.success('Texto gerado com sucesso!');
-        return response.data.content;
-      } else {
-        throw new Error('No content returned');
-      }
+      const content = cleanEditorFragment(response.data?.content, { generated: true });
+      if (response.data?.success && hasRichText(content)) return content;
+      throw Object.assign(new Error('Resposta sem texto utilizável.'), { emptyText: true });
     } catch (err) {
-      console.error('Error generating text:', err);
-      toast.error(err.response?.data?.detail || 'Falha ao gerar texto com IA');
-      throw err;
+      throw new Error(err?.emptyText ? 'A resposta não trouxe texto utilizável. Seu rascunho foi mantido.' : editorTextError(err));
     } finally {
+      textFlight.current = false;
       setRichTextGenerating(false);
     }
   };
@@ -75,30 +84,33 @@ export function useEditorAI({ currentProject, currentSlide, addElement, updateEl
   };
 
   const handleAddRichTextToSlide = async () => {
-    if (!richTextContent.trim()) {
+    if (saveFlight.current) return;
+    const cleanContent = stripDomainFromAssetUrls(sanitizeHtmlContent(cleanEditorFragment(richTextContent)));
+    if (!hasRichText(cleanContent)) {
       toast.error('Escreva ou gere um texto primeiro');
       return;
     }
-    const targetSlideId = editingHtmlElementId ? editingHtmlSlideId : currentSlide?.id;
-    if (!targetSlideId) {
-      toast.error('Erro: nenhum slide selecionado. Feche e tente novamente.');
+    const target = draftTarget.current;
+    const targetSlide = currentProject?.course?.slides?.find(s => s.id === target?.slideId);
+    if (!targetSlide || target?.projectId !== currentProject?.id) {
+      setRtfSaveFailed(true);
+      toast.error('O slide original não está mais disponível. Copie o rascunho antes de fechar.');
       return;
     }
-    const cleanContent = stripDomainFromAssetUrls(sanitizeHtmlContent(richTextContent));
+    if (target.elementId && !targetSlide.elements?.some(e => e.id === target.elementId &&
+        e.htmlContent === target.original && !needsHtmlEditor(e))) {
+      setRtfSaveFailed(true);
+      toast.error('O bloco original mudou ou foi removido. O rascunho foi mantido; nenhum bloco foi criado.');
+      return;
+    }
+    saveFlight.current = true;
+    setRichTextSaving(true);
     try {
-      if (editingHtmlElementId) {
-        const targetSlide = currentProject?.course?.slides?.find(s => s.id === targetSlideId);
-        const elementExists = targetSlide?.elements?.some(e => e.id === editingHtmlElementId);
-        if (!elementExists) {
-          toast.info('Elemento original foi removido. Criando novo elemento...');
-          await addElement(targetSlideId, { type: 'html', x: 50, y: 50, width: 600, height: 400, htmlContent: cleanContent });
-          toast.success('Novo texto criado no slide!');
-        } else {
-          await updateElement(targetSlideId, editingHtmlElementId, { htmlContent: cleanContent });
-          toast.success('Texto atualizado!');
-        }
+      if (target.elementId) {
+        await updateElement(target.slideId, target.elementId, { htmlContent: cleanContent });
+        toast.success('Texto atualizado!');
       } else {
-        await addElement(targetSlideId, { type: 'html', x: 50, y: 50, width: 600, height: 400, htmlContent: cleanContent });
+        await addElement(target.slideId, { type: 'html', x: 50, y: 50, width: 600, height: 400, htmlContent: cleanContent });
         toast.success('Texto adicionado ao slide!');
       }
       setRtfSaveFailed(false);
@@ -106,17 +118,29 @@ export function useEditorAI({ currentProject, currentSlide, addElement, updateEl
       setRichTextContent('');
       setEditingHtmlElementId(null);
       setEditingHtmlSlideId(null);
+      draftTarget.current = null;
     } catch (err) {
-      console.error('RTF save error:', err);
       setRtfSaveFailed(true);
-      const detail = err?.response?.data?.detail || err?.message || '';
-      toast.error('Falha ao salvar texto' + (detail ? ': ' + detail : ''));
+      const status = err?.response?.status;
+      if (status === 401) toast.error('A sessão expirou. Copie o rascunho antes de entrar novamente.');
+      else if (status === 403) toast.error('Você não tem permissão para salvar neste curso. O rascunho foi mantido.');
+      else if (status === 404 || status === 409) toast.error('O slide ou bloco mudou. Copie o rascunho e confira a versão atual.');
+      else toast.error('Não foi possível confirmar o salvamento. Copie o rascunho e confira o slide antes de tentar novamente.');
+    } finally {
+      saveFlight.current = false;
+      setRichTextSaving(false);
     }
   };
 
   const handleEditHtmlElement = (element) => {
-    if (element.type === 'html' && element.htmlContent) {
-      setRichTextContent(resolveAssetUrls(element.htmlContent));
+    if (saveFlight.current) return;
+    if (element.type === 'html' && currentProject?.id && currentSlide?.id) {
+      if (needsHtmlEditor(element)) {
+        toast.info('Este bloco tem uma página ou interação própria. Use Editar código HTML para preservar o conteúdo.');
+        return;
+      }
+      draftTarget.current = {projectId:currentProject.id,slideId:currentSlide.id,elementId:element.id,original:element.htmlContent};
+      setRichTextContent(cleanEditorFragment(resolveAssetUrls(element.htmlContent || '')));
       setEditingHtmlElementId(element.id);
       setEditingHtmlSlideId(currentSlide?.id);
       setRtfSaveFailed(false);
@@ -125,6 +149,8 @@ export function useEditorAI({ currentProject, currentSlide, addElement, updateEl
   };
 
   const handleOpenRichText = () => {
+    if (saveFlight.current || !currentProject?.id || !currentSlide?.id) return;
+    draftTarget.current = {projectId:currentProject.id,slideId:currentSlide.id};
     setRichTextContent('');
     setEditingHtmlElementId(null);
     setEditingHtmlSlideId(null);
@@ -133,6 +159,8 @@ export function useEditorAI({ currentProject, currentSlide, addElement, updateEl
   };
 
   const handleCloseRichText = () => {
+    if (saveFlight.current) return;
+    draftTarget.current = null;
     setShowRichTextDialog(false);
     setRichTextContent('');
     setEditingHtmlElementId(null);
@@ -143,7 +171,7 @@ export function useEditorAI({ currentProject, currentSlide, addElement, updateEl
   return {
     showRichTextDialog, setShowRichTextDialog,
     richTextContent, setRichTextContent,
-    richTextGenerating, richTextImageGenerating,
+    richTextGenerating, richTextImageGenerating, richTextSaving,
     editingHtmlElementId, editingHtmlSlideId,
     rtfSaveFailed,
     generateTextWithAI, generateImageWithAI,

@@ -1,0 +1,130 @@
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import RichTextEditor from './RichTextEditor';
+
+jest.mock('./ui/popover', () => ({
+  Popover: ({children}) => <div>{children}</div>,
+  PopoverTrigger: ({children}) => <>{children}</>,
+  PopoverContent: ({children}) => <div>{children}</div>,
+}));
+jest.mock('./ui/select', () => ({
+  Select: ({children}) => <div>{children}</div>,
+  SelectContent: ({children}) => <div>{children}</div>,
+  SelectItem: ({children}) => <div>{children}</div>,
+  SelectTrigger: ({children}) => <div>{children}</div>,
+  SelectValue: () => null,
+}));
+jest.mock('./ui/button', () => ({Button: ({children, size, variant, ...p}) => <button {...p}>{children}</button>}));
+jest.mock('./ui/label', () => ({Label: ({children, ...p}) => <label {...p}>{children}</label>}));
+jest.mock('./ui/input', () => ({Input: p => <input {...p}/>}));
+jest.mock('./ui/textarea', () => ({Textarea: p => <textarea {...p}/>}));
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+let host, root, oldCommand, oldRaf;
+
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  oldCommand = document.execCommand;
+  oldRaf = window.requestAnimationFrame;
+  document.execCommand = jest.fn(() => false);
+  window.requestAnimationFrame = fn => { fn(); return 1; };
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  window.getSelection().removeAllRanges();
+  document.execCommand = oldCommand;
+  window.requestAnimationFrame = oldRaf;
+});
+
+const draft = () => host.querySelector('[contenteditable]');
+const preview = () => host.querySelector('[aria-label="Prévia do texto gerado"]');
+const click = label => [...host.querySelectorAll('button')].find(button => button.textContent.trim() === label).click();
+const setValue = (field, value) => {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, value);
+  field.dispatchEvent(new Event('input', {bubbles: true}));
+};
+const writePrompt = () => act(() => setValue(host.querySelector('[aria-label="Pedido para gerar texto"]'), 'Escreva um exemplo didático.'));
+async function openEditor(onGenerateAI, onChange = jest.fn()) {
+  await act(async () => root.render(<RichTextEditor content="<p>Meu rascunho</p>" onGenerateAI={onGenerateAI} onChange={onChange}/>));
+}
+
+test('previews generated text without replacing the current draft and inserts only after confirmation', async () => {
+  const generate = jest.fn().mockResolvedValue('<h2>Exemplo</h2><p>Texto sugerido.</p>');
+  const change = jest.fn();
+  await openEditor(generate, change);
+  writePrompt();
+  await act(async () => click('Gerar'));
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect(preview().querySelector('h2').textContent).toBe('Exemplo');
+  expect(draft().innerHTML).toBe('<p>Meu rascunho</p>');
+  expect(change).not.toHaveBeenCalled();
+  act(() => click('Inserir ao final do rascunho'));
+  expect(draft().textContent).toBe('Meu rascunhoExemploTexto sugerido.');
+  expect(change).toHaveBeenCalledTimes(1);
+  expect(preview()).toBeNull();
+});
+
+test('closing the proposal before the request returns keeps the draft and discards late results', async () => {
+  let resolve;
+  const generate = jest.fn(() => new Promise(done => { resolve = done; }));
+  const change = jest.fn();
+  await openEditor(generate, change);
+  writePrompt();
+  act(() => click('Gerar'));
+  act(() => click('Fechar'));
+  await act(async () => resolve('<p>Proposta atrasada</p>'));
+  expect(preview()).toBeNull();
+  expect(draft().textContent).toBe('Meu rascunho');
+  expect(change).not.toHaveBeenCalled();
+});
+
+test('reports an actionable error without clearing the draft', async () => {
+  const generate = jest.fn().mockRejectedValue(new Error('Sessão expirada. Entre novamente.'));
+  await openEditor(generate);
+  writePrompt();
+  await act(async () => click('Gerar'));
+  expect(host.querySelector('[role="alert"]').textContent).toContain('Sessão expirada');
+  expect(draft().textContent).toBe('Meu rascunho');
+});
+
+test('formatted paste uses the editor selection and keeps safe table/paragraph formatting', async () => {
+  const change = jest.fn();
+  await openEditor(undefined, change);
+  const range = document.createRange();
+  range.selectNodeContents(draft());
+  range.collapse(false);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(range);
+  const paste = new Event('paste', {bubbles: true, cancelable: true});
+  Object.defineProperty(paste, 'clipboardData', {value: {getData: type => type === 'text/html'
+    ? '<style>p { color: red }</style><p><strong>Colado</strong></p><table><tr><td>Dados</td></tr></table>' : ''}});
+  act(() => draft().dispatchEvent(paste));
+  expect(draft().querySelector('strong').textContent).toBe('Colado');
+  expect(draft().querySelector('td').textContent).toBe('Dados');
+  expect(draft().querySelector('style')).toBeNull();
+  expect(draft().firstElementChild.textContent).toBe('Meu rascunho');
+  expect(change).toHaveBeenCalled();
+});
+
+test('inserting a URL uses the text selected before moving to the link field', async () => {
+  await openEditor();
+  const range = document.createRange();
+  const text = draft().querySelector('p').firstChild;
+  range.setStart(text, 4);
+  range.setEnd(text, text.length);
+  window.getSelection().removeAllRanges();
+  window.getSelection().addRange(range);
+  act(() => host.querySelector('[title="Inserir link"]').dispatchEvent(new MouseEvent('mousedown', {bubbles:true})));
+  const field = host.querySelector('[placeholder="https://..."]');
+  field.focus();
+  window.getSelection().removeAllRanges();
+  act(() => setValue(field, 'https://example.test/guia'));
+  act(() => click('Inserir Link'));
+  const link = draft().querySelector('a');
+  expect(link.textContent).toBe('rascunho');
+  expect(link.getAttribute('href')).toBe('https://example.test/guia');
+  expect(draft().textContent).toBe('Meu rascunho');
+});

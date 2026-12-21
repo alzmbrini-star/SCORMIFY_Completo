@@ -30,6 +30,10 @@ class FakeLlmChat:
         self.captured.update(provider=provider, model=model)
         return self
 
+    def with_params(self, **params):
+        self.captured.update(params)
+        return self
+
     async def send_message(self, message):
         self.captured["prompt"] = message.text
         if self.error:
@@ -66,6 +70,9 @@ async def test_editor_text_uses_openai_key_and_returns_clean_html(monkeypatch):
     assert FakeLlmChat.captured["api_key"] == "test-openai-key"
     assert FakeLlmChat.captured["provider"] == "openai"
     assert FakeLlmChat.captured["model"] == "gpt-test-model"
+    assert FakeLlmChat.captured["num_retries"] == 0
+    assert FakeLlmChat.captured["max_retries"] == 0
+    assert FakeLlmChat.captured["timeout"] == 45
     assert "Curso de integração SCORM" in FakeLlmChat.captured["prompt"]
 
 
@@ -96,3 +103,26 @@ async def test_editor_text_maps_openai_quota_error(monkeypatch):
 
     assert exc_info.value.status_code == 503
     assert "saldo ou limite" in exc_info.value.detail
+
+
+@pytest.mark.asyncio
+async def test_editor_text_rejects_short_trimmed_prompt_without_provider(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")
+    with pytest.raises(HTTPException) as exc_info:
+        await ai_gen.generate_text_with_ai(ai_gen.AITextGenerateRequest(prompt=" x "), _user={})
+    assert exc_info.value.status_code == 400
+    assert not FakeLlmChat.captured
+
+
+@pytest.mark.asyncio
+async def test_editor_reports_timeout_without_leaking_provider_details(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")
+    FakeLlmChat.error = TimeoutError("internal provider details")
+    with pytest.raises(HTTPException) as exc_info:
+        await ai_gen.generate_text_with_ai(
+            ai_gen.AITextGenerateRequest(prompt="Crie um texto educacional"),
+            _user={},
+        )
+    assert exc_info.value.status_code == 504
+    assert "demorou" in exc_info.value.detail
+    assert "internal" not in exc_info.value.detail

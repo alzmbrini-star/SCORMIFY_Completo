@@ -106,6 +106,10 @@ def _friendly_text_generation_error(exc: Exception) -> tuple[int, str]:
             "A chave OpenAI configurada parece inválida. "
             "Verifique OPENAI_API_KEY no ambiente seguro do Render."
         )
+    if isinstance(exc, TimeoutError) or any(fragment in error for fragment in ("timeout", "timed out", "deadline exceeded")):
+        return 504, "O provedor demorou a responder. Não foi possível confirmar a geração; seu rascunho foi mantido."
+    if "model_not_found" in error or ("model" in error and "does not exist" in error):
+        return 503, "O modelo de texto configurado não está disponível para esta conta. Confira a configuração no servidor."
     return 502, (
         "Não foi possível gerar o texto com IA agora. "
         "Tente novamente em alguns instantes."
@@ -121,10 +125,10 @@ async def generate_text_with_ai(
 
     api_key, model = _text_generation_credentials()
     prompt_text = request.prompt.strip()
-    if not prompt_text:
+    if len(prompt_text) < 3:
         raise HTTPException(
             status_code=400,
-            detail="Descreva o texto que deseja gerar.",
+            detail="Descreva o texto que deseja gerar com pelo menos 3 caracteres.",
         )
     if not api_key:
         raise HTTPException(
@@ -164,7 +168,7 @@ Exemplo de resposta formatada:
             api_key=api_key,
             session_id=f"text-gen-{uuid.uuid4()}",
             system_message=system_message
-        ).with_model("openai", model)
+        ).with_model("openai", model).with_params(timeout=45, num_retries=0, max_retries=0)
         
         # Build the prompt
         full_prompt = f"Gere conteúdo formatado sobre: {prompt_text}"
@@ -177,7 +181,7 @@ Exemplo de resposta formatada:
         if not response:
             raise RuntimeError("empty response from OpenAI")
         
-        logger.info(f"AI text generated successfully for prompt: {request.prompt[:50]}...")
+        logger.info("Editor AI text generation completed")
         
         return {
             "success": True,
@@ -194,8 +198,8 @@ Exemplo de resposta formatada:
             detail="A integração de IA não está disponível no servidor.",
         )
     except Exception as e:
-        logger.error(f"AI text generation error: {e}")
         status_code, detail = _friendly_text_generation_error(e)
+        logger.warning("Editor AI text generation failed: %s (status %s)", type(e).__name__, status_code)
         raise HTTPException(status_code=status_code, detail=detail)
 
 

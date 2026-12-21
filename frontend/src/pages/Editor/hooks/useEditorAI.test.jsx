@@ -1,0 +1,109 @@
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import axios from 'axios';
+import {useEditorAI} from './useEditorAI';
+import {authHeaders} from '../../../contexts/AuthContext';
+
+jest.mock('axios',()=>({post:jest.fn()}));
+jest.mock('sonner',()=>({toast:{success:jest.fn(),error:jest.fn(),info:jest.fn()}}));
+jest.mock('../../../utils/apiUrl',()=>({getApiUrl:()=> 'https://backend.test'}));
+jest.mock('../../../contexts/AuthContext',()=>({authHeaders:jest.fn()}));
+jest.mock('../../../utils/htmlUtils',()=>({
+  resolveAssetUrls:html=>html,sanitizeHtmlContent:html=>html,stripDomainFromAssetUrls:html=>html,
+}));
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+let host, root, editor, props;
+const existing = {id:'element-a',type:'html',htmlContent:'<p>Texto original</p>'};
+const slideA = {id:'a',title:'Primeiro',elements:[existing]};
+const slideB = {id:'b',title:'Segundo',elements:[]};
+function Harness() { editor=useEditorAI(props);return null; }
+async function render() { await act(async()=>root.render(<Harness/>)); }
+beforeEach(()=>{
+  host=document.createElement('div');document.body.append(host);root=createRoot(host);
+  axios.post.mockReset();
+  authHeaders.mockReset().mockImplementation(headers=>({...headers, Authorization:'Bearer test'}));
+  props={currentProject:{id:'p',name:'Curso',course:{slides:[slideA,slideB]}},currentSlide:slideA,
+    addElement:jest.fn(),updateElement:jest.fn()};
+});
+afterEach(()=>{act(()=>root.unmount());host.remove();});
+
+test('generates once with session header, no cookies, and no automatic draft replacement',async()=>{
+  await render();
+  await act(async()=>editor.handleEditHtmlElement(existing));
+  let finish;
+  axios.post.mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+  let pending;
+  await act(async()=>{pending=editor.generateTextWithAI('Explique o conceito');});
+  await expect(editor.generateTextWithAI('Explique o conceito')).resolves.toBeNull();
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  const [url,payload,options]=axios.post.mock.calls[0];
+  expect(url).toBe('https://backend.test/api/ai/generate-text');
+  expect(options.headers.Authorization).toBe('Bearer test');
+  expect(options.withCredentials).toBe(false);
+  expect(payload.context).toContain('Primeiro');
+  await act(async()=>{
+    finish({data:{success:true,content:'<p>Nova explicação</p>'}});
+    await expect(pending).resolves.toBe('<p>Nova explicação</p>');
+  });
+  expect(editor.richTextContent).toBe(existing.htmlContent);
+  expect(props.updateElement).not.toHaveBeenCalled();
+});
+
+test('preserves the cookie-only authentication path', async()=>{
+  authHeaders.mockImplementation(headers=>headers);
+  await render();
+  await act(async()=>editor.handleOpenRichText());
+  axios.post.mockResolvedValueOnce({data:{success:true,content:'<p>Resultado</p>'}});
+  await act(async()=>expect(editor.generateTextWithAI('Explique o conceito')).resolves.toBe('<p>Resultado</p>'));
+  expect(axios.post.mock.calls[0][2].withCredentials).toBe(true);
+});
+
+test('saves to the slide where the draft started and suppresses duplicate save',async()=>{
+  await render();
+  await act(async()=>{editor.handleOpenRichText();editor.setRichTextContent('<p>Novo texto</p>');});
+  props={...props,currentSlide:slideB};
+  await render();
+  let finish;
+  props.addElement.mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+  let pending;
+  await act(async()=>{pending=editor.handleAddRichTextToSlide();});
+  await act(async()=>editor.handleAddRichTextToSlide());
+  expect(props.addElement).toHaveBeenCalledTimes(1);
+  expect(props.addElement.mock.calls[0][0]).toBe('a');
+  await act(async()=>{finish();await pending;});
+  expect(editor.showRichTextDialog).toBe(false);
+});
+
+test('a removed block is not recreated and a failed save preserves the draft',async()=>{
+  await render();
+  await act(async()=>editor.handleEditHtmlElement(existing));
+  await act(async()=>editor.setRichTextContent('<p>Revisão</p>'));
+  props={...props,currentProject:{...props.currentProject,course:{slides:[{...slideA,elements:[]},slideB]}}};
+  await render();
+  await act(async()=>editor.handleAddRichTextToSlide());
+  expect(props.addElement).not.toHaveBeenCalled();
+  expect(props.updateElement).not.toHaveBeenCalled();
+  expect(editor.richTextContent).toBe('<p>Revisão</p>');
+  expect(editor.rtfSaveFailed).toBe(true);
+  expect(editor.showRichTextDialog).toBe(true);
+});
+
+test('whole pages are not placed in the visual text editor',async()=>{
+  await render();
+  await act(async()=>editor.handleEditHtmlElement({...existing,htmlContent:'<!doctype html><html><body>Atividade</body></html>'}));
+  expect(editor.showRichTextDialog).toBe(false);
+  expect(props.updateElement).not.toHaveBeenCalled();
+});
+
+test('a rejected update neither closes the dialog nor inserts another element',async()=>{
+  await render();
+  await act(async()=>editor.handleEditHtmlElement(existing));
+  await act(async()=>editor.setRichTextContent('<p>Revisão pronta</p>'));
+  props.updateElement.mockRejectedValueOnce({response:{status:403}});
+  await act(async()=>editor.handleAddRichTextToSlide());
+  expect(props.updateElement).toHaveBeenCalledWith('a','element-a',{htmlContent:'<p>Revisão pronta</p>'});
+  expect(props.addElement).not.toHaveBeenCalled();
+  expect(editor.showRichTextDialog).toBe(true);
+  expect(editor.rtfSaveFailed).toBe(true);
+  expect(editor.richTextContent).toBe('<p>Revisão pronta</p>');
+});

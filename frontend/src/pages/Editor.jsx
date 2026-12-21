@@ -299,7 +299,7 @@ export default function Editor() {
   const {
     showRichTextDialog, setShowRichTextDialog,
     richTextContent, setRichTextContent,
-    richTextGenerating, richTextImageGenerating,
+    richTextGenerating, richTextImageGenerating, richTextSaving,
     editingHtmlElementId, editingHtmlSlideId, rtfSaveFailed,
     generateTextWithAI, generateImageWithAI,
     handleAddRichTextToSlide, handleEditHtmlElement,
@@ -2823,6 +2823,7 @@ export default function Editor() {
           open={showRichTextDialog} onOpenChange={setShowRichTextDialog}
           richTextContent={richTextContent} setRichTextContent={setRichTextContent}
           richTextGenerating={richTextGenerating} richTextImageGenerating={richTextImageGenerating}
+          richTextSaving={richTextSaving} rtfSaveFailed={rtfSaveFailed}
           editingHtmlElementId={editingHtmlElementId}
           generateTextWithAI={generateTextWithAI} generateImageWithAI={generateImageWithAI}
           handleAddRichTextToSlide={handleAddRichTextToSlide} handleCloseRichText={handleCloseRichText}
