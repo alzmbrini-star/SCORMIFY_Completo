@@ -49,6 +49,7 @@ const setValue = (field, value) => {
 const writePrompt = () => act(() => setValue(host.querySelector('[aria-label="Pedido para gerar texto"]'), 'Escreva um exemplo didático.'));
 async function openEditor(onGenerateAI, onChange = jest.fn()) {
   await act(async () => root.render(<RichTextEditor content="<p>Meu rascunho</p>" onGenerateAI={onGenerateAI} onChange={onChange}/>));
+  if (onGenerateAI) act(() => click('Gerar com IA'));
 }
 
 test('previews generated text without replacing the current draft and inserts only after confirmation', async () => {
@@ -61,6 +62,8 @@ test('previews generated text without replacing the current draft and inserts on
   expect(preview().querySelector('h2').textContent).toBe('Exemplo');
   expect(draft().innerHTML).toBe('<p>Meu rascunho</p>');
   expect(change).not.toHaveBeenCalled();
+  act(() => draft().focus());
+  expect(preview()).not.toBeNull();
   act(() => click('Inserir ao final do rascunho'));
   expect(draft().textContent).toBe('Meu rascunhoExemploTexto sugerido.');
   expect(change).toHaveBeenCalledTimes(1);

@@ -32,6 +32,7 @@ def check_rate(owner):
 
 @router.get('/guide')
 async def guide(path:str='',user:dict=Depends(require_auth)):
+    """Read contextual help, including the Editor's text preview and confirmation, without calling AI."""
     return {'topics':[{k:t[k] for k in ('id','title','steps','link')} for t in topics_for(user,path[:180])]}
 
 @router.post('/chat')

@@ -121,7 +121,7 @@ async def generate_text_with_ai(
     request: AITextGenerateRequest,
     _user: dict = Depends(require_auth),
 ):
-    """Generate formatted educational content with the configured OpenAI key."""
+    """Return an HTML text proposal for the Editor without saving the course or retrying the provider."""
 
     api_key, model = _text_generation_credentials()
     prompt_text = request.prompt.strip()

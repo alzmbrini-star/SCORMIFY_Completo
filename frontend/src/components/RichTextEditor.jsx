@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback, useEffect } from 'react';
+import React, { useState, useRef, useCallback, useEffect, useId } from 'react';
 import { getApiUrl } from '../utils/apiUrl';
 import { applyRichTextPixelSize } from '../utils/richTextFontSize';
 import { cleanEditorFragment, hasRichText, validRichTextUrl } from '../utils/richTextSafety';
@@ -893,78 +893,25 @@ export const RichTextEditor = ({
   }, [normalizeLegacyMarkup, insertFragment, scopedSelection]);
 
   const textBusy = isGenerating || aiTextPending;
+  const aiTextPanelId = useId();
   return (
     <div className={`border rounded-lg overflow-hidden bg-slate-900 ${className}`}>
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-0.5 p-2 border-b bg-slate-800/50">
-        {/* AI Generate Button */}
-        <Popover open={showAIPrompt} onOpenChange={open=>open?setShowAIPrompt(true):closeAIText()}>
-          <PopoverTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              type="button"
-              className="gap-1 text-purple-400 hover:text-purple-300 hover:bg-purple-500/20"
-              disabled={textBusy || !onGenerateAI}
-            >
-              {textBusy ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Sparkles className="w-4 h-4" />
-              )}
-              Gerar com IA
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent className="w-80 bg-slate-800 border-slate-700">
-            <div className="space-y-3">
-              <h4 className="font-medium text-sm">Descreva o que deseja gerar</h4>
-              <Textarea
-                value={aiPrompt}
-                onChange={(e) => {setAIPrompt(e.target.value);setAITextError('');setAITextPreview('');}}
-                placeholder="Ex: Crie um texto explicando os benefícios de..."
-                aria-label="Pedido para gerar texto"
-                maxLength={4000}
-                disabled={textBusy}
-                className="bg-slate-900 border-slate-700 min-h-[80px]"
-              />
-              <p className="text-xs text-slate-300">Gerar envia um pedido de texto à IA e pode consumir créditos. Só inserir altera o rascunho.</p>
-              {aiTextError&&<p role="alert" className="text-sm text-red-300">{aiTextError}</p>}
-              {aiTextPreview&&<div className="space-y-2">
-                <p className="text-xs text-slate-300">Prévia do texto gerado</p>
-                <div aria-label="Prévia do texto gerado" className="max-h-52 overflow-auto rounded border p-3 text-sm"
-                  dangerouslySetInnerHTML={{__html:aiTextPreview}} />
-                <Button type="button" onClick={insertAIText}>Inserir ao final do rascunho</Button>
-              </div>}
-              <div className="flex gap-2">
-                <Button
-                  onClick={handleAIGenerate}
-                  disabled={aiPrompt.trim().length<3 || textBusy || Boolean(aiTextPreview)}
-                  type="button"
-                  className="flex-1 bg-purple-600 hover:bg-purple-700"
-                >
-                  {textBusy ? (
-                    <>
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                      Gerando...
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-4 h-4 mr-2" />
-                      Gerar
-                    </>
-                  )}
-                </Button>
-                <Button
-                  variant="ghost"
-                  type="button"
-                  onClick={closeAIText}
-                >
-                  Fechar
-                </Button>
-              </div>
-            </div>
-          </PopoverContent>
-        </Popover>
+        {/* Keep the panel within the modal so focus changes cannot discard a proposal. */}
+        <Button
+          variant="ghost"
+          size="sm"
+          type="button"
+          className="gap-1 text-purple-400 hover:text-purple-300 hover:bg-purple-500/20"
+          disabled={!onGenerateAI}
+          aria-expanded={showAIPrompt}
+          aria-controls={showAIPrompt ? aiTextPanelId : undefined}
+          onClick={showAIPrompt ? closeAIText : () => setShowAIPrompt(true)}
+        >
+          {textBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+          Gerar com IA
+        </Button>
 
         {/* AI Image Generate Button */}
         <Popover open={showAIImagePrompt} onOpenChange={(open) => {
@@ -1499,6 +1446,38 @@ export const RichTextEditor = ({
           </PopoverContent>
         </Popover>
       </div>
+
+      {showAIPrompt && (
+        <section id={aiTextPanelId} aria-label="Geração de texto com IA" className="space-y-3 border-b border-slate-700 bg-slate-800 p-4">
+          <h4 className="font-medium text-sm">Descreva o que deseja gerar</h4>
+          <Textarea
+            value={aiPrompt}
+            onChange={(e) => {setAIPrompt(e.target.value);setAITextError('');setAITextPreview('');}}
+            placeholder="Ex: Crie um texto explicando os benefícios de..."
+            aria-label="Pedido para gerar texto"
+            maxLength={4000}
+            disabled={textBusy}
+            className="bg-slate-900 border-slate-700 min-h-[80px]"
+          />
+          <p className="text-xs text-slate-300">Gerar envia um pedido de texto à IA e pode consumir créditos. Só inserir altera o rascunho.</p>
+          {textBusy && <p role="status" className="text-xs text-slate-300">Gerando proposta de texto…</p>}
+          {aiTextError && <p role="alert" className="text-sm text-red-300">{aiTextError}</p>}
+          {aiTextPreview && <div className="space-y-2">
+            <p className="text-xs text-slate-300">Prévia do texto gerado</p>
+            <div aria-label="Prévia do texto gerado" className="max-h-52 overflow-auto rounded border p-3 text-sm"
+              dangerouslySetInnerHTML={{__html:aiTextPreview}} />
+            <Button type="button" onClick={insertAIText}>Inserir ao final do rascunho</Button>
+          </div>}
+          <div className="flex gap-2">
+            <Button onClick={handleAIGenerate} disabled={aiPrompt.trim().length < 3 || textBusy || Boolean(aiTextPreview)}
+              type="button" className="bg-purple-600 hover:bg-purple-700">
+              {textBusy ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Sparkles className="w-4 h-4 mr-2" />}
+              {textBusy ? 'Gerando…' : 'Gerar'}
+            </Button>
+            <Button variant="ghost" type="button" onClick={closeAIText}>Fechar</Button>
+          </div>
+        </section>
+      )}
 
       {fontSizeNotice&&<p role="status" className="px-4 py-2 text-xs text-amber-300">{fontSizeNotice}</p>}
       {toolbarNotice&&<p role="alert" className="px-4 py-2 text-xs text-amber-300">{toolbarNotice}</p>}
