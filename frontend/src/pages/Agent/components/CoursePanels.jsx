@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { getApiUrl } from '../../../utils/apiUrl';
+import { HeygenAvatarThumbnail } from '../../../components/HeygenAvatarThumbnail';
 import { authHeaders } from '../../../contexts/AuthContext';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
@@ -18,7 +19,7 @@ import {
   GraduationCap, Clock, BarChart3, Lightbulb, ChevronRight,
   X, MessageSquare, PanelRightOpen, PanelRightClose,
   Pencil, Plus, Shield, Wrench, Heart, HardHat, TrendingUp, Users,
-  AlertTriangle, Star, Zap, Image, Video, UserCircle, Eye,
+  AlertTriangle, Star, Zap, Image, Video, Eye,
   Palette, Droplets, ImagePlus, UploadCloud,
   ChevronDown, ChevronUp, RefreshCw, Monitor, Rocket, BookMarked,
   PaintBucket, Target, Code, ExternalLink, BookOpenCheck, Volume2, Type,
@@ -56,13 +57,8 @@ function AvatarPreviewCard({ avatar, ...props }) {
             data-testid="avatar-preview-video"
           />
         ) : (
-          <img
-            src={avatar.preview_image_url}
-            alt={avatar.avatar_name}
-            className="w-full h-40 object-cover"
-            onError={(e) => { e.target.style.display = 'none'; }}
-            data-testid="avatar-preview-image"
-          />
+          <HeygenAvatarThumbnail avatar={avatar} recover
+            className="w-full h-40 object-cover" testId="avatar-preview-image" />
         )}
         {/* Toggle video/image button */}
         {avatar.preview_video_url && (
@@ -615,13 +611,7 @@ export function CourseReviewPanel({ course, analysis, analysisError, onRetryAnal
                               }`}
                               data-testid={`avatar-option-${a.avatar_id}`}
                             >
-                              {a.preview_image_url ? (
-                                <img src={a.preview_image_url} alt={a.avatar_name} className="w-full h-20 object-cover" />
-                              ) : (
-                                <div className="w-full h-20 bg-slate-800 flex items-center justify-center">
-                                  <UserCircle className="w-8 h-8 text-slate-600" />
-                                </div>
-                              )}
+                              <HeygenAvatarThumbnail avatar={a} className="w-full h-20 object-cover" />
                               <p className="text-[9px] text-center truncate px-1 py-0.5 bg-slate-900/80">{a.avatar_name}</p>
                               {defaultAvatarId === a.avatar_id && (
                                 <div className="absolute top-1 right-1 bg-violet-500 rounded-full p-0.5">

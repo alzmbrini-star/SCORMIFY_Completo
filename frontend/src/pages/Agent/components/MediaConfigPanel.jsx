@@ -3,6 +3,7 @@ import MediaAssessmentOptions, {assessmentMediaSummary} from './MediaAssessmentO
 import RemainingCostCard from './RemainingCostCard';
 import DidacticMediaPanel from './DidacticMediaPanel';
 import {AstryxAppearanceButton} from '../../../components/AstryxAppearanceDialog';
+import { HeygenAvatarThumbnail } from '../../../components/HeygenAvatarThumbnail';
 import { getApiUrl } from '../../../utils/apiUrl';
 import { authHeaders } from '../../../contexts/AuthContext';
 import { Button } from '../../../components/ui/button';
@@ -1161,13 +1162,8 @@ export default function MediaConfigPanel({ storyboard, mediaConfig, setMediaConf
                       }`}
                       data-testid={`heygen-avatar-${av.avatar_id}`}
                     >
-                      {av.preview_image_url ? (
-                        <img src={av.preview_image_url} alt={av.avatar_name} className="w-full h-16 object-cover" />
-                      ) : (
-                        <div className="w-full h-16 bg-slate-800 flex items-center justify-center">
-                          <UserCircle className="w-6 h-6 text-slate-600" />
-                        </div>
-                      )}
+                      <HeygenAvatarThumbnail avatar={av} recover={heygenConfig.avatarId === av.avatar_id}
+                        className="w-full h-16 object-cover" />
                       <p className="text-[9px] text-center text-slate-400 truncate px-1 py-0.5">{av.avatar_name}</p>
                     </button>
                   ))}

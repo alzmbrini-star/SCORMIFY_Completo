@@ -1,10 +1,11 @@
 import React from 'react';
+import { HeygenAvatarThumbnail } from '../../../components/HeygenAvatarThumbnail';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '../../../components/ui/dialog';
 import { Button } from '../../../components/ui/button';
 import {
-  Loader2, Check, X, Play, ArrowRight, AlertTriangle, Sparkles, User, Presentation,
+  Loader2, Check, X, Play, ArrowRight, AlertTriangle, Sparkles, Presentation,
 } from 'lucide-react';
 
 export function SlideVideoDialog({
@@ -85,11 +86,8 @@ export function SlideVideoDialog({
                         onClick={() => setHeygenConfig(prev => ({ ...prev, avatarId: a.avatar_id }))}
                         className={`group relative rounded-lg overflow-hidden border-2 transition-all aspect-[3/4] ${heygenConfig.avatarId === a.avatar_id ? 'border-amber-500 ring-2 ring-amber-500/30 scale-[1.02]' : 'border-transparent hover:border-amber-500/40'}`}
                         data-testid={`avatar-card-${a.avatar_id}`}>
-                        {a.preview_image_url ? (
-                          <img src={a.preview_image_url} alt={a.avatar_name} className="w-full h-full object-cover" loading="lazy" />
-                        ) : (
-                          <div className="w-full h-full bg-muted flex items-center justify-center"><User className="w-6 h-6 text-muted-foreground" /></div>
-                        )}
+                        <HeygenAvatarThumbnail avatar={a} recover={heygenConfig.avatarId === a.avatar_id}
+                          className="w-full h-full object-cover" />
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-1.5">
                           <p className="text-[9px] text-white font-medium truncate leading-tight">{a.avatar_name}</p>
                           <p className="text-[8px] text-white/60">{a.gender === 'male' ? 'M' : 'F'}</p>

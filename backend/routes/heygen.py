@@ -1,5 +1,5 @@
 """HeyGen avatar video generation routes"""
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
 from typing import Optional, List, Dict, Any
@@ -11,19 +11,21 @@ import uuid
 import json
 import logging
 from services.heygen_api import request as heygen_v3_request
+from services.heygen_avatar_previews import AvatarPreviewLookup
 
 from routes.deps import (
     db, now_utc, HEYGEN_API_KEY, HEYGEN_BASE_URL, HEYGEN_HEADERS,
     heygen_credits_cache, heygen_avatars_cache, heygen_sse_subscribers,
     PROJECTS_DIR, STORAGE_DIR, get_project_by_id
 )
-from routes.auth import require_agent_access, get_current_user
+from routes.auth import require_agent_access, get_current_user, require_auth
 import base64
 import re
 
 logger = logging.getLogger("server")
 
 router = APIRouter(tags=["HeyGen"])
+_avatar_preview_lookup = AvatarPreviewLookup()
 
 
 @router.post('/heygen/video-quiz/build')
@@ -325,6 +327,25 @@ async def list_heygen_avatars(limit: int = 200, gender: Optional[str] = None, fo
         "cached": cached_avatars is not None and not force_refresh,
         "stale": served_stale,
     }
+
+@router.get("/heygen/avatars/{avatar_id}/thumbnail", dependencies=[Depends(require_auth)])
+async def refresh_heygen_avatar_thumbnail(avatar_id: str, response: Response):
+    """Refresh the selected catalog look's thumbnail URL without generating media."""
+    response.headers["Cache-Control"] = "private, no-store"
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,255}", avatar_id):
+        raise HTTPException(status_code=404, detail="Avatar fora do catálogo.")
+    avatar = next((
+        item for item in (heygen_avatars_cache.get("data") or [])
+        if item.get("avatar_id") == avatar_id
+    ), None)
+    if avatar is None:
+        raise HTTPException(status_code=404, detail="Avatar fora do catálogo.")
+    original = avatar.get("preview_image_url")
+    preview = await _avatar_preview_lookup.refresh(
+        HEYGEN_BASE_URL, HEYGEN_HEADERS, avatar_id, original if isinstance(original, str) else None
+    ) if HEYGEN_API_KEY else None
+    return {"preview_image_url": preview}
+
 
 @router.get("/heygen/voices")
 async def list_heygen_voices(language: Optional[str] = None, gender: Optional[str] = None):

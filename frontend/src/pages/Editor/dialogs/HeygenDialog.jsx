@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { HeygemPanel } from '../../../components/HeygemPanel';
+import { HeygenAvatarThumbnail } from '../../../components/HeygenAvatarThumbnail';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from '../../../components/ui/dialog';
@@ -91,19 +92,26 @@ export function HeygenDialog({
               </div>
               <div className="grid grid-cols-4 gap-2 max-h-48 overflow-y-auto p-2 border rounded-lg">
                 {heygenAvatars.map((avatar) => (
-                  <div key={avatar.avatar_id}
+                  <button type="button" key={avatar.avatar_id}
+                    aria-pressed={heygenConfig.avatarId === avatar.avatar_id}
                     className={`cursor-pointer rounded-lg overflow-hidden border-2 transition-all ${heygenConfig.avatarId === avatar.avatar_id ? 'border-purple-500 ring-2 ring-purple-500/30' : 'border-transparent hover:border-gray-300'}`}
                     onClick={() => setHeygenConfig({ ...heygenConfig, avatarId: avatar.avatar_id })}>
                     <div className="relative">
-                      <img src={avatar.preview_image_url} alt={avatar.avatar_name} className="w-full aspect-square object-cover" />
+                      <HeygenAvatarThumbnail avatar={avatar} recover={heygenConfig.avatarId === avatar.avatar_id}
+                        className="w-full aspect-square object-cover" />
                       <span className="absolute top-1 right-1 text-xs bg-black/50 px-1 rounded">{avatar.gender === 'male' ? '♂' : avatar.gender === 'female' ? '♀' : ''}</span>
                     </div>
                     <div className="text-xs text-center py-1 truncate px-1">{avatar.avatar_name}</div>
-                  </div>
+                  </button>
                 ))}
                 {heygenAvatars.length === 0 && <div className="col-span-4 text-center py-8 text-muted-foreground">Nenhum avatar disponível. Verifique sua API Key.</div>}
               </div>
               <div className="text-xs text-muted-foreground mt-1">{heygenAvatars.length} avatares disponíveis</div>
+              {heygenAvatars.length > 0 && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  Se a foto não carregar, selecione o avatar pelo nome. O Editor consulta a miniatura atual na HeyGen, sem gerar vídeo.
+                </p>
+              )}
             </div>
 
             {/* Voice Selection */}
