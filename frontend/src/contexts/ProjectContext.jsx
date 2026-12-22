@@ -90,16 +90,15 @@ export const ProjectProvider = ({ children }) => {
   const updateProject = useCallback(async (projectId, data) => {
     try {
       const response = await axios.put(`${API_URL}/projects/${projectId}`, data);
-      setProjects(prev => prev.map(p => p.id === projectId ? response.data : p));
-      if (currentProject?.id === projectId) {
-        setCurrentProject(response.data);
-      }
+      // The PUT response is an acknowledgement, not the project card.
+      // Reload its authoritative update time and thumbnail from the catalogue.
+      await fetchProjects();
       return response.data;
     } catch (err) {
       setError(err.message);
       throw err;
     }
-  }, [currentProject]);
+  }, [fetchProjects]);
 
   const deleteProject = useCallback(async (projectId) => {
     try {

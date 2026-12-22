@@ -4,6 +4,7 @@ import { useProject } from '../contexts/ProjectContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
 import { getApiUrl } from '../utils/apiUrl';
+import { compareProjectsByActivity, projectDateMs } from '../utils/projectRecency';
 import CourseCoverPreview from '../components/CourseCoverPreview';
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
@@ -57,17 +58,6 @@ import {
 } from 'lucide-react';
 import axios from 'axios';
 import useCreatorHelpNavigation from '../hooks/useCreatorHelpNavigation';
-
-// Pure helper to parse an ISO date string into a millisecond timestamp.
-// Lives outside the component so `useMemo` filter logic stays pure under
-// strict hooks/purity lint rules. Returns 0 for invalid/empty input —
-// callers compare `>= cutoff`, so 0 just excludes the project from
-// recency filters (legacy/seed data without createdAt).
-const isoToMs = (iso) => {
-  if (!iso) return 0;
-  const n = Date.parse(iso);
-  return Number.isFinite(n) ? n : 0;
-};
 
 export default function Dashboard() {
   const navigate = useNavigate();
@@ -165,16 +155,9 @@ export default function Dashboard() {
       }
     }
     if (cutoffMs > 0) {
-      list = list.filter(p => isoToMs(p.createdAt || p.updatedAt) >= cutoffMs);
+      list = list.filter(p => projectDateMs(p.createdAt || p.updatedAt) >= cutoffMs);
     }
-    // Always sort by most recent first when a recency filter is on, so the
-    // "criados recentemente" view feels right.
-    list.sort((a, b) => {
-      const ta = new Date(a.createdAt || a.updatedAt || 0).getTime();
-      const tb = new Date(b.createdAt || b.updatedAt || 0).getTime();
-      return tb - ta;
-    });
-    return list;
+    return list.sort(compareProjectsByActivity);
   }, [projects, isSuperAdmin, filterCompanyId, cutoffMs, searchQuery]);
 
   useEffect(() => {
@@ -510,7 +493,10 @@ export default function Dashboard() {
 
         {/* Projects Grid */}
         <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <h3 className="text-xl font-semibold">Your Projects</h3>
+          <div>
+            <h3 className="text-xl font-semibold">Your Projects</h3>
+            <p className="text-xs text-muted-foreground mt-1">Últimos atualizados primeiro</p>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             {/* Search by project name — available to all roles. */}
             <div className="relative" data-testid="dashboard-search-wrapper">
@@ -698,7 +684,7 @@ export default function Dashboard() {
                   </div>
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     <Clock className="w-3 h-3" />
-                    <span>{formatDate(project.updatedAt || project.createdAt)}</span>
+                    <span title="Última atualização">{formatDate(projectDateMs(project.updatedAt) || projectDateMs(project.createdAt))}</span>
                     <span className={`ml-auto px-2 py-0.5 rounded text-xs ${
                       project.status === 'ready' ? 'bg-green-500/20 text-green-500' :
                       project.status === 'processing' ? 'bg-yellow-500/20 text-yellow-500' :

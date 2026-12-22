@@ -401,7 +401,7 @@ async def astryx_create(data: AstryxCreate, user: dict = Depends(require_auth)):
 
 @router.get("/projects", response_model=List[dict])
 async def list_projects(user: dict = Depends(require_auth)):
-    """List projects visible to the current user.
+    """List projects visible to the current user, most recently updated first.
 
     - super_admin: sees ALL projects (including legacy ones without companyId)
     - any other role (company_admin, editor, aprovador, ...): sees only
@@ -421,8 +421,6 @@ async def list_projects(user: dict = Depends(require_auth)):
             return []
         pipeline.append({"$match": {"companyId": user_company}})
     pipeline.extend([
-        {"$sort": {"createdAt": -1}},
-        {"$limit": 500},
         {"$project": {
             "_id": 0,
             "id": 1,
@@ -432,6 +430,12 @@ async def list_projects(user: dict = Depends(require_auth)):
             "tags": 1,
             "createdAt": 1,
             "updatedAt": 1,
+            # Normalize both older BSON dates and ISO timestamps. Legacy records
+            # without a valid update timestamp use their creation timestamp.
+            "_dashboardActivityAt": {"$ifNull": [
+                {"$convert": {"input": "$updatedAt", "to": "date", "onError": None, "onNull": None}},
+                {"$convert": {"input": "$createdAt", "to": "date", "onError": None, "onNull": None}},
+            ]},
             "userId": 1,
             "companyId": 1,
             "source": 1,
@@ -450,6 +454,9 @@ async def list_projects(user: dict = Depends(require_auth)):
                 "slidesCount": {"$size": {"$ifNull": ["$course.slides", []]}},
             },
         }},
+        {"$sort": {"_dashboardActivityAt": -1, "id": 1}},
+        {"$limit": 500},
+        {"$project": {"_dashboardActivityAt": 0}},
     ])
     projects = await db.projects.aggregate(pipeline).to_list(500)
     return projects
