@@ -54,6 +54,7 @@ def scoped(s, keys):
     config['modules']=len(selected);config['simulatorObjectImages']=False
     # Index-based full-course layout approvals must never target another pilot slide.
     config.pop('slideLayouts',None)
+    config.pop('astryxLayoutGradients',None)
     for field in ('narrationSlides','selectedSlideIndices'):config.pop(field,None)
     title='PILOTO · '+str(config.get('title') or s['structure'].get('courseTitle') or s['structure'].get('title') or 'Curso')
     config['title']=title
@@ -105,7 +106,7 @@ def provisional_media(s, flat, exchange, rates):
     config=s.get('config') or {}
     if config.get('contentMode','create')!='create':
         raise ValueError('HQ: a projeção exige criação de curso novo, sem reescrever originais protegidos.')
-    if config.get('slideLayouts') or config.get('lessonBlockSuggestions'):
+    if config.get('slideLayouts') or config.get('astryxLayoutGradients') or config.get('lessonBlockSuggestions'):
         raise ValueError('HQ: desative layouts alternativos e pequenos blocos antes de revisar o piloto.')
     from services.comic_course import options
     options(config)

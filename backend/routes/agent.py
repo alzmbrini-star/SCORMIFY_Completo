@@ -112,6 +112,8 @@ class GenerateHtmlRequest(BaseModel):
 
 from services.astryx_appearance import Appearance as AstryxAppearance
 from services.slide_layouts import LayoutRequest,Layout
+from services.agent_astryx_suggestions import SuggestionRequest
+from services.astryx_gradients import Gradient
 from services.comic_course import Options as ComicOptions
 
 class AgentConfigUpdate(BaseModel):
@@ -150,6 +152,7 @@ class AgentConfigUpdate(BaseModel):
     description: Optional[str] = None
     astryxAppearance: AstryxAppearance = Field(default_factory=AstryxAppearance)
     slideLayouts: dict[str,Layout] = Field(default_factory=dict)
+    astryxLayoutGradients: dict[str,Gradient] = Field(default_factory=dict)
 
 class AgentChatMessage(BaseModel):
     message: str
@@ -1079,6 +1082,36 @@ async def agent_slide_layouts(session_id:str,action:str,data:LayoutRequest,user:
     stored=await db.agent_sessions.update_one({'id':session_id,'storyboard':session['storyboard'],'config':session.get('config')},{'$set':{'config':config,'slideLayoutApproval':{'revision':agent_token(approved)},'updatedAt':datetime.now(timezone.utc).isoformat()}})
     if stored.matched_count!=1:raise HTTPException(409,'A versão mudou; nenhuma configuração foi sobrescrita.')
     return {'changed':result['eligible'],'config':config,'message':'Layouts confirmados para a próxima geração. Nenhuma mídia ou curso foi gerado.'}
+
+@router.post('/agent/sessions/{session_id}/astryx-layout-suggestions/{action}')
+async def agent_astryx_layout_suggestions(session_id:str,action:str,data:SuggestionRequest,
+                                          user:dict=Depends(require_agent_access),request:Request=None):
+    from services.agent_astryx_suggestions import review,approved_config,snapshot_guard,StaleReview
+    from routes.export import _get_external_url
+
+    if action not in ('preview','confirm'):raise HTTPException(404,'Ação inválida.')
+    session=await _owned_diagnostic_session(session_id,user)
+    if session.get('step') in ('generating_course','generating_media'):
+        raise HTTPException(409,'Aguarde a tarefa em andamento antes de rever os layouts.')
+    if action=='confirm' and (not data.confirm or not data.fingerprint or data.choices is None or data.gradients is None or not data.revision):
+        raise HTTPException(409,'Revise e confirme as escolhas da prévia.')
+    try:
+        result,plan=await asyncio.to_thread(review,session,data,_get_external_url(request),render=action=='preview')
+    except StaleReview as exc:raise HTTPException(409,str(exc))
+    except ValueError as exc:raise HTTPException(422,str(exc))
+    if action=='preview':return result
+    if not result['canConfirm'] or data.fingerprint!=result['fingerprint']:
+        raise HTTPException(409,'A seleção mudou. Prepare e confirme a nova prévia.')
+    config,approval=approved_config(session,*plan)
+    guard={'id':session_id,'userId':user['user_id'],**snapshot_guard(session)}
+    updated=await db.agent_sessions.update_one(guard,{'$set':{
+        'config':config,'slideLayoutApproval':approval,'updatedAt':datetime.now(timezone.utc).isoformat(),
+    }})
+    if updated.matched_count!=1:
+        raise HTTPException(409,'O rascunho mudou. Nenhuma escolha foi salva; prepare novas sugestões.')
+    return {'config':config,'count':result['layoutCount'],
+            'message':'Escolhas salvas no rascunho. Nenhum curso ou mídia foi gerado.'}
+
 
 @router.post('/agent/sessions/{session_id}/practice-pause-approval')
 async def approve_practice_pauses(session_id:str,data:dict,user:dict=Depends(require_agent_access)):
@@ -2506,7 +2539,7 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
     from services.comic_course import check_approval as check_comic_approval
     try:check_comic_approval(s, replace=mode=='replace')
     except ValueError as exc:raise HTTPException(409,str(exc))
-    if replace_project_id and (s.get('config') or {}).get('slideLayouts'):
+    if replace_project_id and any((s.get('config') or {}).get(key) for key in ('slideLayouts','astryxLayoutGradients')):
         raise HTTPException(409,'Layouts confirmados no Agente criam somente um curso novo. Use a prévia no Editor para cursos existentes.')
     if replace_project_id and (s.get('config') or {}).get('practicePauses') is True:
         raise HTTPException(409,'Pausas para praticar criam somente novos cursos, sem substituir os existentes.')

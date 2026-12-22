@@ -43,6 +43,18 @@ def build_cover(slide,palette,course_title,modules,image_url=None):
     return elements
 
 
+def journey_modules(slides):
+    return list(dict.fromkeys(slide['moduleName'] for slide in slides if slide.get('moduleName')))
+
+
+def needs_journey(slides,modules):
+    """The existing automatic module map, both in review and course assembly."""
+    import re
+    return bool(slides and (slides[0].get('contentType') or slides[0].get('type'))=='title'
+                and modules and not any(re.search(r'jornada de aprendizagem|trilha do curso',str(s.get('title','')),re.I)
+                                        for s in slides[1:]))
+
+
 def build_journey(modules,palette):
     from models import generate_id
     if palette.get('astryxDesign'):

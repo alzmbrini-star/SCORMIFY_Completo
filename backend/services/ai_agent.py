@@ -3807,13 +3807,8 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
         palette['astryxFontScale'] = font_scale
 
     # Collect module names for title slide
-    module_names = []
-    seen_modules = set()
-    for sb_slide in slides_data:
-        mn = sb_slide.get("moduleName", "")
-        if mn and mn not in seen_modules:
-            module_names.append(mn)
-            seen_modules.add(mn)
+    from services.course_cover import journey_modules
+    module_names = journey_modules(slides_data)
 
     # Pre-generate media for content slides based on media_config
     slide_media = {}  # i -> {"type": "image"/"video"/"none", "url": "...", "video_info": {...}}
@@ -4581,10 +4576,12 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
             if item.get('slideId') in positions:item['slideIndex']=positions[item['slideId']]
 
     # Insert only after source-indexed media/narration work, then remap queues.
-    import re as _cover_re
-    if project_slides and project_slides[0].get('contentType')=='title' and module_names and not any(_cover_re.search(r'jornada de aprendizagem|trilha do curso',str(s.get('title','')),_cover_re.I) for s in project_slides[1:]):
-        from services.course_cover import build_journey
-        project_slides.insert(1,build_journey(module_names,base_palette))
+    from services.course_cover import build_journey,needs_journey
+    journey_slide_id=None
+    if needs_journey(project_slides,module_names):
+        journey_slide=build_journey(module_names,base_palette)
+        journey_slide_id=journey_slide['id']
+        project_slides.insert(1,journey_slide)
         for queue in (heygen_pending,kling_pending,narration_pending):
             for item in queue:
                 if isinstance(item.get('slideIndex'),int) and item['slideIndex']>=1:item['slideIndex']+=1
@@ -4634,9 +4631,10 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
     if config.get('lessonBlockSuggestions') is True:
         from services.agent_block_motion import apply_to_course
         project_slides=apply_to_course(project_slides,block_source_indices,lesson_block_plan)
-    if config.get('slideLayouts'):
+    if config.get('slideLayouts') or config.get('astryxLayoutGradients'):
         from services.slide_layouts import apply_agent
-        project_slides=apply_agent(project_slides,block_source_indices,config['slideLayouts'])
+        layout_indices={**block_source_indices,**({journey_slide_id:'journey'} if journey_slide_id else {})}
+        project_slides=apply_agent(project_slides,layout_indices,config.get('slideLayouts') or {},config.get('astryxLayoutGradients'))
     if config.get('practicePauses') is True:
         from services.practice_pauses import apply as apply_practice
         project_slides=apply_practice(project_slides,block_source_indices,practice_pause_plan,project_id or session_id)

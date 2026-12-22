@@ -5,7 +5,7 @@ from pydantic import BaseModel,ConfigDict,Field
 from services.astryx_compositions import COMPOSITIONS,compatibility as astryx_compatibility,styles as astryx_styles
 
 Layout=Literal['auto','split','visual','banner','cards','cover','reading',
-               'astryx-editorial','astryx-diagram','astryx-comparison']
+               'astryx-editorial','astryx-diagram','astryx-comparison','astryx-journey','astryx-example']
 CATALOG=[{'id':key,'name':name,'description':description} for key,name,description in [
  ('auto','Variado automático','Alterna composições compatíveis; sem imagem usa cartões ou leitura.'),
  ('split','Texto à esquerda','Texto à esquerda e imagem à direita.'),
@@ -201,12 +201,29 @@ def agent_token(session):
     return hashlib.sha256(json.dumps({'storyboard':session.get('storyboard'),'config':session.get('config')},sort_keys=True,default=str).encode()).hexdigest()
 
 def check_agent_approval(session):
-    options=(session.get('config') or {}).get('slideLayouts') or {}
+    config=session.get('config') or {}
+    options=config.get('slideLayouts') or config.get('astryxLayoutGradients') or {}
     if options and (session.get('slideLayoutApproval') or {}).get('revision')!=agent_token(session):raise ValueError('O Storyboard ou a configuração mudou. Revise e confirme os layouts novamente antes de gerar.')
 
-def apply_agent(slides,indices,options):
+def apply_agent_gradient(slide,gradient):
+    from services.astryx_gradients import PALETTES,decorate
+    if gradient not in PALETTES or not eligible(slide)[0]:return slide
+    elements=slide.get('elements') or []
+    if len(elements)!=1 or elements[0].get('type')!='html':return slide
+    raw,encoded=unpack(elements[0].get('htmlContent') or '')
+    if 'data-astryx-lesson=' not in raw:return slide
+    target=copy.deepcopy(slide)
+    html=decorate(raw,gradient)
+    target['elements'][0]['htmlContent']='__B64__:'+base64.b64encode(html.encode()).decode() if encoded else html
+    return target
+
+
+def apply_agent(slides,indices,options,gradients=None):
     result=[]
     for slide in slides:
-        selected=options.get(str(indices.get(slide.get('id'))))
-        result.append(transform(slide,selected,indices.get(slide.get('id'),0))[0] if selected else slide)
+        index=indices.get(slide.get('id'))
+        selected=options.get(str(index))
+        revised=transform(slide,selected,index if isinstance(index,int) else 0)[0] if selected else slide
+        gradient=(gradients or {}).get(str(index))
+        result.append(apply_agent_gradient(revised,gradient) if gradient else revised)
     return result

@@ -207,7 +207,7 @@ def specifications(storyboard, config):
         return {}
     if config.get('contentMode', 'create') != 'create':
         raise ValueError('HQ: disponível para novos cursos; não reescreve o material do Modo Fiel ou da Estruturação Didática.')
-    if config.get('slideLayouts') or config.get('lessonBlockSuggestions'):
+    if config.get('slideLayouts') or config.get('astryxLayoutGradients') or config.get('lessonBlockSuggestions'):
         raise ValueError('HQ: desative layouts alternativos e pequenos blocos antes de confirmar os quadrinhos.')
     result = {}
     for index, slide in enumerate(storyboard.get('slides') or []):
