@@ -97,7 +97,7 @@ export function HeygenDialog({
                     className={`cursor-pointer rounded-lg overflow-hidden border-2 transition-all ${heygenConfig.avatarId === avatar.avatar_id ? 'border-purple-500 ring-2 ring-purple-500/30' : 'border-transparent hover:border-gray-300'}`}
                     onClick={() => setHeygenConfig({ ...heygenConfig, avatarId: avatar.avatar_id })}>
                     <div className="relative">
-                      <HeygenAvatarThumbnail avatar={avatar} recover={heygenConfig.avatarId === avatar.avatar_id}
+                      <HeygenAvatarThumbnail avatar={avatar} recoverWhenVisible recover={heygenConfig.avatarId === avatar.avatar_id}
                         className="w-full aspect-square object-cover" />
                       <span className="absolute top-1 right-1 text-xs bg-black/50 px-1 rounded">{avatar.gender === 'male' ? '♂' : avatar.gender === 'female' ? '♀' : ''}</span>
                     </div>
@@ -109,7 +109,7 @@ export function HeygenDialog({
               <div className="text-xs text-muted-foreground mt-1">{heygenAvatars.length} avatares disponíveis</div>
               {heygenAvatars.length > 0 && (
                 <p className="text-xs text-muted-foreground mt-1">
-                  Se a foto não carregar, selecione o avatar pelo nome. O Editor consulta a miniatura atual na HeyGen, sem gerar vídeo.
+                  O Editor busca as fotos dos avatares visíveis enquanto você rola a lista, sem gerar vídeo. Se uma foto não estiver disponível, use o nome para selecionar o avatar.
                 </p>
               )}
             </div>

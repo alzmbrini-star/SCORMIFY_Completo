@@ -14,6 +14,7 @@ const avatar = {
 const replacement = 'https://files.heygen.ai/avatar/updated.webp?fresh=1';
 let container;
 let root;
+const originalObserver = global.IntersectionObserver;
 
 beforeEach(() => {
   authFetch.mockReset();
@@ -25,6 +26,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  global.IntersectionObserver = originalObserver;
 });
 
 const render = (props = {}) => act(async () => root.render(
@@ -61,4 +63,53 @@ test('missing image or an unchanged provider URL leaves a labeled fallback', asy
   await render({ avatar: { ...avatar, preview_image_url: null } });
   expect(container.textContent).toContain('Miniatura indisponível');
   expect(authFetch).toHaveBeenCalledTimes(1);
+});
+
+function trackVisibility() {
+  const observers = [];
+  global.IntersectionObserver = class {
+    constructor(callback) {
+      this.update = fraction => callback([{
+        isIntersecting: fraction > 0, intersectionRatio: fraction,
+      }]);
+      observers.push(this);
+    }
+    observe() {}
+    disconnect() {}
+  };
+  return observers;
+}
+
+test('a visible broken thumbnail can load without selecting the avatar', async () => {
+  const observers = trackVisibility();
+  authFetch.mockResolvedValue({ ok: true, json: async () => ({ preview_image_url: replacement }) });
+  await render({ recoverWhenVisible: true });
+  expect(observers).toHaveLength(0);
+  await failImage();
+  expect(observers).toHaveLength(1);
+  await act(async () => observers[0].update(0.10));
+  expect(authFetch).not.toHaveBeenCalled();
+  await act(async () => observers[0].update(1));
+  expect(authFetch).toHaveBeenCalledTimes(1);
+  expect(container.querySelector('img').src).toBe(replacement);
+});
+
+test('only two thumbnail lookups run at once and queued offscreen cards are skipped', async () => {
+  const observers = trackVisibility();
+  const resolvers = [];
+  authFetch.mockImplementation(() => new Promise(resolve => resolvers.push(resolve)));
+  await act(async () => root.render([0, 1, 2, 3].map(i => (
+    <HeygenAvatarThumbnail key={i} recoverWhenVisible
+      avatar={{ ...avatar, avatar_id: `look-${i}`, preview_image_url: null }} />
+  ))));
+  expect(authFetch).not.toHaveBeenCalled();
+
+  await act(async () => observers.forEach(observer => observer.update(1)));
+  expect(authFetch).toHaveBeenCalledTimes(2);
+  await act(async () => observers[2].update(0));
+  await act(async () => resolvers[0]({ ok: false }));
+  expect(authFetch).toHaveBeenCalledTimes(3);
+  expect(authFetch.mock.calls[2][0]).toMatch(/\/look-3\/thumbnail$/);
+  await act(async () => resolvers.slice(1).forEach(resolve => resolve({ ok: false })));
+  expect(authFetch).toHaveBeenCalledTimes(3);
 });
