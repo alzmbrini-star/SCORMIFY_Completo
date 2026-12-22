@@ -16,8 +16,9 @@ import ImageShadowControls from '../../../components/editor/ImageShadowControls'
 import TimelineEffects from '../../../components/editor/TimelineEffects';
 import DurationControl from '../../../components/editor/DurationControl';
 import AssessmentBankImages from '../../../components/assessment/AssessmentBankImages';
+import { needsHtmlEditor } from '../../../utils/richTextSafety';
 
-export function ElementProperties({ element, onUpdate, slideWidth = 960, slideHeight = 540, slideDuration = 10, projectId }) {
+export function ElementProperties({ element, onUpdate, onEditText, slideWidth = 960, slideHeight = 540, slideDuration = 10, projectId }) {
   const style = element.style || {};
   const [bgRemovalTarget, setBgRemovalTarget] = useState(null);
   const [videoQuizOpen, setVideoQuizOpen] = useState(false);
@@ -175,6 +176,12 @@ export function ElementProperties({ element, onUpdate, slideWidth = 960, slideHe
           available for them too. Renders `text-shadow` inside the iframe. */}
       {element.type === 'html' && (
         <>
+          {onEditText && !needsHtmlEditor(element) && (
+            <Button type="button" variant="outline" size="sm" className="w-full"
+              onClick={() => onEditText(element)} data-testid="edit-html-rich-text">
+              Editar Texto
+            </Button>
+          )}
           <HtmlSourceEditor key={element.id} element={element} onUpdate={onUpdate} />
           <InteractiveTextColorControls element={element} onUpdate={onUpdate} />
           <EditorialTextColorControls element={element} onUpdate={onUpdate} />

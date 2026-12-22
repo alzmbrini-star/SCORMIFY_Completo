@@ -2250,6 +2250,7 @@ export default function Editor() {
                   {selectedElement ? (
                     <ElementProperties
                       element={selectedElement}
+                      onEditText={handleEditHtmlElement}
                       onUpdate={(data) => updateElement(currentSlide?.id, selectedElement.id, data)}
                       slideWidth={currentSlide?.width || 960}
                       slideHeight={currentSlide?.height || 540}
