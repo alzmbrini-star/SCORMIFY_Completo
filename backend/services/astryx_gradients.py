@@ -20,8 +20,10 @@ _LEGACY_TINTS={'oceano':('#087e70','#86d4cb'),'safira':('#315ad1','#a6c3ff'),'ir
 _PAGE='.ax-agent .ax-page[data-astryx-lesson]'
 _LIST=f'{_PAGE} .ax-reading>.ax-copy>:is(ol,ul):has(>li:nth-child(2)):not(:has(>:not(li),>li:nth-child(25)))'
 _CARDS=f'{_LIST}>li'
-_SIMPLE=f'{_PAGE} .ax-reading:has(>.ax-copy:only-child>:is(ol,ul):only-child:has(>li:is(:nth-child(2),:nth-child(3)):last-child))'
+_SIMPLE=(f'{_PAGE} .ax-reading:has(>.ax-copy:only-child>:is(ol,ul):only-child>li:nth-child(2))'
+          ':not(:has(>.ax-copy>:is(ol,ul)>li:nth-child(4)))')
 _DARK_CARDS='''
+html.ax-viewport-document:has(.ax-agent .ax-page[data-astryx-lesson]){scrollbar-gutter:auto!important;background:#131923!important}
 html body:has(.ax-page[data-astryx-lesson]){background:#131923!important;color-scheme:dark}
 .ax-agent .ax-page[data-astryx-lesson].ax-viewport{max-width:none!important;color-scheme:dark!important}
 .ax-agent .ax-page[data-astryx-lesson]>.ax-kicker{
