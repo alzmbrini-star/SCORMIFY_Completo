@@ -2,7 +2,7 @@
 from fastapi import APIRouter, HTTPException, UploadFile, File, Depends
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from typing import Optional
+from typing import Literal, Optional
 import uuid
 import os
 import io
@@ -12,6 +12,7 @@ import json
 
 from routes.deps import db, now_utc, serialize_doc, STORAGE_DIR, PROJECTS_DIR, UPLOADS_DIR
 from routes.auth import require_auth
+from services.editor_gemini_image import EditorImageError, generate_editor_image
 
 logger = logging.getLogger("server")
 
@@ -205,37 +206,21 @@ Exemplo de resposta formatada:
 
 # AI Image Generation Endpoint
 class AIImageGenerateRequest(BaseModel):
-    prompt: str
-    size: str = "1024x1024"  # 1024x1024, 1792x1024, 1024x1792
+    prompt: str = Field(min_length=3, max_length=4000)
+    size: Literal["1024x1024", "1792x1024", "1024x1792"] = "1024x1024"
 
-@router.post("/ai/generate-image")
+@router.post("/ai/generate-image", dependencies=[Depends(require_auth)])
 async def generate_image_with_ai(request: AIImageGenerateRequest):
-    """Generate image using AI (GPT Image 1) with optimization"""
+    """Prepare one 1K Editor image preview with gemini-3-pro-image, without automatic retries or course writes."""
     from PIL import Image
-    
-    emergent_key = os.environ.get('OPENAI_API_KEY', '').strip() or os.environ.get('EMERGENT_LLM_KEY', '').strip()
-    if not emergent_key:
-        raise HTTPException(status_code=500, detail="AI API key not configured")
-    
+
+    aspect_ratio = {"1024x1024": "1:1", "1792x1024": "16:9", "1024x1792": "9:16"}[request.size]
     try:
-        from emergentintegrations.llm.chat import LlmChat, UserMessage as UM
-        
-        logger.info(f"Generating image with Gemini Nano Banana, prompt: {request.prompt[:50]}...")
-        
-        chat = LlmChat(
-            api_key=emergent_key,
-            session_id=f"img_{uuid.uuid4().hex[:8]}",
-            system_message="You are an image generator.",
-        ).with_model("gemini", "gemini-3-pro-image-preview").with_params(modalities=["image", "text"])
-        
-        text_resp, gen_images = await chat.send_message_multimodal_response(UM(text=request.prompt))
-        
-        if not gen_images or len(gen_images) == 0:
-            raise HTTPException(status_code=500, detail="No image was generated")
-        
-        # Decode base64 image data
-        raw_image_data = base64.b64decode(gen_images[0]['data'])
-        
+        raw_image_data = await generate_editor_image(request.prompt, aspect_ratio=aspect_ratio)
+    except EditorImageError as error:
+        raise HTTPException(status_code=error.status, detail=str(error)) from None
+
+    try:
         # Optimize the image - convert to JPEG with compression
         original_image = Image.open(io.BytesIO(raw_image_data))
         
@@ -308,12 +293,12 @@ async def generate_image_with_ai(request: AIImageGenerateRequest):
             "imageBase64": f"data:image/jpeg;base64,{image_base64}"
         }
         
-    except ImportError as e:
-        logger.error(f"emergentintegrations library error: {e}")
-        raise HTTPException(status_code=500, detail="AI image integration library not available")
-    except Exception as e:
-        logger.error(f"AI image generation error: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to generate image: {str(e)}")
+    except Exception as error:
+        logger.error("Could not prepare Editor image preview (%s)", type(error).__name__)
+        raise HTTPException(
+            status_code=502,
+            detail="Não foi possível preparar a prévia. O pedido não foi repetido.",
+        ) from None
 
 
 @router.post("/migrate-asset-urls")
