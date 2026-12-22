@@ -131,3 +131,70 @@ test('inserting a URL uses the text selected before moving to the link field', a
   expect(link.getAttribute('href')).toBe('https://example.test/guia');
   expect(draft().textContent).toBe('Meu rascunho');
 });
+
+const imagePath = '/api/assets/image-test.jpg';
+const embeddedImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6ioAAAAASUVORK5CYII=';
+const imageTrigger = () => host.querySelector('button[aria-label="Gerar imagem com IA"]');
+const imagePreview = () => host.querySelector('[data-testid="ai-image-preview"]');
+const useImage = () => host.querySelector('[data-testid="ai-image-use-btn"]');
+const imageEvent = event => act(() => imagePreview().dispatchEvent(new Event(event)));
+async function openImageEditor(onGenerateAIImage, onChange = jest.fn()) {
+  await act(async () => root.render(<RichTextEditor content="<p>Meu rascunho</p>" onGenerateAIImage={onGenerateAIImage} onChange={onChange}/>));
+  act(() => imageTrigger().click());
+  act(() => setValue(host.querySelector('[aria-label="Descrição da imagem"]'), 'Ilustração de uma conversa'));
+}
+
+test('opening and hiding the image panel during generation preserves the result without sending another request', async () => {
+  let finish;
+  const generate = jest.fn(() => new Promise(resolve => { finish = resolve; }));
+  const change = jest.fn();
+  await openImageEditor(generate, change);
+  const button = host.querySelector('[data-testid="ai-image-generate-btn"]');
+  act(() => {button.click(); button.click();});
+  expect(generate).toHaveBeenCalledTimes(1);
+  act(() => click('Ocultar painel de imagem'));
+  await act(async () => finish({url: imagePath, previewData: embeddedImage}));
+  expect(imagePreview()).toBeNull();
+  act(() => imageTrigger().click());
+  expect(imagePreview().getAttribute('src')).toContain(imagePath);
+  expect(useImage().disabled).toBe(true);
+  imageEvent('load');
+  act(() => draft().focus());
+  expect(useImage().disabled).toBe(false);
+  expect(draft().innerHTML).toBe('<p>Meu rascunho</p>');
+  expect(change).not.toHaveBeenCalled();
+  act(() => useImage().click());
+  expect(draft().querySelector('img').getAttribute('src')).toContain(imagePath);
+  expect(draft().textContent).toBe('Meu rascunho');
+  expect(change).toHaveBeenCalledTimes(1);
+});
+
+test('a broken asset address falls back to the already received image, even when inserted later', async () => {
+  const generate = jest.fn().mockResolvedValue({url: imagePath, previewData: embeddedImage});
+  await openImageEditor(generate);
+  await act(async () => click('Gerar imagem'));
+  imageEvent('error');
+  expect(imagePreview().getAttribute('src')).toBe(embeddedImage);
+  expect(draft().querySelector('img')).toBeNull();
+  expect(useImage().disabled).toBe(true);
+  imageEvent('load');
+  act(() => useImage().click());
+  expect(draft().querySelector('img').getAttribute('src')).toBe(embeddedImage);
+  expect(generate).toHaveBeenCalledTimes(1);
+});
+
+test('retrying a failed preview only reloads the saved source, and preparing a new prompt does not call AI', async () => {
+  const generate = jest.fn().mockResolvedValue({url: imagePath});
+  await openImageEditor(generate);
+  await act(async () => click('Gerar imagem'));
+  imageEvent('error');
+  expect(host.querySelector('[role="alert"]').textContent).toContain('não pôde ser exibida');
+  expect(useImage().disabled).toBe(true);
+  act(() => click('Recarregar prévia — sem gerar'));
+  expect(imagePreview().getAttribute('src')).toContain(imagePath);
+  expect(generate).toHaveBeenCalledTimes(1);
+  act(() => click('Preparar outro pedido'));
+  expect(host.querySelector('[aria-label="Descrição da imagem"]').value).toBe('Ilustração de uma conversa');
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect(draft().querySelector('img')).toBeNull();
+});

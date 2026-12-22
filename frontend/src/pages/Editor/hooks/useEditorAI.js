@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { getApiUrl } from '../../../utils/apiUrl';
 import { authHeaders } from '../../../contexts/AuthContext';
 import { sanitizeHtmlContent, stripDomainFromAssetUrls, resolveAssetUrls } from '../../../utils/htmlUtils';
-import { cleanEditorFragment, editorTextError, hasRichText, needsHtmlEditor } from '../../../utils/richTextSafety';
+import { cleanEditorFragment, editorTextError, hasRichText, needsHtmlEditor, validRichTextUrl } from '../../../utils/richTextSafety';
 
 export function useEditorAI({ currentProject, currentSlide, addElement, updateElement, fetchProject }) {
   const [showRichTextDialog, setShowRichTextDialog] = useState(false);
@@ -15,7 +15,7 @@ export function useEditorAI({ currentProject, currentSlide, addElement, updateEl
   const [editingHtmlSlideId, setEditingHtmlSlideId] = useState(null);
   const [rtfSaveFailed, setRtfSaveFailed] = useState(false);
   const [richTextSaving, setRichTextSaving] = useState(false);
-  const textFlight = useRef(false), saveFlight = useRef(false), draftTarget = useRef(null);
+  const textFlight = useRef(false), imageFlight = useRef(false), saveFlight = useRef(false), draftTarget = useRef(null);
 
   const API_URL = getApiUrl();
 
@@ -65,20 +65,23 @@ export function useEditorAI({ currentProject, currentSlide, addElement, updateEl
   };
 
   const generateImageWithAI = async (prompt) => {
+    const instruction = String(prompt || '').trim();
+    if (!instruction) throw new Error('Descreva a imagem antes de gerar.');
+    if (imageFlight.current) return null;
+    imageFlight.current = true;
     setRichTextImageGenerating(true);
     try {
-      const response = await axios.post(`${API_URL}/api/ai/generate-image`, { prompt, size: '1024x1024' });
-      if (response.data.success && response.data.imageUrl) {
-        toast.success('Imagem gerada com sucesso!');
-        return response.data.imageUrl;
-      } else {
-        throw new Error('No image returned');
-      }
-    } catch (err) {
-      console.error('Error generating image:', err);
-      toast.error(err.response?.data?.detail || 'Falha ao gerar imagem com IA');
-      throw err;
+      const headers = authHeaders({ 'Content-Type': 'application/json' });
+      const {data} = await axios.post(`${API_URL}/api/ai/generate-image`, {prompt: instruction, size: '1024x1024'}, {
+        headers, withCredentials: !headers.Authorization,
+      });
+      const url = validRichTextUrl(data?.imageUrl, {image: true});
+      const embedded = validRichTextUrl(data?.imageBase64, {image: true});
+      const previewData = embedded.startsWith('data:image/') ? embedded : '';
+      if (data?.success && (url || previewData)) return {url, previewData};
+      throw new Error('Nenhum arquivo de imagem utilizável foi recebido.');
     } finally {
+      imageFlight.current = false;
       setRichTextImageGenerating(false);
     }
   };

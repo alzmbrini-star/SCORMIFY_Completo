@@ -114,8 +114,13 @@ export const RichTextEditor = ({
   const aiTextFlight = useRef(false), aiTextEpoch = useRef(0);
   const [showAIImagePrompt, setShowAIImagePrompt] = useState(false);
   const [aiImagePrompt, setAIImagePrompt] = useState('');
-  const [aiImagePreview, setAIImagePreview] = useState(null); // URL da imagem gerada para preview
-  const [aiImageStep, setAIImageStep] = useState('prompt'); // 'prompt' | 'preview'
+  const [aiImagePreview, setAIImagePreview] = useState(null);
+  const [aiImageSource, setAIImageSource] = useState('');
+  const [aiImageLoad, setAIImageLoad] = useState('idle');
+  const [aiImageRetry, setAIImageRetry] = useState(0);
+  const [aiImageError, setAIImageError] = useState('');
+  const [aiImagePending, setAIImagePending] = useState(false);
+  const aiImageFlight = useRef(false);
   const [linkUrl, setLinkUrl] = useState('');
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [imageUrl, setImageUrl] = useState('');
@@ -650,40 +655,60 @@ export const RichTextEditor = ({
   }, [aiTextPreview, insertFragment, closeAIText]);
 
   const handleAIImageGenerate = useCallback(async () => {
-    if (!aiImagePrompt.trim() || !onGenerateAIImage) return;
-    
+    const prompt = aiImagePrompt.trim();
+    if (!prompt || !onGenerateAIImage || isGeneratingImage || aiImageFlight.current || aiImagePreview) return;
+    aiImageFlight.current = true;
+    setAIImagePending(true);
+    setAIImageError('');
     try {
-      const imageUrl = await onGenerateAIImage(aiImagePrompt);
-      if (imageUrl) {
-        // Store relative URL for saving, but use full URL for preview
-        setAIImagePreview(imageUrl);
-        setAIImageStep('preview');
-      }
+      const result = await onGenerateAIImage(prompt);
+      if (!isMountedRef.current) return;
+      const address = validRichTextUrl(result?.url, {image: true});
+      const fallback = validRichTextUrl(result?.previewData, {image: true});
+      const primary = address.startsWith('/api/') ? getApiUrl() + address : address || fallback;
+      if (!primary) throw new Error('Nenhum arquivo de imagem utilizável foi recebido.');
+      setAIImagePreview({primary, fallback, prompt});
+      setAIImageSource(primary);
+      setAIImageLoad('loading');
     } catch (error) {
-      console.error('Error generating AI image:', error);
+      if (isMountedRef.current) {
+        const status = error?.response?.status;
+        setAIImageError(status === 401 ? 'Sua sessão expirou. O rascunho foi mantido.'
+          : status === 403 ? 'Sua sessão não tem permissão para gerar imagens.'
+          : 'Não foi possível confirmar a imagem gerada. O rascunho foi mantido. Nenhuma nova tentativa foi iniciada.');
+      }
+    } finally {
+      aiImageFlight.current = false;
+      if (isMountedRef.current) setAIImagePending(false);
     }
-  }, [aiImagePrompt, onGenerateAIImage]);
+  }, [aiImagePrompt, onGenerateAIImage, isGeneratingImage, aiImagePreview]);
 
-  // Helper to resolve relative URLs to full URLs for display
-  const resolveAssetUrl = useCallback((url) => {
-    if (!url) return url;
-    if (url.startsWith('http')) return url;
-    if (url.startsWith('/api/')) {
-      return `${getApiUrl()}${url}`;
+  const handleAIImageLoadError = useCallback(() => {
+    const fallback = aiImagePreview?.fallback;
+    if (fallback && fallback !== aiImageSource) {
+      setAIImageSource(fallback);
+      setAIImageLoad('loading');
+    } else {
+      setAIImageLoad('error');
     }
-    return url;
-  }, []);
+  }, [aiImagePreview, aiImageSource]);
+
+  const reloadAIImagePreview = useCallback(() => {
+    if (!aiImagePreview) return;
+    setAIImageSource(aiImagePreview.primary);
+    setAIImageLoad('loading');
+    setAIImageRetry(attempt => attempt + 1);
+  }, [aiImagePreview]);
 
   const handleInsertAIImage = useCallback(() => {
-    if (!aiImagePreview || !editorRef.current) return;
-    
-    const src = validRichTextUrl(aiImagePreview, {image:true});
-    if (!src) {setToolbarNotice('O endereço da imagem gerada é inválido.');return;}
+    if (!aiImagePreview || aiImageLoad !== 'ready' || !editorRef.current) return;
+    const src = validRichTextUrl(aiImageSource, {image: true});
+    if (!src) return;
     const wrapper = document.createElement('div');
     wrapper.style.cssText = 'text-align:center;width:100%;margin:12px 0;clear:both';
     const img = document.createElement('img');
     img.setAttribute('src', src);
-    img.alt = aiImagePrompt;
+    img.alt = aiImagePreview.prompt;
     img.className = 'rtf-image-center ai-generated';
     img.style.cssText = 'max-width:80%;height:auto;border-radius:4px;display:inline-block';
     wrapper.append(img);
@@ -692,34 +717,18 @@ export const RichTextEditor = ({
     // Scroll to the bottom to show the new image
     editorRef.current.scrollTop = editorRef.current.scrollHeight;
     
-    // Reset state
     setShowAIImagePrompt(false);
     setAIImagePrompt('');
     setAIImagePreview(null);
-    setAIImageStep('prompt');
-  }, [aiImagePreview, aiImagePrompt, insertFragment]);
+    setAIImageSource('');
+    setAIImageLoad('idle');
+  }, [aiImagePreview, aiImageSource, aiImageLoad, insertFragment]);
 
-  const handleRegenerateAIImage = useCallback(() => {
-    // Voltar para gerar novamente com o mesmo prompt
+  const prepareAnotherAIImage = useCallback(() => {
     setAIImagePreview(null);
-    setAIImageStep('prompt');
-    // Disparar a geração automaticamente
-    setTimeout(() => {
-      handleAIImageGenerate();
-    }, 100);
-  }, [handleAIImageGenerate]);
-
-  const handleEditAIImagePrompt = useCallback(() => {
-    // Voltar para editar o prompt
-    setAIImagePreview(null);
-    setAIImageStep('prompt');
-  }, []);
-
-  const handleCancelAIImage = useCallback(() => {
-    setShowAIImagePrompt(false);
-    setAIImagePrompt('');
-    setAIImagePreview(null);
-    setAIImageStep('prompt');
+    setAIImageSource('');
+    setAIImageLoad('idle');
+    setAIImageError('');
   }, []);
 
   const addLink = useCallback(() => {
@@ -894,6 +903,8 @@ export const RichTextEditor = ({
 
   const textBusy = isGenerating || aiTextPending;
   const aiTextPanelId = useId();
+  const imageBusy = isGeneratingImage || aiImagePending;
+  const aiImagePanelId = useId();
   return (
     <div className={`border rounded-lg overflow-hidden bg-slate-900 ${className}`}>
       {/* Toolbar */}
@@ -913,137 +924,21 @@ export const RichTextEditor = ({
           Gerar com IA
         </Button>
 
-        {/* AI Image Generate Button */}
-        <Popover open={showAIImagePrompt} onOpenChange={(open) => {
-          if (!open) handleCancelAIImage();
-          else setShowAIImagePrompt(true);
-        }}>
-          <PopoverTrigger asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              type="button"
-              className="gap-1 text-cyan-400 hover:text-cyan-300 hover:bg-cyan-500/20"
-              disabled={isGeneratingImage}
-              title="Gerar imagem com IA"
-            >
-              {isGeneratingImage ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <ImageIcon className="w-4 h-4" />
-              )}
-              <Sparkles className="w-3 h-3" />
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent className="w-96 bg-slate-800 border-slate-700">
-            {aiImageStep === 'prompt' ? (
-              <div className="space-y-3">
-                <h4 className="font-medium text-sm">Gerar imagem com IA</h4>
-                <p className="text-xs text-slate-400">Descreva a imagem que deseja criar</p>
-                <Textarea
-                  value={aiImagePrompt}
-                  onChange={(e) => setAIImagePrompt(e.target.value)}
-                  placeholder="Ex: Um gráfico de crescimento profissional, um ícone de educação, uma ilustração corporativa..."
-                  className="bg-slate-900 border-slate-700 min-h-[80px]"
-                  data-testid="ai-image-prompt-input"
-                />
-                <div className="flex gap-2">
-                  <Button
-                    onClick={handleAIImageGenerate}
-                    disabled={!aiImagePrompt.trim() || isGeneratingImage}
-                    type="button"
-                    className="flex-1 bg-cyan-600 hover:bg-cyan-700"
-                    data-testid="ai-image-generate-btn"
-                  >
-                    {isGeneratingImage ? (
-                      <>
-                        <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                        Gerando...
-                      </>
-                    ) : (
-                      <>
-                        <ImageIcon className="w-4 h-4 mr-2" />
-                        Gerar Imagem
-                      </>
-                    )}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    onClick={handleCancelAIImage}
-                  >
-                    Cancelar
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <h4 className="font-medium text-sm flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-cyan-400" />
-                  Prévia da imagem
-                </h4>
-                <p className="text-xs text-slate-400 truncate" title={aiImagePrompt}>
-                  "{aiImagePrompt}"
-                </p>
-                
-                {/* Image Preview */}
-                <div className="rounded-lg overflow-hidden bg-slate-900 border border-slate-700">
-                  <img 
-                    src={resolveAssetUrl(aiImagePreview)} 
-                    alt="Preview" 
-                    className="w-full h-auto max-h-64 object-contain"
-                    data-testid="ai-image-preview"
-                  />
-                </div>
-                
-                {/* Action Buttons */}
-                <div className="grid grid-cols-2 gap-2">
-                  <Button
-                    onClick={handleInsertAIImage}
-                    type="button"
-                    className="bg-green-600 hover:bg-green-700"
-                    data-testid="ai-image-use-btn"
-                  >
-                    ✓ Usar esta
-                  </Button>
-                  <Button
-                    onClick={handleRegenerateAIImage}
-                    type="button"
-                    variant="outline"
-                    className="border-cyan-500 text-cyan-400 hover:bg-cyan-500/20"
-                    disabled={isGeneratingImage}
-                    data-testid="ai-image-regenerate-btn"
-                  >
-                    {isGeneratingImage ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      '↻ Regenerar'
-                    )}
-                  </Button>
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    onClick={handleEditAIImagePrompt}
-                    type="button"
-                    variant="ghost"
-                    className="flex-1 text-slate-400 hover:text-slate-200"
-                    data-testid="ai-image-edit-btn"
-                  >
-                    ✎ Editar prompt
-                  </Button>
-                  <Button
-                    onClick={handleCancelAIImage}
-                    type="button"
-                    variant="ghost"
-                    className="text-slate-500 hover:text-slate-300"
-                  >
-                    Cancelar
-                  </Button>
-                </div>
-              </div>
-            )}
-          </PopoverContent>
-        </Popover>
+        <Button
+          variant="ghost"
+          size="sm"
+          type="button"
+          className="gap-1 text-cyan-400 hover:text-cyan-300 hover:bg-cyan-500/20"
+          disabled={!onGenerateAIImage}
+          title="Gerar imagem com IA"
+          aria-label="Gerar imagem com IA"
+          aria-expanded={showAIImagePrompt}
+          aria-controls={showAIImagePrompt ? aiImagePanelId : undefined}
+          onClick={() => setShowAIImagePrompt(open => !open)}
+        >
+          {imageBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
+          <Sparkles className="w-3 h-3" />
+        </Button>
 
         <div className="w-px h-6 bg-slate-700 mx-1" />
         <Popover open={showEmojiPicker} onOpenChange={setShowEmojiPicker}>
@@ -1476,6 +1371,68 @@ export const RichTextEditor = ({
             </Button>
             <Button variant="ghost" type="button" onClick={closeAIText}>Fechar</Button>
           </div>
+        </section>
+      )}
+
+      {showAIImagePrompt && (
+        <section id={aiImagePanelId} aria-label="Geração de imagem com IA"
+          className="space-y-3 border-b border-slate-700 bg-slate-800 p-4">
+          {!aiImagePreview ? (
+            <>
+              <h4 className="font-medium text-sm">Gerar imagem com IA</h4>
+              <Textarea
+                value={aiImagePrompt}
+                onChange={event => { setAIImagePrompt(event.target.value); setAIImageError(''); }}
+                placeholder="Ex.: Uma ilustração de duas pessoas colaborando no trabalho"
+                aria-label="Descrição da imagem"
+                disabled={imageBusy}
+                className="bg-slate-900 border-slate-700 min-h-[80px]"
+                data-testid="ai-image-prompt-input"
+              />
+              <p className="text-xs text-slate-300">Gerar imagem envia um novo pedido e pode consumir créditos.</p>
+              {imageBusy && <p role="status" className="text-sm text-slate-300">Gerando a imagem…</p>}
+              {aiImageError && <p role="alert" className="text-sm text-red-300">{aiImageError}</p>}
+              <Button onClick={handleAIImageGenerate} disabled={!aiImagePrompt.trim() || imageBusy}
+                type="button" className="bg-cyan-600 hover:bg-cyan-700" data-testid="ai-image-generate-btn">
+                {imageBusy ? 'Gerando…' : 'Gerar imagem'}
+              </Button>
+            </>
+          ) : (
+            <>
+              <h4 className="font-medium text-sm">Prévia da imagem</h4>
+              {aiImageLoad === 'loading' && <p role="status" className="text-sm text-slate-300">Carregando a imagem já gerada…</p>}
+              {aiImageLoad === 'error' ? (
+                <p role="alert" className="text-sm text-amber-300">
+                  A imagem foi retornada, mas não pôde ser exibida. Recarregar a prévia não gera outra imagem.
+                </p>
+              ) : (
+                <div className="rounded-lg overflow-hidden bg-slate-900 border border-slate-700">
+                  <img key={aiImageRetry} src={aiImageSource} alt="Imagem gerada com IA"
+                    className="w-full h-auto max-h-64 object-contain"
+                    data-testid="ai-image-preview"
+                    onLoad={() => setAIImageLoad('ready')}
+                    onError={handleAIImageLoadError} />
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" onClick={handleInsertAIImage} disabled={aiImageLoad !== 'ready'}
+                  data-testid="ai-image-use-btn">
+                  Inserir imagem no rascunho
+                </Button>
+                {aiImageLoad === 'error' && (
+                  <Button type="button" variant="outline" onClick={reloadAIImagePreview}>
+                    Recarregar prévia — sem gerar
+                  </Button>
+                )}
+                <Button type="button" variant="ghost" onClick={prepareAnotherAIImage} data-testid="ai-image-edit-btn">
+                  Preparar outro pedido
+                </Button>
+              </div>
+            </>
+          )}
+          <Button type="button" variant="ghost" onClick={() => setShowAIImagePrompt(false)}>
+            Ocultar painel de imagem
+          </Button>
         </section>
       )}
 

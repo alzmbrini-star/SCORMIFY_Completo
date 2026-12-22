@@ -19,7 +19,7 @@ import AssessmentBankImages from '../../../components/assessment/AssessmentBankI
 
 export function ElementProperties({ element, onUpdate, slideWidth = 960, slideHeight = 540, slideDuration = 10, projectId }) {
   const style = element.style || {};
-  const [bgRemoverOpen, setBgRemoverOpen] = useState(false);
+  const [bgRemovalTarget, setBgRemovalTarget] = useState(null);
   const [videoQuizOpen, setVideoQuizOpen] = useState(false);
   const [scenarioImageNode, setScenarioImageNode] = useState(null);
   const [scenarioImageTarget, setScenarioImageTarget] = useState(null);
@@ -153,7 +153,7 @@ export function ElementProperties({ element, onUpdate, slideWidth = 960, slideHe
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setBgRemoverOpen(true)}
+            onClick={() => setBgRemovalTarget({id: element.id, source: element.src || element.content || ''})}
             className="w-full border-slate-700 text-slate-200 hover:bg-slate-800 gap-2"
             data-testid="image-remove-bg-btn"
           >
@@ -161,13 +161,11 @@ export function ElementProperties({ element, onUpdate, slideWidth = 960, slideHe
             Remover Fundo
           </Button>
           <RemoveBackgroundDialog
-            open={bgRemoverOpen}
+            open={bgRemovalTarget?.id === element.id && bgRemovalTarget.source === (element.src || element.content || '')}
             imageUrl={element.src || element.content || ''}
             projectId={projectId}
-            onApply={(newUrl) => {
-              onUpdate({ src: newUrl, content: newUrl });
-            }}
-            onClose={() => setBgRemoverOpen(false)}
+            onApply={(newUrl) => onUpdate({ src: newUrl, content: newUrl })}
+            onClose={() => setBgRemovalTarget(null)}
           />
         </div>
       )}

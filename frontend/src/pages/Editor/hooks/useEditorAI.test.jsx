@@ -58,6 +58,28 @@ test('preserves the cookie-only authentication path', async()=>{
   expect(axios.post.mock.calls[0][2].withCredentials).toBe(true);
 });
 
+test('returns the existing image reference and the already received fallback with no duplicate request',async()=>{
+  await render();
+  let finish;
+  axios.post.mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+  let pending;
+  await act(async()=>{pending=editor.generateImageWithAI(' Ilustre a conversa ');});
+  await expect(editor.generateImageWithAI('Ilustre a conversa')).resolves.toBeNull();
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  const [url,payload,options]=axios.post.mock.calls[0];
+  expect(url).toBe('https://backend.test/api/ai/generate-image');
+  expect(payload).toMatchObject({prompt:'Ilustre a conversa', size:'1024x1024'});
+  expect(options.headers.Authorization).toBe('Bearer test');
+  await act(async()=>{
+    const fallback='data:image/jpeg;base64,YWJj';
+    finish({data:{success:true,imageUrl:'/api/assets/test.jpg',imageBase64:fallback}});
+    await expect(pending).resolves.toEqual({url:'/api/assets/test.jpg',previewData:fallback});
+  });
+  expect(editor.richTextContent).toBe('');
+  expect(props.addElement).not.toHaveBeenCalled();
+  expect(props.updateElement).not.toHaveBeenCalled();
+});
+
 test('saves to the slide where the draft started and suppresses duplicate save',async()=>{
   await render();
   await act(async()=>{editor.handleOpenRichText();editor.setRichTextContent('<p>Novo texto</p>');});
