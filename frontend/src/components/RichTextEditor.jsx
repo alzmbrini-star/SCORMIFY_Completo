@@ -101,6 +101,8 @@ export const RichTextEditor = ({
   onChange, 
   onGenerateAI,
   onGenerateAIImage,
+  onSaveAIImageToGallery,
+  allowSavedImageGallery = false,
   isGenerating = false,
   isGeneratingImage = false,
   placeholder = 'Digite ou gere texto com IA...',
@@ -121,6 +123,8 @@ export const RichTextEditor = ({
   const [aiImageError, setAIImageError] = useState('');
   const [aiImagePending, setAIImagePending] = useState(false);
   const aiImageFlight = useRef(false);
+  const [aiImageGalleryStatus, setAIImageGalleryStatus] = useState('idle');
+  const aiImageGalleryFlight = useRef(false);
   const [linkUrl, setLinkUrl] = useState('');
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [imageUrl, setImageUrl] = useState('');
@@ -129,6 +133,7 @@ export const RichTextEditor = ({
   const [tableRows, setTableRows] = useState(3);
   const [tableCols, setTableCols] = useState(3);
   const [selectedImage, setSelectedImage] = useState(null);
+  const [savedImageGallery, setSavedImageGallery] = useState(null);
   const [isResizing, setIsResizing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0, imgX: 0, imgY: 0 });
@@ -667,7 +672,8 @@ export const RichTextEditor = ({
       const fallback = validRichTextUrl(result?.previewData, {image: true});
       const primary = address.startsWith('/api/') ? getApiUrl() + address : address || fallback;
       if (!primary) throw new Error('Nenhum arquivo de imagem utilizável foi recebido.');
-      setAIImagePreview({primary, fallback, prompt});
+      setAIImageGalleryStatus('idle');
+      setAIImagePreview({primary, fallback, prompt, assetId: result?.assetId});
       setAIImageSource(primary);
       setAIImageLoad('loading');
     } catch (error) {
@@ -699,6 +705,38 @@ export const RichTextEditor = ({
     setAIImageLoad('loading');
     setAIImageRetry(attempt => attempt + 1);
   }, [aiImagePreview]);
+
+  const handleSaveAIImageToGallery = useCallback(async () => {
+    if (!onSaveAIImageToGallery || !aiImagePreview?.assetId || aiImageLoad !== 'ready' ||
+        aiImageGalleryFlight.current || aiImageGalleryStatus === 'saved') return;
+    aiImageGalleryFlight.current = true;
+    setAIImageGalleryStatus('saving');
+    try {
+      await onSaveAIImageToGallery({assetId: aiImagePreview.assetId, prompt: aiImagePreview.prompt});
+      if (isMountedRef.current) setAIImageGalleryStatus('saved');
+    } catch {
+      if (isMountedRef.current) setAIImageGalleryStatus('error');
+    } finally {
+      aiImageGalleryFlight.current = false;
+    }
+  }, [onSaveAIImageToGallery, aiImagePreview, aiImageLoad, aiImageGalleryStatus]);
+
+  const savedAssetId = allowSavedImageGallery && onSaveAIImageToGallery && selectedImage
+    ? selectedImage.getAttribute('src')?.match(/\/api\/assets\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.jpg)(?:[?#].*)?$/)?.[1]
+    : null;
+  const handleSaveSelectedImage = async () => {
+    if (!savedAssetId || aiImageGalleryFlight.current) return;
+    aiImageGalleryFlight.current = true;
+    setSavedImageGallery({id: savedAssetId, status: 'saving'});
+    try {
+      await onSaveAIImageToGallery({assetId: savedAssetId, existing: true});
+      if (isMountedRef.current) setSavedImageGallery({id: savedAssetId, status: 'saved'});
+    } catch {
+      if (isMountedRef.current) setSavedImageGallery({id: savedAssetId, status: 'error'});
+    } finally {
+      aiImageGalleryFlight.current = false;
+    }
+  };
 
   const handleInsertAIImage = useCallback(() => {
     if (!aiImagePreview || aiImageLoad !== 'ready' || !editorRef.current) return;
@@ -1415,19 +1453,29 @@ export const RichTextEditor = ({
                 </div>
               )}
               <div className="flex flex-wrap gap-2">
-                <Button type="button" onClick={handleInsertAIImage} disabled={aiImageLoad !== 'ready'}
+                <Button type="button" onClick={handleInsertAIImage} disabled={aiImageLoad !== 'ready' || aiImageGalleryStatus === 'saving'}
                   data-testid="ai-image-use-btn">
                   Inserir imagem no rascunho
                 </Button>
+                {onSaveAIImageToGallery && aiImagePreview.assetId && (
+                  <Button type="button" variant="outline" onClick={handleSaveAIImageToGallery}
+                    disabled={aiImageLoad !== 'ready' || ['saving', 'saved'].includes(aiImageGalleryStatus)}>
+                    {aiImageGalleryStatus === 'saving' ? 'Salvando na Galeria…'
+                      : aiImageGalleryStatus === 'saved' ? 'Salva na Galeria' : 'Salvar na Galeria'}
+                  </Button>
+                )}
                 {aiImageLoad === 'error' && (
                   <Button type="button" variant="outline" onClick={reloadAIImagePreview}>
                     Recarregar prévia — sem gerar
                   </Button>
                 )}
-                <Button type="button" variant="ghost" onClick={prepareAnotherAIImage} data-testid="ai-image-edit-btn">
+                <Button type="button" variant="ghost" onClick={prepareAnotherAIImage}
+                  disabled={aiImageGalleryStatus === 'saving'} data-testid="ai-image-edit-btn">
                   Preparar outro pedido
                 </Button>
               </div>
+              {aiImageGalleryStatus === 'saved' && <p role="status" className="text-sm text-emerald-300">Imagem guardada na Galeria, sem inserir no slide.</p>}
+              {aiImageGalleryStatus === 'error' && <p role="alert" className="text-sm text-amber-300">Não foi possível confirmar o salvamento na Galeria. Você pode tentar salvar a mesma imagem novamente, sem gerar outra.</p>}
             </>
           )}
           <Button type="button" variant="ghost" onClick={() => setShowAIImagePrompt(false)}>
@@ -1438,6 +1486,18 @@ export const RichTextEditor = ({
 
       {fontSizeNotice&&<p role="status" className="px-4 py-2 text-xs text-amber-300">{fontSizeNotice}</p>}
       {toolbarNotice&&<p role="alert" className="px-4 py-2 text-xs text-amber-300">{toolbarNotice}</p>}
+      {savedAssetId && (
+        <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+          <Button type="button" variant="outline" onClick={handleSaveSelectedImage}
+            disabled={savedImageGallery?.status === 'saving' ||
+              (savedImageGallery?.id === savedAssetId && savedImageGallery.status === 'saved')}>
+            {savedImageGallery?.id === savedAssetId && savedImageGallery.status === 'saved'
+              ? 'Imagem selecionada salva na Galeria' : 'Salvar imagem selecionada na Galeria'}
+          </Button>
+          {savedImageGallery?.id === savedAssetId && savedImageGallery.status === 'error' &&
+            <p role="alert" className="text-sm text-amber-300">Não foi possível guardar esta imagem do bloco salvo na Galeria.</p>}
+        </div>
+      )}
       <p className="px-4 py-1 text-[11px] text-slate-400">Selecione o trecho para alterar o tamanho. Os pixels são do slide; o zoom do canvas pode reduzir sua aparência na tela.</p>
       {/* Editor Content */}
       <div className="relative">

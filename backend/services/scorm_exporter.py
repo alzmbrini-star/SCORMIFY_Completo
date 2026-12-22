@@ -16,6 +16,7 @@ from typing import Dict, Any, Optional
 import shutil
 
 from models import Course, Project
+from services.global_image_assets import cache_global_asset, decode_global_asset, usable_image_cache, valid_asset_filename
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,8 @@ def _read_image_as_data_uri(project_id: str, filename: str, package_assets_dir: 
     Tries: 1) package assets dir, 2) global storage/assets, 3) MongoDB.
     Returns None if the image cannot be found."""
     
+    if not valid_asset_filename(filename):
+        return None
     # Determine content type
     ext = Path(filename).suffix.lower()
     content_types = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', 
@@ -47,7 +50,7 @@ def _read_image_as_data_uri(project_id: str, filename: str, package_assets_dir: 
     # Try 1: Read from package assets directory (local file)
     local_path = package_assets_dir / filename
     from services.html_exporter import file_to_base64
-    if local_path.exists():
+    if usable_image_cache(local_path):
         try:
             logger.info(f"Embedded image as data URI from local file: {filename} ({local_path.stat().st_size} bytes)")
             return file_to_base64(str(local_path))
@@ -56,7 +59,7 @@ def _read_image_as_data_uri(project_id: str, filename: str, package_assets_dir: 
     
     # Try 2: Read from global assets directory (AI-generated images)
     global_assets_path = STORAGE_DIR / "assets" / filename
-    if global_assets_path.exists():
+    if usable_image_cache(global_assets_path):
         try:
             # Also copy to package assets for file-based references
             try:
@@ -96,19 +99,18 @@ def _read_image_as_data_uri(project_id: str, filename: str, package_assets_dir: 
                 {"_id": 0, "data": 1}
             )
             _client.close()
-            if doc and doc.get("data"):
-                img_data = doc["data"]
+            img_data = decode_global_asset(filename, doc.get("data")) if doc else None
+            if img_data:
                 # Also save to disk for future use
                 try:
-                    global_assets_path.parent.mkdir(parents=True, exist_ok=True)
-                    with open(global_assets_path, 'wb') as f:
-                        f.write(img_data)
-                except Exception:
+                    cache_global_asset(global_assets_path, img_data)
+                    result = file_to_base64(str(global_assets_path))
+                    if result:
+                        return result
+                except OSError:
                     pass
                 logger.info(f"Embedded image as data URI from MongoDB global: {filename} ({len(img_data)} bytes)")
                 # A write failure above must not silently discard the image.
-                if global_assets_path.is_file():
-                    return file_to_base64(str(global_assets_path))
                 b64 = base64.b64encode(img_data).decode('ascii')
                 return f"data:{content_type};base64,{b64}"
     except Exception as e:

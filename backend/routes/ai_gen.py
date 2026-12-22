@@ -1,6 +1,6 @@
 """AI text/image generation routes"""
 from fastapi import APIRouter, HTTPException, UploadFile, File, Depends
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from typing import Literal, Optional
 import uuid
@@ -11,8 +11,12 @@ import base64
 import json
 
 from routes.deps import db, now_utc, serialize_doc, STORAGE_DIR, PROJECTS_DIR, UPLOADS_DIR
-from routes.auth import require_auth
+from routes.auth import has_role, require_auth
+from routes.projects_common import load_authorized_project
 from services.editor_gemini_image import EditorImageError, generate_editor_image
+from services.global_image_assets import (
+    cache_global_asset, decode_global_asset, is_jpeg_name, read_global_asset_cache, valid_asset_filename,
+)
 
 logger = logging.getLogger("server")
 
@@ -22,31 +26,30 @@ router = APIRouter(tags=["AI Generation"])
 @router.get("/assets/{filename}")
 async def serve_global_asset(filename: str):
     """Serve AI-generated images and other global assets from storage/assets/"""
+    if not valid_asset_filename(filename):
+        raise HTTPException(404, "Asset not found")
     asset_path = STORAGE_DIR / "assets" / filename
-    if asset_path.exists():
+    if asset_path.is_file() and not is_jpeg_name(filename):
         return FileResponse(str(asset_path))
-    
-    # Fallback: restore from MongoDB (production - disk is ephemeral)
+    cached = read_global_asset_cache(asset_path)
+    if cached:
+        return Response(cached, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+    # An earlier decoder could leave corrupt bytes in the disk cache. Treat
+    # them as a cache miss and recover from the unchanged MongoDB record.
     try:
         doc = await db.project_assets.find_one(
             {"project_id": "global", "filename": filename},
             {"_id": 0, "data": 1, "content_type": 1}
         )
-        if doc and doc.get("data"):
-            import base64 as b64mod
-            decoded_data = b64mod.b64decode(doc["data"])
+        decoded_data = decode_global_asset(filename, doc.get("data")) if doc else None
+        if decoded_data:
             content_type = doc.get("content_type", "application/octet-stream")
-            # Try to restore to disk for future requests
             try:
-                asset_path.parent.mkdir(parents=True, exist_ok=True)
-                with open(asset_path, "wb") as f:
-                    f.write(decoded_data)
-                logger.info(f"Restored global asset from MongoDB: {filename}")
-                return FileResponse(str(asset_path))
-            except Exception:
-                # If disk write fails, stream directly from memory
-                from fastapi.responses import Response
-                return Response(content=decoded_data, media_type=content_type)
+                cache_global_asset(asset_path, decoded_data)
+            except OSError:
+                pass
+            return Response(decoded_data, media_type=content_type, headers={"Cache-Control": "no-cache"})
     except Exception as e:
         logger.warning(f"MongoDB fallback failed for global asset {filename}: {e}")
     
@@ -208,11 +211,15 @@ Exemplo de resposta formatada:
 class AIImageGenerateRequest(BaseModel):
     prompt: str = Field(min_length=3, max_length=4000)
     size: Literal["1024x1024", "1792x1024", "1024x1792"] = "1024x1024"
+    projectId: Optional[str] = Field(default=None, max_length=100)
 
-@router.post("/ai/generate-image", dependencies=[Depends(require_auth)])
-async def generate_image_with_ai(request: AIImageGenerateRequest):
+@router.post("/ai/generate-image")
+async def generate_image_with_ai(request: AIImageGenerateRequest, user: dict = Depends(require_auth)):
     """Prepare one 1K Editor image preview with gemini-3-pro-image, without automatic retries or course writes."""
     from PIL import Image
+
+    if request.projectId:
+        await load_authorized_project(request.projectId, user)
 
     aspect_ratio = {"1024x1024": "1:1", "1792x1024": "16:9", "1024x1792": "9:16"}[request.size]
     try:
@@ -257,19 +264,8 @@ async def generate_image_with_ai(request: AIImageGenerateRequest):
         # Convert to base64
         image_base64 = base64.b64encode(optimized_data).decode('utf-8')
         
-        # Save to storage and return URL
-        image_id = str(uuid.uuid4())
-        image_filename = f"{image_id}.jpg"  # Changed to .jpg
-        
-        # Use the general storage assets directory
-        assets_dir = STORAGE_DIR / "assets"
-        assets_dir.mkdir(exist_ok=True)
-        image_path = assets_dir / image_filename
-        
-        with open(image_path, "wb") as f:
-            f.write(optimized_data)
-        
-        # Also persist to MongoDB for production (disk is ephemeral in containers)
+        image_filename = f"{uuid.uuid4()}.jpg"
+        persisted = False
         try:
             await db.project_assets.update_one(
                 {"project_id": "global", "filename": image_filename},
@@ -278,19 +274,27 @@ async def generate_image_with_ai(request: AIImageGenerateRequest):
                     "filename": image_filename,
                     "content_type": "image/jpeg",
                     "data": optimized_data,
+                    "editor_user_id": user.get("user_id"),
+                    "editor_company_id": user.get("companyId") or "",
+                    "editor_project_id": request.projectId,
                 }},
                 upsert=True
             )
+            persisted = True
             logger.info(f"AI image persisted to MongoDB: {image_filename}")
-        except Exception as e:
-            logger.warning(f"Failed to persist AI image to MongoDB (non-fatal): {e}")
-        
-        logger.info(f"Image generated successfully: {image_filename}")
+        except Exception as error:
+            logger.warning("Could not persist Editor image (%s); returned embedded copy only", type(error).__name__)
+        if persisted:
+            try:
+                cache_global_asset(STORAGE_DIR / "assets" / image_filename, optimized_data)
+            except OSError:
+                pass
         
         return {
             "success": True,
-            "imageUrl": f"/api/assets/{image_filename}",
-            "imageBase64": f"data:image/jpeg;base64,{image_base64}"
+            "imageUrl": f"/api/assets/{image_filename}" if persisted else None,
+            "assetId": image_filename if persisted else None,
+            "imageBase64": f"data:image/jpeg;base64,{image_base64}",
         }
         
     except Exception as error:
@@ -299,6 +303,96 @@ async def generate_image_with_ai(request: AIImageGenerateRequest):
             status_code=502,
             detail="Não foi possível preparar a prévia. O pedido não foi repetido.",
         ) from None
+
+
+class SavedEditorImageSource(BaseModel):
+    projectId: str = Field(min_length=1, max_length=100)
+    slideId: str = Field(min_length=1, max_length=100)
+    elementId: str = Field(min_length=1, max_length=100)
+
+
+class EditorImageGalleryRequest(BaseModel):
+    prompt: str = Field(default="", max_length=4000)
+    savedSource: Optional[SavedEditorImageSource] = None
+
+
+async def _authorized_saved_image(filename: str, source: SavedEditorImageSource, user: dict):
+    """Prove the asset is already in the specified stored HTML block."""
+    from urllib.parse import urlsplit
+    from bs4 import BeautifulSoup
+
+    project = await load_authorized_project(source.projectId, user)
+    if not has_role(user, "super_admin") and project.get("userId") != user.get("user_id"):
+        raise HTTPException(404, "Imagem indisponível para a Galeria.")
+    slide = next((s for s in (project.get("course") or {}).get("slides", [])
+                  if s.get("id") == source.slideId), {})
+    element = next((e for e in slide.get("elements", []) if e.get("id") == source.elementId), {})
+    html = element.get("htmlContent")
+    if element.get("type") != "html" or not isinstance(html, str):
+        raise HTTPException(404, "Imagem indisponível para a Galeria.")
+    for image in BeautifulSoup(html, "html.parser").find_all("img", src=True):
+        try:
+            src = urlsplit(image["src"])
+        except ValueError:
+            continue
+        trusted_origin = (not src.scheme and not src.netloc) or (
+            src.scheme == "https" and src.netloc in {
+                "scormify-app.onrender.com", "scormify-completo.onrender.com",
+            }
+        )
+        if trusted_origin and src.path == f"/api/assets/{filename}":
+            return project, (image.get("alt") or "")[:4000]
+    raise HTTPException(404, "Imagem indisponível para a Galeria.")
+
+
+@router.post("/ai/images/{filename}/gallery")
+async def add_editor_image_to_gallery(
+    filename: str, data: EditorImageGalleryRequest, user: dict = Depends(require_auth)
+):
+    """Reuse a durable Editor image, including from a verified saved block; no provider calls."""
+    import re
+    if not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.jpg", filename):
+        raise HTTPException(404, "Imagem indisponível para a Galeria.")
+    owner = user.get("user_id")
+    if not owner:
+        raise HTTPException(401, "Sessão inválida.")
+    query = {"project_id": "global", "filename": filename}
+    asset = await db.project_assets.find_one(
+        {**query, "editor_user_id": owner},
+        {"_id": 0, "data": 1, "editor_company_id": 1, "editor_project_id": 1},
+    )
+    saved_project = None
+    prompt = data.prompt.strip()
+    if not asset and data.savedSource:
+        saved_project, prompt = await _authorized_saved_image(filename, data.savedSource, user)
+        asset = await db.project_assets.find_one(
+            {**query, "editor_user_id": {"$exists": False}}, {"_id": 0, "data": 1}
+        )
+    if not asset or not decode_global_asset(filename, asset.get("data")):
+        raise HTTPException(404, "Imagem indisponível para a Galeria.")
+    project_id = data.savedSource.projectId if saved_project is not None else asset.get("editor_project_id")
+    if project_id:
+        project = saved_project if saved_project is not None else await load_authorized_project(project_id, user)
+        company = project.get("companyId") or ""
+        project_name = project.get("name") or ""
+    else:
+        company = user.get("companyId") or ""
+        if company != (asset.get("editor_company_id") or ""):
+            raise HTTPException(404, "Imagem indisponível para a Galeria.")
+        project_name = ""
+    gallery_id = f"editor-image:{project_id}:{filename}" if saved_project is not None else f"editor-image:{filename}"
+    await db.image_gallery.update_one({"_id": gallery_id}, {"$setOnInsert": {
+        "id": gallery_id,
+        "imageUrl": f"/api/assets/{filename}",
+        "prompt": prompt,
+        "keywords": prompt[:180],
+        "projectId": project_id or "",
+        "projectName": project_name,
+        "userId": owner,
+        "companyId": company,
+        "createdAt": now_utc().isoformat(),
+    }}, upsert=True)
+    return {"saved": True, "id": gallery_id}
 
 
 @router.post("/migrate-asset-urls")

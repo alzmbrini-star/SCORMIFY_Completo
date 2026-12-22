@@ -491,7 +491,7 @@ export function ImageGalleryDialog({ open, onOpenChange, galleryImages, galleryL
             <div className="text-center py-12 text-muted-foreground">
               <Image className="w-10 h-10 mx-auto mb-3 opacity-40" />
               <p className="text-sm">Nenhuma imagem na galeria ainda.</p>
-              <p className="text-xs mt-1 opacity-60">As imagens geradas por IA serão salvas aqui automaticamente.</p>
+              <p className="text-xs mt-1 opacity-60">Na prévia do Editor de Texto, use Salvar na Galeria para guardar uma imagem já gerada.</p>
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-3 max-h-[50vh] overflow-y-auto">
@@ -691,7 +691,7 @@ export function RichTextDialog({
   richTextContent, setRichTextContent,
   richTextGenerating, richTextImageGenerating, richTextSaving, rtfSaveFailed,
   editingHtmlElementId,
-  generateTextWithAI, generateImageWithAI,
+  generateTextWithAI, generateImageWithAI, saveEditorImageToGallery,
   handleAddRichTextToSlide, handleCloseRichText,
 }) {
   return (
@@ -713,6 +713,8 @@ export function RichTextDialog({
             onChange={setRichTextContent}
             onGenerateAI={generateTextWithAI}
             onGenerateAIImage={generateImageWithAI}
+            onSaveAIImageToGallery={saveEditorImageToGallery}
+            allowSavedImageGallery={Boolean(editingHtmlElementId)}
             isGenerating={richTextGenerating}
             isGeneratingImage={richTextImageGenerating}
             placeholder="Digite seu texto ou clique em 'Gerar com IA' para criar conteúdo..."

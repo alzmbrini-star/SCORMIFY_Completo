@@ -72,18 +72,36 @@ export function useEditorAI({ currentProject, currentSlide, addElement, updateEl
     setRichTextImageGenerating(true);
     try {
       const headers = authHeaders({ 'Content-Type': 'application/json' });
-      const {data} = await axios.post(`${API_URL}/api/ai/generate-image`, {prompt: instruction, size: '1024x1024'}, {
+      const {data} = await axios.post(`${API_URL}/api/ai/generate-image`, {
+        prompt: instruction,
+        size: '1024x1024',
+        projectId: draftTarget.current?.projectId || currentProject?.id || undefined,
+      }, {
         headers, withCredentials: !headers.Authorization,
       });
       const url = validRichTextUrl(data?.imageUrl, {image: true});
       const embedded = validRichTextUrl(data?.imageBase64, {image: true});
       const previewData = embedded.startsWith('data:image/') ? embedded : '';
-      if (data?.success && (url || previewData)) return {url, previewData};
+      if (data?.success && (url || previewData)) {
+        return {url, previewData, ...(data.assetId ? {assetId: data.assetId} : {})};
+      }
       throw new Error('Nenhum arquivo de imagem utilizável foi recebido.');
     } finally {
       imageFlight.current = false;
       setRichTextImageGenerating(false);
     }
+  };
+
+  const saveEditorImageToGallery = async ({ assetId, prompt, existing = false }) => {
+    const target = draftTarget.current;
+    if (existing && (!target?.elementId || target.projectId !== currentProject?.id)) {
+      throw new Error('O bloco não está salvo no curso.');
+    }
+    const savedSource = existing ? {projectId: target.projectId, slideId: target.slideId, elementId: target.elementId} : undefined;
+    const headers = authHeaders({ 'Content-Type': 'application/json' });
+    const response = await axios.post(`${API_URL}/api/ai/images/${encodeURIComponent(assetId)}/gallery`,
+      { prompt, savedSource }, { headers, withCredentials: !headers.Authorization, timeout: 15000 });
+    if (!response.data?.saved) throw new Error('O salvamento na Galeria não foi confirmado.');
   };
 
   const handleAddRichTextToSlide = async () => {
@@ -177,7 +195,7 @@ export function useEditorAI({ currentProject, currentSlide, addElement, updateEl
     richTextGenerating, richTextImageGenerating, richTextSaving,
     editingHtmlElementId, editingHtmlSlideId,
     rtfSaveFailed,
-    generateTextWithAI, generateImageWithAI,
+    generateTextWithAI, generateImageWithAI, saveEditorImageToGallery,
     handleAddRichTextToSlide, handleEditHtmlElement,
     handleOpenRichText, handleCloseRichText,
   };

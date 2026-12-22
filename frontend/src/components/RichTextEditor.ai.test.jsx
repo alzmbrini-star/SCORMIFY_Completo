@@ -138,11 +138,42 @@ const imageTrigger = () => host.querySelector('button[aria-label="Gerar imagem c
 const imagePreview = () => host.querySelector('[data-testid="ai-image-preview"]');
 const useImage = () => host.querySelector('[data-testid="ai-image-use-btn"]');
 const imageEvent = event => act(() => imagePreview().dispatchEvent(new Event(event)));
-async function openImageEditor(onGenerateAIImage, onChange = jest.fn()) {
-  await act(async () => root.render(<RichTextEditor content="<p>Meu rascunho</p>" onGenerateAIImage={onGenerateAIImage} onChange={onChange}/>));
+async function openImageEditor(onGenerateAIImage, onChange = jest.fn(), onSaveAIImageToGallery) {
+  await act(async () => root.render(<RichTextEditor content="<p>Meu rascunho</p>" onGenerateAIImage={onGenerateAIImage} onChange={onChange} onSaveAIImageToGallery={onSaveAIImageToGallery}/>));
   act(() => imageTrigger().click());
   act(() => setValue(host.querySelector('[aria-label="Descrição da imagem"]'), 'Ilustração de uma conversa'));
 }
+
+test('saving to the Gallery reuses the existing image without inserting it or generating again', async () => {
+  const generate = jest.fn().mockResolvedValue({url: imagePath, previewData: embeddedImage, assetId: 'image-test.jpg'});
+  const saveToGallery = jest.fn().mockResolvedValue();
+  const change = jest.fn();
+  await openImageEditor(generate, change, saveToGallery);
+  await act(async () => click('Gerar imagem'));
+  expect(saveToGallery).not.toHaveBeenCalled();
+  imageEvent('load');
+  await act(async () => click('Salvar na Galeria'));
+  expect(saveToGallery).toHaveBeenCalledTimes(1);
+  expect(saveToGallery).toHaveBeenCalledWith({assetId:'image-test.jpg', prompt:'Ilustração de uma conversa'});
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect(draft().querySelector('img')).toBeNull();
+  expect(change).not.toHaveBeenCalled();
+  expect(host.textContent).toContain('Imagem guardada na Galeria');
+});
+
+test('registers a selected legacy image without editing the saved block', async () => {
+  const filename = '12345678-abcd-1234-abcd-0123456789ab.jpg';
+  const content = '<p><img src="/api/assets/' + filename + '" alt="Original"></p>';
+  const save = jest.fn().mockResolvedValue();
+  const change = jest.fn();
+  await act(async () => root.render(<RichTextEditor content={content}
+    onSaveAIImageToGallery={save} allowSavedImageGallery onChange={change}/>));
+  await act(async () => draft().querySelector('img').click());
+  await act(async () => click('Salvar imagem selecionada na Galeria'));
+  expect(save).toHaveBeenCalledWith({assetId: filename, existing: true});
+  expect(change).not.toHaveBeenCalled();
+  expect(host.textContent).toContain('Imagem selecionada salva na Galeria');
+});
 
 test('opening and hiding the image panel during generation preserves the result without sending another request', async () => {
   let finish;

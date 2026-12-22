@@ -301,7 +301,7 @@ export default function Editor() {
     richTextContent, setRichTextContent,
     richTextGenerating, richTextImageGenerating, richTextSaving,
     editingHtmlElementId, editingHtmlSlideId, rtfSaveFailed,
-    generateTextWithAI, generateImageWithAI,
+    generateTextWithAI, generateImageWithAI, saveEditorImageToGallery,
     handleAddRichTextToSlide, handleEditHtmlElement,
     handleOpenRichText, handleCloseRichText,
   } = aiHook;
@@ -2826,6 +2826,7 @@ export default function Editor() {
           richTextSaving={richTextSaving} rtfSaveFailed={rtfSaveFailed}
           editingHtmlElementId={editingHtmlElementId}
           generateTextWithAI={generateTextWithAI} generateImageWithAI={generateImageWithAI}
+          saveEditorImageToGallery={saveEditorImageToGallery}
           handleAddRichTextToSlide={handleAddRichTextToSlide} handleCloseRichText={handleCloseRichText}
         />
 

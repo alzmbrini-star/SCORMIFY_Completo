@@ -15,6 +15,7 @@ import mimetypes
 import io
 
 from models import Course, Project
+from services.global_image_assets import cache_global_asset, decode_global_asset, usable_image_cache, valid_asset_filename
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +153,8 @@ async def process_html_content_images(
         asset_filename = None
         if '/api/assets/' in src:
             asset_filename = src.split('/api/assets/')[-1].split('?')[0]  # Remove query params
+            if not valid_asset_filename(asset_filename):
+                return full_tag
         
         # If we found an asset filename, try to find it locally first
         if asset_filename:
@@ -159,9 +162,9 @@ async def process_html_content_images(
             project_dir = os.path.dirname(assets_dir)  # /storage/projects/{id}
             projects_dir = os.path.dirname(project_dir)  # /storage/projects
             storage_dir = os.path.dirname(projects_dir)  # /storage
-            storage_assets_path = os.path.join(storage_dir, 'assets', asset_filename)
-            if os.path.exists(storage_assets_path):
-                base64_src = file_to_base64(storage_assets_path)
+            storage_assets_path = Path(storage_dir) / 'assets' / asset_filename
+            if usable_image_cache(storage_assets_path):
+                base64_src = file_to_base64(str(storage_assets_path))
                 logger.info(f"Embedded AI image from local storage: {asset_filename}")
             else:
                 # Try MongoDB global assets (production - disk is ephemeral)
@@ -177,12 +180,16 @@ async def process_html_content_images(
                             {"_id": 0, "data": 1}
                         )
                         _client.close()
-                        if doc and doc.get("data"):
-                            # Restore to disk
-                            os.makedirs(os.path.dirname(storage_assets_path), exist_ok=True)
-                            with open(storage_assets_path, 'wb') as f:
-                                f.write(doc["data"])
-                            base64_src = file_to_base64(storage_assets_path)
+                        recovered = decode_global_asset(asset_filename, doc.get("data")) if doc else None
+                        if recovered:
+                            try:
+                                cache_global_asset(storage_assets_path, recovered)
+                                base64_src = file_to_base64(str(storage_assets_path))
+                            except OSError:
+                                pass
+                            if not base64_src:
+                                mime_type = get_mime_type(str(storage_assets_path))
+                                base64_src = f"data:{mime_type};base64,{base64.b64encode(recovered).decode('ascii')}"
                             logger.info(f"Restored AI image from MongoDB global: {asset_filename}")
                 except Exception as e:
                     logger.warning(f"MongoDB global lookup failed for {asset_filename}: {e}")
