@@ -56,3 +56,20 @@ test('conflict drops preview and cannot reapply stale approval',async()=>{
  fetch.mockResolvedValueOnce({ok:false,json:async()=>({detail:'O curso mudou.'})});
  await click('Confirmar e aplicar layout');expect(host.textContent).toContain('O curso mudou.');expect(button('Confirmar e aplicar layout').disabled).toBe(true);
 });
+
+test.each([
+ ['Capa editorial','astryx-editorial'],
+ ['Explicação com diagrama','astryx-diagram'],
+ ['Comparação em cartões','astryx-comparison'],
+])('Astryx: %s previews the saved course without saving or applying',async(name,layout)=>{
+ const save=jest.fn(),close=jest.fn();
+ await act(async()=>root.render(<Dialog projectId="p" currentSlideId="s" beforePreview={save} onClose={close}/>));
+ await act(async()=>[...host.querySelectorAll('button')].find(e=>e.querySelector('strong')?.textContent===name).click());
+ await click('Preparar prévia — sem aplicar');
+ expect(save).not.toHaveBeenCalled();
+ expect(fetch).toHaveBeenCalledTimes(1);
+ expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({layout,slideIds:['s']});
+ expect(button('Confirmar e aplicar layout').disabled).toBe(true);
+ await click('Cancelar sem aplicar');
+ expect(fetch).toHaveBeenCalledTimes(1);
+});

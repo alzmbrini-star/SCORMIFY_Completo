@@ -6,6 +6,12 @@ import {authHeaders} from '../contexts/AuthContext';
 import {resolveAssetUrls} from '../utils/htmlUtils';
 
 const layouts=[['auto','Variado automático','Alterna composições compatíveis.'],['split','Texto à esquerda','Explicação à esquerda; imagem à direita.'],['visual','Imagem à esquerda','Destaque visual antes da explicação.'],['banner','Banner superior','Imagem no topo; texto abaixo.'],['cards','Cartões','Tópicos em cartões lado a lado.'],['cover','Capa com imagem','Imagem ao fundo; painel de leitura.'],['reading','Leitura centralizada','Coluna limpa e imagem de apoio.']];
+const astryxLayouts=[
+ ['astryx-editorial','Capa editorial','Título em destaque e painel de leitura.'],
+ ['astryx-diagram','Explicação com diagrama','Lista numerada de três passos em sequência.'],
+ ['astryx-comparison','Comparação em cartões','Dois itens ou duas citações lado a lado.'],
+];
+const layoutNames=Object.fromEntries([...layouts,...astryxLayouts].map(([id,name])=>[id,name]));
 async function request(path,body){
  const response=await fetch(getApiUrl()+'/api/'+path,{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify(body)});
  const data=await response.json();if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Não foi possível revisar o layout.');return data;
@@ -20,10 +26,11 @@ export default function SlideLayoutDialog({projectId,sessionId,currentSlideId,be
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  const change=fn=>{fn();setReview(null);setConsent(false);setError('');};
  const body={layout,slideIds:scope==='one'&&currentSlideId!=null?[String(currentSlideId)]:[]};
+ const astryx=astryxLayouts.some(([id])=>id===layout);
  const path=projectId?'projects/'+encodeURIComponent(projectId):'agent/sessions/'+encodeURIComponent(sessionId);
  const prepare=async(index=0)=>{
   setBusy(true);setError('');setConsent(false);
-  try{if(projectId&&!saved.current){await beforePreview?.();saved.current=true;}
+  try{if(projectId&&!astryx&&!saved.current){await beforePreview?.();saved.current=true;}
    const data=await request(path+'/slide-layouts/preview',{...body,previewIndex:index});if(alive.current)setReview(data);
   }catch(e){if(alive.current){setError(e.message);setReview(null);}}finally{if(alive.current)setBusy(false);}
  };
@@ -33,23 +40,30 @@ export default function SlideLayoutDialog({projectId,sessionId,currentSlideId,be
   catch(e){if(alive.current){setError(e.message);setReview(null);setConsent(false);}}finally{if(alive.current)setBusy(false);}
  };
  const eligible=review?.rows?.filter(r=>r.eligible)||[];
+ const options=list=>list.map(([id,name,description])=><button type="button" key={id} aria-pressed={layout===id} onClick={()=>change(()=>setLayout(id))} className={'text-left border rounded-xl p-3 '+(layout===id?'border-cyan-400 bg-cyan-950/50':'border-slate-600')}><strong className="block text-sm">{name}</strong><span className="block text-xs text-slate-300 mt-1">{description}</span></button>);
  return <Dialog open onOpenChange={v=>{if(!v&&!busy)onClose();}}><DialogContent className="!max-w-[1440px] w-[96vw] max-h-[94vh] overflow-y-auto">
   <DialogHeader><DialogTitle>Layout dos slides</DialogTitle><DialogDescription>Organize o conteúdo sem recriar textos ou imagens. Quizzes, avaliações e cenários ficam protegidos.</DialogDescription></DialogHeader>
   <div className="grid lg:grid-cols-[300px_minmax(0,1fr)] gap-5 min-w-0">
    <fieldset disabled={busy} className="space-y-4 min-w-0"><legend className="font-semibold">Composição visual</legend>
-    <div className="grid grid-cols-2 lg:grid-cols-1 gap-2">{layouts.map(([id,name,description])=><button type="button" key={id} aria-pressed={layout===id} onClick={()=>change(()=>setLayout(id))} className={'text-left border rounded-xl p-3 '+(layout===id?'border-cyan-400 bg-cyan-950/50':'border-slate-600')}><strong className="block text-sm">{name}</strong><span className="block text-xs text-slate-300 mt-1">{description}</span></button>)}</div>
+    <section className="space-y-2" aria-label="Composições Astryx"><h3 className="text-sm font-semibold text-cyan-300">Astryx</h3>
+     <div className="grid grid-cols-2 lg:grid-cols-1 gap-2">{options(astryxLayouts)}</div>
+    </section>
+    <details open={!astryx} className="space-y-2">
+     <summary className="cursor-pointer text-sm font-semibold">Outras composições</summary>
+     <div className="grid grid-cols-2 lg:grid-cols-1 gap-2">{options(layouts)}</div>
+    </details>
     <label className="block text-sm">Aplicar em<select aria-label="Alcance do layout" className="block w-full p-2 rounded border bg-slate-950 mt-1" value={scope} onChange={e=>change(()=>setScope(e.target.value))}><option value="one" disabled={currentSlideId==null}>Somente o slide selecionado</option><option value="all">Todos os slides compatíveis</option></select></label>
-    <p className="text-xs text-slate-300">Layout não troca tema, fontes ou tempos. Capa pode recortar a imagem na apresentação; mantém o arquivo original. Textos longos podem precisar de rolagem.</p>
-    <p className="text-xs text-amber-300">{projectId?'Preparar salva suas edições atuais. O layout só muda após a confirmação.':'Prévia com o texto do Storyboard, sem gerar mídias. A confirmação guarda as escolhas para um curso novo; geração e aprovação dos custos continuam separadas.'}</p>
-    <Button type="button" disabled={scope==='one'&&currentSlideId==null} onClick={()=>prepare()}>{busy?'Preparando…':projectId&&!saved.current?'Salvar edições e preparar prévia':'Preparar prévia — sem aplicar'}</Button>
+    <p className="text-xs text-slate-300">{astryx?'Preserva as imagens e os tempos. A capa editorial usa um título com tipografia própria. Textos longos podem precisar de rolagem.':'Layout não troca tema, fontes ou tempos. Capa pode recortar a imagem na apresentação; mantém o arquivo original. Textos longos podem precisar de rolagem.'}</p>
+    <p className="text-xs text-amber-300">{projectId?(astryx?'A prévia Astryx usa a versão salva. Se tiver edições pendentes, salve-as antes de continuar. Nada é alterado até confirmar.':'Preparar salva suas edições atuais. O layout só muda após a confirmação.'):'Prévia com o texto do Storyboard, sem gerar mídias. A confirmação guarda as escolhas para um curso novo; geração e aprovação dos custos continuam separadas.'}</p>
+    <Button type="button" disabled={scope==='one'&&currentSlideId==null} onClick={()=>prepare()}>{busy?'Preparando…':projectId&&!astryx&&!saved.current?'Salvar edições e preparar prévia':'Preparar prévia — sem aplicar'}</Button>
    </fieldset>
    <section className="min-w-0 space-y-3" aria-label="Revisão do layout">
     {review?<><p className="text-sm"><strong>{review.eligible} slide(s) compatível(is)</strong> · {review.rows.length-review.eligible} protegido(s), sem alteração.</p>
      {!!eligible.length&&<label className="block text-sm">Slide da prévia<select aria-label="Slide da prévia de layout" disabled={busy} value={review.previewIndex} onChange={e=>prepare(Number(e.target.value))} className="block w-full p-2 border rounded bg-slate-950 mt-1">{eligible.map((r,i)=><option key={r.id} value={i}>Slide {r.slide} · {r.title}</option>)}</select></label>}
      {review.html&&<iframe title="Prévia do layout — sem aplicar" sandbox="allow-scripts" srcDoc={resolveAssetUrls(review.html)} className="w-full h-[560px] border rounded-xl bg-white"/>}
-     <details className="text-sm border rounded-lg p-3"><summary>Compatibilidade e preservação por slide</summary><ul className="space-y-2 mt-3">{review.rows.map(r=><li key={r.id}>Slide {r.slide} · {r.title}: {r.eligible?'✓ '+r.resolved:'Preservado'} — {r.reason}</li>)}</ul></details>
+     <details className="text-sm border rounded-lg p-3"><summary>Compatibilidade e preservação por slide</summary><ul className="space-y-2 mt-3">{review.rows.map(r=><li key={r.id}>Slide {r.slide} · {r.title}: {r.eligible?'✓ '+(layoutNames[r.resolved]||r.resolved):'Preservado'} — {r.reason}</li>)}</ul></details>
     </>:<div className="h-[380px] border border-dashed rounded-xl flex items-center justify-center p-8 text-slate-300 text-center">Escolha a composição e o alcance para revisar. Nada será aplicado automaticamente.</div>}
-    <p className="text-xs text-slate-300">Compatível com lições Astryx e elementos de texto/HTML estático simples com até uma imagem. Sem imagem, mantém a composição textual; não gera ilustrações. Não separa texto de imagens de PPT/Gamma nem converte HTML complexo. Revise a composição e as animações antes de confirmar.</p>
+    <p className="text-xs text-slate-300">{astryx?`Use apenas em lições Astryx editáveis.${sessionId?' Selecione o design Astryx na configuração do Agente antes de revisar.':''} O diagrama e os cartões só usam estruturas que já existem no texto. Slides incompatíveis não mudam.`:'Compatível com lições Astryx e elementos de texto/HTML estático simples com até uma imagem. Sem imagem, mantém a composição textual; não gera ilustrações. Não separa texto de imagens de PPT/Gamma nem converte HTML complexo. Revise a composição e as animações antes de confirmar.'}</p>
    </section>
   </div>
   {error&&<p role="alert" className="text-red-400">{error}</p>}

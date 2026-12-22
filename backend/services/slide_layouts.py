@@ -2,8 +2,10 @@
 import base64,copy,hashlib,json,re
 from typing import Literal
 from pydantic import BaseModel,ConfigDict,Field
+from services.astryx_compositions import COMPOSITIONS,compatibility as astryx_compatibility,styles as astryx_styles
 
-Layout=Literal['auto','split','visual','banner','cards','cover','reading']
+Layout=Literal['auto','split','visual','banner','cards','cover','reading',
+               'astryx-editorial','astryx-diagram','astryx-comparison']
 CATALOG=[{'id':key,'name':name,'description':description} for key,name,description in [
  ('auto','Variado automático','Alterna composições compatíveis; sem imagem usa cartões ou leitura.'),
  ('split','Texto à esquerda','Texto à esquerda e imagem à direita.'),
@@ -12,6 +14,8 @@ CATALOG=[{'id':key,'name':name,'description':description} for key,name,descripti
  ('cards','Cartões','Tópicos e blocos distribuídos em cartões.'),
  ('cover','Capa com imagem','Imagem ao fundo e texto em painel de leitura; pode recortar a imagem.'),
  ('reading','Leitura centralizada','Coluna de leitura central, com imagem de apoio abaixo.')]]
+CATALOG += [{'id':key,'name':name,'description':description,'group':'astryx'}
+            for key,(name,description) in COMPOSITIONS.items()]
 
 class LayoutRequest(BaseModel):
     model_config=ConfigDict(extra='forbid')
@@ -64,6 +68,8 @@ def resolved(layout,slide,index):
 
 def layout_css(layout):
     # Later stylesheet; no node replacement, timing, font or color rewrites.
+    if layout in COMPOSITIONS:
+        return '.ax-page.ax-viewport{max-width:none!important}'+astryx_styles(layout)
     base='.ax-page.ax-viewport{max-width:none!important}.ax-viewport>.ax-grid{gap:24px!important;position:relative;isolation:isolate}.ax-viewport-text,.ax-reading{min-width:0!important}.ax-reading{overflow:auto!important}'
     if layout=='split':base+='.ax-viewport>.ax-grid{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important}.ax-viewport-text{order:0}.ax-viewport>.ax-grid>.astryx-card{order:1}'
     elif layout=='visual':base+='.ax-viewport>.ax-grid{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important}.ax-viewport-text{order:1}.ax-viewport>.ax-grid>.astryx-card{order:0}'
@@ -92,6 +98,11 @@ def document_layout(raw,layout):
 def transform(slide,layout,index=0):
     ok,reason=eligible(slide)
     if not ok:return copy.deepcopy(slide),False,reason
+    if layout in COMPOSITIONS:
+        elements=slide['elements']
+        raw=unpack(elements[0].get('htmlContent') or '')[0] if len(elements)==1 and elements[0].get('type')=='html' else ''
+        ok,reason=astryx_compatibility(raw,layout)
+        if not ok:return copy.deepcopy(slide),False,reason
     target=copy.deepcopy(slide);choice=resolved(layout,slide,index)
     if any(e.get('type')=='html' and 'data-astryx-lesson=' in unpack(e.get('htmlContent') or '')[0] for e in target['elements']):
         for e in target['elements']:e['htmlContent']=document_layout(e['htmlContent'],choice)
