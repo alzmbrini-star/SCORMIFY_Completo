@@ -7,7 +7,7 @@ import re
 from pydantic import BaseModel, ConfigDict, Field
 
 from services.astryx_compositions import LessonBlocks, normalized
-from services.astryx_gradients import CATALOG as GRADIENTS, Gradient, suggested
+from services.astryx_gradients import CATALOG as GRADIENTS, INTENSITIES, Gradient, GradientIntensity, suggested
 from services.course_cover import build_journey, journey_modules, needs_journey
 from services.slide_layouts import CATALOG, Layout, agent_token, apply_agent_gradient, eligible, preview_media, transform
 
@@ -29,6 +29,7 @@ class SuggestionRequest(BaseModel):
     slideId:str|None=Field(default=None,max_length=8)
     choices:dict[str,Layout|None]|None=Field(default=None,max_length=501)
     gradients:dict[str,Gradient|None]|None=Field(default=None,max_length=501)
+    intensities:dict[str,GradientIntensity]|None=Field(default=None,max_length=501)
     confirm:bool=Field(default=False,strict=True)
 
 
@@ -136,7 +137,7 @@ def review(session,data,backend_url='',*,render=True):
     revision=_digest(snapshot_guard(session))
     if data.revision and data.revision!=revision:
         raise StaleReview('O Storyboard, a mídia ou a configuração mudou. Prepare novas sugestões.')
-    if (data.choices is not None or data.gradients is not None) and not data.revision:
+    if any(value is not None for value in (data.choices,data.gradients,data.intensities)) and not data.revision:
         raise StaleReview('Prepare as sugestões antes de editar ou confirmar.')
     rows,sources=_inventory(session)
     editable=[r for r in rows if r['options']]
@@ -153,14 +154,22 @@ def review(session,data,backend_url='',*,render=True):
     config=session.get('config') or {}
     saved=config.get('slideLayouts') or {}
     saved_gradients=config.get('astryxLayoutGradients') or {}
+    saved_intensities=config.get('astryxGradientIntensities') or {}
     if data.gradients is not None and set(data.gradients)!=permitted:
         raise StaleReview('Os fundos não correspondem aos slides revisados. Prepare novas sugestões.')
+    if data.intensities is not None and set(data.intensities)!=permitted:
+        raise StaleReview('As intensidades não correspondem aos slides revisados. Prepare novas sugestões.')
     gradients={r['id']:(saved_gradients.get(r['id']) if data.gradients is None else data.gradients[r['id']]) for r in editable}
+    supplied_intensities=saved_intensities if data.intensities is None else data.intensities
+    intensities={slide_id:('visible' if gradient and supplied_intensities.get(slide_id)=='visible' else 'soft')
+                 for slide_id,gradient in gradients.items()}
     for row in editable:
         row['gradient']=gradients[row['id']]
+        row['intensity']=intensities[row['id']]
         row['suggestedGradient']=suggested(row['choice'] or row['recommended'])
     plan=dict(saved)
     gradient_plan=dict(saved_gradients)
+    intensity_plan=dict(saved_intensities)
     for slide_id,choice in choices.items():
         if choice:
             plan[slide_id]=choice
@@ -171,6 +180,10 @@ def review(session,data,backend_url='',*,render=True):
             gradient_plan[slide_id]=gradient
         else:
             gradient_plan.pop(slide_id,None)
+        if intensities[slide_id]=='visible':
+            intensity_plan[slide_id]='visible'
+        else:
+            intensity_plan.pop(slide_id,None)
     active=data.slideId if data.slideId in permitted else next(iter(sources),None)
     html=''
     if active is not None and render:
@@ -182,19 +195,22 @@ def review(session,data,backend_url='',*,render=True):
             if not ok:
                 raise ValueError(reason)
         if gradients[active]:
-            base=apply_agent_gradient(base,gradients[active])
+            base=apply_agent_gradient(base,gradients[active],intensities[active])
         base['order']=0
         html=generate_html_template('Prévia Astryx do Storyboard',{'slides':[base]},1920,820,enable_vlibras=False)
-    fingerprint=_digest({'version':'astryx-suggest-v2','revision':revision,'choices':choices,'gradients':gradients})
+    fingerprint=_digest({'version':'astryx-suggest-v3','revision':revision,'choices':choices,
+                         'gradients':gradients,'intensities':intensities})
     return {
         'revision':revision,'fingerprint':fingerprint,'rows':rows,'choices':choices,'slideId':active,
         'layoutCount':len([v for v in choices.values() if v is not None]),
         'gradients':gradients,'gradientCatalog':GRADIENTS,
+        'intensities':intensities,'intensityCatalog':INTENSITIES,
         'canConfirm':bool(editable) and (any(choices.values()) or plan!=saved or gradient_plan!=saved_gradients or any(gradients.values())),
         'catalog':[c for c in CATALOG if c['id'] in _LAYOUTS],'html':html,
-    },(plan,gradient_plan)
+    },(plan,gradient_plan,intensity_plan)
 
 
-def approved_config(session,plan,gradients):
-    config={**(session.get('config') or {}),'slideLayouts':plan,'astryxLayoutGradients':gradients}
+def approved_config(session,plan,gradients,intensities):
+    config={**(session.get('config') or {}),'slideLayouts':plan,'astryxLayoutGradients':gradients,
+            'astryxGradientIntensities':intensities}
     return config,{'revision':agent_token({**session,'config':config})}

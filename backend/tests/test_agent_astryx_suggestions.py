@@ -41,7 +41,8 @@ def draft():
 
 
 def request_from(result,**values):
-    args={'choices':result['choices'],'revision':result['revision'],'gradients':result['gradients']}
+    args={'choices':result['choices'],'revision':result['revision'],'gradients':result['gradients'],
+          'intensities':result['intensities']}
     return SuggestionRequest(**{**args,**values})
 
 
@@ -67,12 +68,12 @@ def test_editing_one_slide_and_bulk_optional_gradients_affect_only_reviewable_sl
     backgrounds={r['id']:r['suggestedGradient'] for r in initial['rows'] if r['options']}
     backgrounds['5']=None
     data=request_from(initial,choices=choices,gradients=backgrounds,slideId='1')
-    revised,(layout_plan,gradient_plan)=review(session,data,render=False)
+    revised,(layout_plan,gradient_plan,intensity_plan)=review(session,data,render=False)
     assert revised['fingerprint']!=initial['fingerprint']
     assert layout_plan['1']=='reading' and '5' not in layout_plan and '7' not in gradient_plan
     assert {k:v for k,v in gradient_plan.items() if k!='5'}=={k:v for k,v in backgrounds.items() if v}
     assert 'slideLayouts' not in session['config'] and 'astryxLayoutGradients' not in session['config']
-    config,approval=approved_config(session,layout_plan,gradient_plan)
+    config,approval=approved_config(session,layout_plan,gradient_plan,intensity_plan)
     assert config['unrelated']==session['config']['unrelated']
     assert config['astryxLayoutGradients']==gradient_plan
     check_agent_approval({**session,'config':config,'slideLayoutApproval':approval})
@@ -97,7 +98,7 @@ def test_gradient_only_is_approved_and_preserves_original_rendering_except_backg
     from services.astryx_agent import build_elements,TEMPLATE
     session=draft()
     result,_=review(session,SuggestionRequest(),render=False)
-    revised,(layouts,backgrounds)=review(session,request_from(result,choices=dict.fromkeys(result['choices']),
+    revised,(layouts,backgrounds,intensities)=review(session,request_from(result,choices=dict.fromkeys(result['choices']),
         gradients={**result['gradients'],'1':'safira'}),render=False)
     assert revised['canConfirm'] and not layouts and backgrounds=={'1':'safira'}
     lesson={'id':'lesson','contentType':'content','elements':build_elements(session['storyboard']['slides'][1],TEMPLATE['palette'])}
@@ -108,7 +109,7 @@ def test_gradient_only_is_approved_and_preserves_original_rendering_except_backg
     rendered=applied[0]['elements'][0]['htmlContent']
     assert 'scormify-astryx-gradient-v1' in rendered and 'linear-gradient' in rendered and 'Módulo D' in rendered
     assert apply_agent(applied,{'lesson':1,'quiz':7},layouts,backgrounds)==applied
-    config,approval=approved_config(session,layouts,backgrounds)
+    config,approval=approved_config(session,layouts,backgrounds,intensities)
     with pytest.raises(ValueError):check_agent_approval({**session,'config':config})
     check_agent_approval({**session,'config':config,'slideLayoutApproval':approval})
 
@@ -142,7 +143,8 @@ def test_route_only_stores_confirmed_css_choices_with_cas_and_ownership(monkeypa
         assert missing.value.status_code==404
         result=await route('draft','preview',SuggestionRequest(),owner)
         assert not writes
-        changed=request_from(result,gradients={**result['gradients'],'1':'iris'})
+        changed=request_from(result,gradients={**result['gradients'],'1':'iris'},
+                             intensities={**result['intensities'],'1':'visible'})
         with pytest.raises(HTTPException):
             await route('draft','confirm',changed,owner)
         changed.confirm=True
@@ -158,6 +160,7 @@ def test_route_only_stores_confirmed_css_choices_with_cas_and_ownership(monkeypa
         race=False
         response=await route('draft','confirm',changed,owner)
         assert response['config']['astryxLayoutGradients']=={'1':'iris'}
+        assert response['config']['astryxGradientIntensities']=={'1':'visible'}
         assert len(writes)==1 and set(writes[0]['$set'])=={'updatedAt','config','slideLayoutApproval'}
     asyncio.run(exercise())
 
@@ -168,7 +171,8 @@ def test_tutor_retrieves_graded_optional_backgrounds_and_review():
     results=search_topics('Como sugerir layouts e fundos em degradê Astryx por slide ou para todos no Storyboard?',topics)
     item=next(t for t in results if t['id']=='astryx-layout-suggestions')
     body=' '.join(item['steps'])
-    for text in ('Sugerir layouts Astryx','Fundo deste slide','Fundos para todos os compatíveis','Confirmar escolhas','não consome créditos'):
+    for text in ('Sugerir layouts Astryx','Fundo deste slide','Fundos para todos os compatíveis','Confirmar escolhas',
+                 'não consome créditos','Intensidade deste slide','Mais visível','Suave'):
         assert text in body
 
 
@@ -194,7 +198,8 @@ async def test_automatic_module_map_is_reviewed_and_keeps_its_choice_in_course_a
     assert [row['id'] for row in result['rows']]==['0','journey','1','2','3']
     # Use the original layout and background outside the reviewed module map.
     data=request_from(result,choices={**dict.fromkeys(result['choices']),'journey':'astryx-journey'},
-                      gradients={**result['gradients'],'journey':'oceano'})
+                      gradients={**result['gradients'],'journey':'oceano'},
+                      intensities={**result['intensities'],'journey':'visible'})
     _,plans=review(session,data,render=False)
     config,approval=approved_config(session,*plans)
     check_agent_approval({**session,'config':config,'slideLayoutApproval':approval})
@@ -216,4 +221,24 @@ async def test_automatic_module_map_is_reviewed_and_keeps_its_choice_in_course_a
         scorm_docs=[unpack(s['elements'][0].get('htmlContent') or '')[0] for s in scorm['slides']]
     for documents in (docs,scorm_docs):
         selected=[d for d in documents if 'scormify-astryx-gradient-v1' in d]
-        assert len(selected)==1 and 'scormify-slide-layout-v1' in selected[0]
+        assert len(selected)==1 and 'scormify-slide-layout-v1' in selected[0] and 'var(--ax-grad-tint) 48%' in selected[0]
+
+
+def test_intensities_bind_preview_to_exact_colored_slides_and_preserve_legacy_default():
+    session=draft()
+    session['config']['astryxLayoutGradients']={'0':'iris','1':'oceano'}
+    original=copy.deepcopy(session)
+    soft,_=review(session,SuggestionRequest(slideId='1'))
+    assert soft['intensities']['1']=='soft'
+    docs=lambda result:[base64.b64decode(v).decode() for v in re.findall(r'__B64__:([A-Za-z0-9+/=]+)',result['html'])]
+    assert any('var(--ax-grad-tint) 12%' in d for d in docs(soft))
+    visible,plans=review(session,request_from(soft,slideId='1',intensities={**soft['intensities'],'1':'visible','2':'visible'}))
+    assert visible['fingerprint']!=soft['fingerprint'] and plans[2]=={'1':'visible'}
+    assert visible['intensities']['0']==visible['intensities']['2']=='soft'
+    assert visible['gradients']==soft['gradients']
+    assert any('var(--ax-grad-tint) 48%' in d for d in docs(visible))
+    assert session==original
+    with pytest.raises(StaleReview,match='intensidades'):
+        review(session,request_from(soft,intensities={**soft['intensities'],'7':'visible'}),render=False)
+    with pytest.raises(ValueError):
+        request_from(soft,intensities={'1':'injetar-css'})

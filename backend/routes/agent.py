@@ -113,7 +113,7 @@ class GenerateHtmlRequest(BaseModel):
 from services.astryx_appearance import Appearance as AstryxAppearance
 from services.slide_layouts import LayoutRequest,Layout
 from services.agent_astryx_suggestions import SuggestionRequest
-from services.astryx_gradients import Gradient
+from services.astryx_gradients import Gradient,GradientIntensity
 from services.comic_course import Options as ComicOptions
 
 class AgentConfigUpdate(BaseModel):
@@ -153,6 +153,7 @@ class AgentConfigUpdate(BaseModel):
     astryxAppearance: AstryxAppearance = Field(default_factory=AstryxAppearance)
     slideLayouts: dict[str,Layout] = Field(default_factory=dict)
     astryxLayoutGradients: dict[str,Gradient] = Field(default_factory=dict)
+    astryxGradientIntensities: dict[str,GradientIntensity] = Field(default_factory=dict)
 
 class AgentChatMessage(BaseModel):
     message: str

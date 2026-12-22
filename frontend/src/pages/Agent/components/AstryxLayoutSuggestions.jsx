@@ -57,14 +57,23 @@ export function AstryxSuggestionDialog({sessionId,initialSlideId,onSaved,onClose
   const selected=editable.find(row=>row.id===review?.slideId);
   const labels=Object.fromEntries((review?.catalog||[]).map(item=>[item.id,item.name]));
   const gradientLabels=Object.fromEntries((review?.gradientCatalog||[]).map(item=>[item.id,item.name]));
+  const intensityCatalog=review?.intensityCatalog||[];
+  const intensityLabels=Object.fromEntries(intensityCatalog.map(item=>[item.id,item.name]));
+  const hasGradient=editable.some(row=>row.gradient);
   const choiceName=id=>labels[id]||'Manter composição original';
-  const backgroundName=id=>gradientLabels[id]||'Fundo original';
-  const changedPreview=(slideId,choices=review.choices,gradients=review.gradients)=>run('preview',{revision:review.revision,slideId,choices,gradients});
+  const backgroundName=row=>row.gradient
+    ? [gradientLabels[row.gradient],intensityLabels[row.intensity]].filter(Boolean).join(' · ')
+    : 'Fundo original';
+  const changedPreview=(slideId,choices=review.choices,gradients=review.gradients,intensities=review.intensities)=>
+    run('preview',{revision:review.revision,slideId,choices,gradients,intensities});
   const allBackgrounds=value=>changedPreview(selected.id,review.choices,Object.fromEntries(
     editable.map(row=>[row.id,value==='suggested'?row.suggestedGradient:value==='none'?null:value])));
+  const allIntensities=value=>changedPreview(selected.id,review.choices,review.gradients,Object.fromEntries(
+    editable.map(row=>[row.id,row.gradient?value:'soft'])));
   const confirm=()=>{
     if(!checked||!review?.canConfirm)return;
-    return run('confirm',{revision:review.revision,fingerprint:review.fingerprint,choices:review.choices,gradients:review.gradients,confirm:true});
+    return run('confirm',{revision:review.revision,fingerprint:review.fingerprint,choices:review.choices,
+      gradients:review.gradients,intensities:review.intensities,confirm:true});
   };
 
   return <Dialog open onOpenChange={v=>{if(!v&&!busy)onClose();}}>
@@ -108,6 +117,13 @@ export function AstryxSuggestionDialog({sessionId,initialSlideId,onSaved,onClose
                 </option>)}
               </select>
             </label>
+            {selected.gradient&&intensityCatalog.length>0&&<label className="block text-sm">Intensidade deste slide
+              <select aria-label="Intensidade deste slide" className="mt-1 block w-full rounded border bg-background p-2" disabled={busy}
+                value={selected.intensity||'soft'}
+                onChange={e=>changedPreview(selected.id,review.choices,review.gradients,{...review.intensities,[selected.id]:e.target.value})}>
+                {intensityCatalog.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}
+              </select>
+            </label>}
             <label className="block text-sm">Fundos para todos os compatíveis
               <select aria-label="Fundos para todos os compatíveis" className="mt-1 block w-full rounded border bg-background p-2" disabled={busy}
                 value="" onChange={e=>{if(e.target.value)allBackgrounds(e.target.value);}}>
@@ -117,13 +133,20 @@ export function AstryxSuggestionDialog({sessionId,initialSlideId,onSaved,onClose
                 <option value="none">Manter os fundos originais</option>
               </select>
             </label>
+            {hasGradient&&intensityCatalog.length>0&&<label className="block text-sm">Intensidade para todos os degradês
+              <select aria-label="Intensidade para todos os degradês" className="mt-1 block w-full rounded border bg-background p-2" disabled={busy}
+                value="" onChange={e=>{if(e.target.value)allIntensities(e.target.value);}}>
+                <option value="">Escolher em conjunto…</option>
+                {intensityCatalog.map(item=><option value={item.id} key={item.id}>{item.name} em todos os degradês</option>)}
+              </select>
+            </label>}
             <p className="text-xs text-muted-foreground">A seleção em conjunto muda apenas a prévia. Você ainda pode ajustar slides individualmente antes de confirmar.</p>
           </>}
           <details className="text-sm rounded border p-3">
             <summary className="cursor-pointer font-medium">Revisar escolhas por slide</summary>
             <ol className="max-h-72 overflow-y-auto space-y-2 pt-2">
               {review.rows.map(row=><li key={row.id}>{row.order} · {row.title}{row.automatic?' · mapa automático':''}<br/>
-                <span className="text-muted-foreground">{row.options.length?choiceName(row.choice)+' · '+backgroundName(row.gradient):'Preservado — '+row.reason}</span>
+                <span className="text-muted-foreground">{row.options.length?choiceName(row.choice)+' · '+backgroundName(row):'Preservado — '+row.reason}</span>
               </li>)}
             </ol>
           </details>

@@ -1,8 +1,10 @@
-"""Optional low-tint Astryx backgrounds: CSS only and no external assets."""
+"""Optional Astryx backgrounds: CSS only and no external assets."""
 import re
 from typing import Literal
 
 Gradient=Literal['oceano','safira','iris']
+GradientIntensity=Literal['soft','visible']
+INTENSITIES=[{'id':'soft','name':'Suave'},{'id':'visible','name':'Mais visível'}]
 PALETTES={
     'oceano': ('Verde-petróleo','#087e70','#86d4cb','145deg'),
     'safira': ('Azul-safira','#315ad1','#a6c3ff','135deg'),
@@ -19,15 +21,22 @@ def suggested(layout):
     return 'safira'
 
 
-def decorate(document,gradient):
+def decorate(document,gradient,intensity='soft'):
     _,light,dark,angle=PALETTES[gradient]
     selector='.ax-agent .ax-page[data-astryx-lesson]'
     tint=f'light-dark({light},{dark})'
     surface='var(--ax-appearance-bg,light-dark(#f4f7fc,#171e2d))'
-    # Low tint keeps existing foreground colours legible in light and dark themes.
+    def mix(percent):
+        return f'color-mix(in srgb,var(--ax-grad-tint) {percent}%,{surface})'
+
+    if intensity=='visible':
+        # Same stops as the approved comparison, in both light and dark themes.
+        stops=f'{mix(16)},{mix(30)} 52%,{mix(48)}'
+    else:
+        # Keep the historical rendering for existing choices and unversioned drafts.
+        stops=f'{mix(5)},{surface} 50%,{mix(12)}'
     rule=(f'{selector}{{--ax-grad-tint:{tint};background:linear-gradient({angle},'
-          f'color-mix(in srgb,var(--ax-grad-tint) 5%,{surface}),{surface} 50%,'
-          f'color-mix(in srgb,var(--ax-grad-tint) 12%,{surface}))!important}}')
+          f'{stops})!important}}')
     snippet='<style id="scormify-astryx-gradient-v1">'+rule+'</style>'
     document=re.sub(r'<style id="scormify-astryx-gradient-v1">[\s\S]*?</style>','',document,flags=re.I)
     return document.replace('</head>',snippet+'</head>',1) if '</head>' in document else snippet+document

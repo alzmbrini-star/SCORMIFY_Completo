@@ -55,6 +55,7 @@ def scoped(s, keys):
     # Index-based full-course layout approvals must never target another pilot slide.
     config.pop('slideLayouts',None)
     config.pop('astryxLayoutGradients',None)
+    config.pop('astryxGradientIntensities',None)
     for field in ('narrationSlides','selectedSlideIndices'):config.pop(field,None)
     title='PILOTO · '+str(config.get('title') or s['structure'].get('courseTitle') or s['structure'].get('title') or 'Curso')
     config['title']=title

@@ -20,10 +20,12 @@ const rows=[
 ];
 const base={revision:'saved-revision',fingerprint:'initial',canConfirm:true,slideId:'1',
   choices:{0:'astryx-editorial',1:'astryx-journey'},gradients:{0:null,1:null},
+  intensities:{0:'soft',1:'soft'},intensityCatalog:[{id:'soft',name:'Suave'},{id:'visible',name:'Mais visível'}],
   catalog:[{id:'astryx-editorial',name:'Capa editorial'},{id:'astryx-journey',name:'Trilha visual'},{id:'reading',name:'Leitura'}],
   gradientCatalog:[{id:'iris',name:'Violeta'},{id:'oceano',name:'Verde'}],html:'<p>Prévia</p>'};
 const reply=(values={})=>({...base,...values,rows:rows.map(r=>({...r,
-  choice:(values.choices||base.choices)[r.id],gradient:(values.gradients||base.gradients)[r.id]}))});
+  choice:(values.choices||base.choices)[r.id],gradient:(values.gradients||base.gradients)[r.id],
+  intensity:(values.intensities||base.intensities)[r.id]}))});
 const ok=data=>({ok:true,json:async()=>data});
 let host,root;
 const button=name=>[...host.querySelectorAll('button')].find(b=>b.textContent===name);
@@ -92,4 +94,22 @@ test('a stale draft cannot be confirmed again without review',async()=>{
   expect(host.querySelector('[role="alert"]').textContent).toBe('Rascunho mudou');
   expect(button('Confirmar escolhas').disabled).toBe(true);
   expect(host.querySelector('iframe')).toBeNull();
+});
+
+test('intensity can change one gradient or all colored backgrounds without saving or recoloring',async()=>{
+  const gradients={0:'iris',1:'oceano'};
+  global.fetch.mockResolvedValueOnce(ok(reply({gradients})));
+  await act(async()=>root.render(<AstryxSuggestionDialog sessionId="draft" initialSlideId="1"/>));
+  await click('Preparar sugestões — sem gerar');
+  expect(host.querySelector('select[aria-label="Intensidade deste slide"]').value).toBe('soft');
+  await act(async()=>host.querySelector('input[type="checkbox"]').click());
+  global.fetch.mockResolvedValueOnce(ok(reply({gradients,intensities:{0:'soft',1:'visible'}})));
+  await change('Intensidade deste slide','visible');
+  expect(requestAt(1)).toMatchObject({gradients,intensities:{0:'soft',1:'visible'}});
+  expect(button('Confirmar escolhas').disabled).toBe(true);
+  global.fetch.mockResolvedValueOnce(ok(reply({gradients,intensities:{0:'visible',1:'visible'}})));
+  await change('Intensidade para todos os degradês','visible');
+  expect(requestAt(2)).toMatchObject({gradients,intensities:{0:'visible',1:'visible'}});
+  expect(host.textContent).toContain('Capa editorial · Violeta · Mais visível');
+  expect(global.fetch.mock.calls.every(([url])=>url.endsWith('/preview'))).toBe(true);
 });
