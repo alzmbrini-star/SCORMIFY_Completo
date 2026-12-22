@@ -154,6 +154,7 @@ class AgentConfigUpdate(BaseModel):
     slideLayouts: dict[str,Layout] = Field(default_factory=dict)
     astryxLayoutGradients: dict[str,Gradient] = Field(default_factory=dict)
     astryxGradientIntensities: dict[str,GradientIntensity] = Field(default_factory=dict)
+    astryxGradientModel: Literal['dark-v1']|None = None
 
 class AgentChatMessage(BaseModel):
     message: str

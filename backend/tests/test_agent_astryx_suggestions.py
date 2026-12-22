@@ -161,6 +161,7 @@ def test_route_only_stores_confirmed_css_choices_with_cas_and_ownership(monkeypa
         response=await route('draft','confirm',changed,owner)
         assert response['config']['astryxLayoutGradients']=={'1':'iris'}
         assert response['config']['astryxGradientIntensities']=={'1':'visible'}
+        assert response['config']['astryxGradientModel']=='dark-v1'
         assert len(writes)==1 and set(writes[0]['$set'])=={'updatedAt','config','slideLayoutApproval'}
     asyncio.run(exercise())
 
@@ -172,7 +173,7 @@ def test_tutor_retrieves_graded_optional_backgrounds_and_review():
     item=next(t for t in results if t['id']=='astryx-layout-suggestions')
     body=' '.join(item['steps'])
     for text in ('Sugerir layouts Astryx','Fundo deste slide','Fundos para todos os compatíveis','Confirmar escolhas',
-                 'não consome créditos','Intensidade deste slide','Mais visível','Suave'):
+                 'não consome créditos','Intensidade deste slide','Mais visível','Suave','cartões sólidos','sem ícones separados'):
         assert text in body
 
 
@@ -221,7 +222,9 @@ async def test_automatic_module_map_is_reviewed_and_keeps_its_choice_in_course_a
         scorm_docs=[unpack(s['elements'][0].get('htmlContent') or '')[0] for s in scorm['slides']]
     for documents in (docs,scorm_docs):
         selected=[d for d in documents if 'scormify-astryx-gradient-v1' in d]
-        assert len(selected)==1 and 'scormify-slide-layout-v1' in selected[0] and 'var(--ax-grad-tint) 48%' in selected[0]
+        assert len(selected)==1 and 'scormify-slide-layout-v1' in selected[0]
+        assert '#253840 3%,#345256 64%,#456a6b' in selected[0]
+        assert 'counter(ax-dark-module,decimal-leading-zero)' in selected[0]
 
 
 def test_intensities_bind_preview_to_exact_colored_slides_and_preserve_legacy_default():
@@ -231,14 +234,33 @@ def test_intensities_bind_preview_to_exact_colored_slides_and_preserve_legacy_de
     soft,_=review(session,SuggestionRequest(slideId='1'))
     assert soft['intensities']['1']=='soft'
     docs=lambda result:[base64.b64decode(v).decode() for v in re.findall(r'__B64__:([A-Za-z0-9+/=]+)',result['html'])]
-    assert any('var(--ax-grad-tint) 12%' in d for d in docs(soft))
+    assert any('#131923 15%,#172128 74%,#192b30' in d for d in docs(soft))
     visible,plans=review(session,request_from(soft,slideId='1',intensities={**soft['intensities'],'1':'visible','2':'visible'}))
     assert visible['fingerprint']!=soft['fingerprint'] and plans[2]=={'1':'visible'}
     assert visible['intensities']['0']==visible['intensities']['2']=='soft'
     assert visible['gradients']==soft['gradients']
-    assert any('var(--ax-grad-tint) 48%' in d for d in docs(visible))
+    assert any('#253840 3%,#345256 64%,#456a6b' in d for d in docs(visible))
     assert session==original
     with pytest.raises(StaleReview,match='intensidades'):
         review(session,request_from(soft,intensities={**soft['intensities'],'7':'visible'}),render=False)
     with pytest.raises(ValueError):
         request_from(soft,intensities={'1':'injetar-css'})
+
+
+@pytest.mark.parametrize('color',['oceano','safira','iris'])
+def test_dark_theme_uses_one_background_and_only_css_without_editing_the_lesson(color):
+    from services.astryx_agent import build_elements,TEMPLATE
+    from services.astryx_gradients import decorate,PALETTES
+    slide_content=slide('Sua jornada de aprendizagem','<ol><li>Observar</li><li>Ouvir</li><li>Combinar</li></ol>')
+    lesson=build_elements(slide_content,TEMPLATE['palette'])[0]['htmlContent']
+    plain=decorate(lesson,color,'soft')
+    visible=decorate(plain,color,'visible','astryx-journey')
+    visual_style=re.search(r'<style id="scormify-astryx-gradient-v1">([\s\S]*?)</style>',visible)
+    assert visible.count('id="scormify-astryx-gradient-v1"')==1 and visible.replace(visual_style[0],'')==lesson
+    assert PALETTES[color][3] in plain and PALETTES[color][4] in visual_style[1]
+    assert '--ax-surface:#222d3c' in visual_style[1] and 'content:none!important;display:none!important' in visual_style[1]
+    assert 'counter(ax-dark-module,decimal-leading-zero)' in visual_style[1]
+    assert 'counter(ax-dark-module,decimal-leading-zero)' not in plain
+    assert decorate(visible,color,'visible','astryx-journey')==visible
+    legacy=decorate(lesson,color,'visible','astryx-journey','legacy')
+    assert 'var(--ax-grad-tint) 48%' in legacy and 'counter(ax-dark-module' not in legacy

@@ -3,6 +3,7 @@ import base64,copy,hashlib,json,re
 from typing import Literal
 from pydantic import BaseModel,ConfigDict,Field
 from services.astryx_compositions import COMPOSITIONS,compatibility as astryx_compatibility,styles as astryx_styles
+from services.astryx_gradients import DARK_MODEL
 
 Layout=Literal['auto','split','visual','banner','cards','cover','reading',
                'astryx-editorial','astryx-diagram','astryx-comparison','astryx-journey','astryx-example']
@@ -205,7 +206,7 @@ def check_agent_approval(session):
     options=config.get('slideLayouts') or config.get('astryxLayoutGradients') or {}
     if options and (session.get('slideLayoutApproval') or {}).get('revision')!=agent_token(session):raise ValueError('O Storyboard ou a configuração mudou. Revise e confirme os layouts novamente antes de gerar.')
 
-def apply_agent_gradient(slide,gradient,intensity='soft'):
+def apply_agent_gradient(slide,gradient,intensity='soft',model=DARK_MODEL):
     from services.astryx_gradients import PALETTES,decorate
     if gradient not in PALETTES or not eligible(slide)[0]:return slide
     elements=slide.get('elements') or []
@@ -213,12 +214,12 @@ def apply_agent_gradient(slide,gradient,intensity='soft'):
     raw,encoded=unpack(elements[0].get('htmlContent') or '')
     if 'data-astryx-lesson=' not in raw:return slide
     target=copy.deepcopy(slide)
-    html=decorate(raw,gradient,intensity)
+    html=decorate(raw,gradient,intensity,slide.get('presentationLayout',{}).get('resolved'),model)
     target['elements'][0]['htmlContent']='__B64__:'+base64.b64encode(html.encode()).decode() if encoded else html
     return target
 
 
-def apply_agent(slides,indices,options,gradients=None,intensities=None):
+def apply_agent(slides,indices,options,gradients=None,intensities=None,gradient_model=DARK_MODEL):
     result=[]
     for slide in slides:
         index=indices.get(slide.get('id'))
@@ -226,5 +227,5 @@ def apply_agent(slides,indices,options,gradients=None,intensities=None):
         revised=transform(slide,selected,index if isinstance(index,int) else 0)[0] if selected else slide
         gradient=(gradients or {}).get(str(index))
         intensity=(intensities or {}).get(str(index),'soft')
-        result.append(apply_agent_gradient(revised,gradient,intensity) if gradient else revised)
+        result.append(apply_agent_gradient(revised,gradient,intensity,gradient_model) if gradient else revised)
     return result

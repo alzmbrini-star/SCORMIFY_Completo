@@ -56,6 +56,7 @@ def scoped(s, keys):
     config.pop('slideLayouts',None)
     config.pop('astryxLayoutGradients',None)
     config.pop('astryxGradientIntensities',None)
+    config.pop('astryxGradientModel',None)
     for field in ('narrationSlides','selectedSlideIndices'):config.pop(field,None)
     title='PILOTO · '+str(config.get('title') or s['structure'].get('courseTitle') or s['structure'].get('title') or 'Curso')
     config['title']=title

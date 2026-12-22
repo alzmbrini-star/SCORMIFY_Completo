@@ -81,7 +81,7 @@ export function AstryxSuggestionDialog({sessionId,initialSlideId,onSaved,onClose
       <DialogHeader>
         <DialogTitle>Layouts Astryx por conteúdo</DialogTitle>
         <DialogDescription>
-          Revise a composição e, se quiser, o fundo em degradê de cada slide. Textos, atividades e mídias não mudam.
+          Revise a composição e, se quiser, experimente o degradê escuro com cartões sólidos. Textos, atividades e mídias não mudam.
         </DialogDescription>
       </DialogHeader>
       {!review&&<div className="space-y-3">
@@ -117,6 +117,7 @@ export function AstryxSuggestionDialog({sessionId,initialSlideId,onSaved,onClose
                 </option>)}
               </select>
             </label>
+            {selected.gradient&&<p className="text-xs text-muted-foreground">Modelo escuro: cor no fundo, cartões sólidos e textos claros. Em Fundo original, o tema anterior é mantido.</p>}
             {selected.gradient&&intensityCatalog.length>0&&<label className="block text-sm">Intensidade deste slide
               <select aria-label="Intensidade deste slide" className="mt-1 block w-full rounded border bg-background p-2" disabled={busy}
                 value={selected.intensity||'soft'}

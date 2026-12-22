@@ -7,7 +7,7 @@ import re
 from pydantic import BaseModel, ConfigDict, Field
 
 from services.astryx_compositions import LessonBlocks, normalized
-from services.astryx_gradients import CATALOG as GRADIENTS, INTENSITIES, Gradient, GradientIntensity, suggested
+from services.astryx_gradients import CATALOG as GRADIENTS, DARK_MODEL, INTENSITIES, Gradient, GradientIntensity, suggested
 from services.course_cover import build_journey, journey_modules, needs_journey
 from services.slide_layouts import CATALOG, Layout, agent_token, apply_agent_gradient, eligible, preview_media, transform
 
@@ -198,7 +198,7 @@ def review(session,data,backend_url='',*,render=True):
             base=apply_agent_gradient(base,gradients[active],intensities[active])
         base['order']=0
         html=generate_html_template('Prévia Astryx do Storyboard',{'slides':[base]},1920,820,enable_vlibras=False)
-    fingerprint=_digest({'version':'astryx-suggest-v3','revision':revision,'choices':choices,
+    fingerprint=_digest({'version':'astryx-suggest-v4','gradientModel':DARK_MODEL,'revision':revision,'choices':choices,
                          'gradients':gradients,'intensities':intensities})
     return {
         'revision':revision,'fingerprint':fingerprint,'rows':rows,'choices':choices,'slideId':active,
@@ -212,5 +212,5 @@ def review(session,data,backend_url='',*,render=True):
 
 def approved_config(session,plan,gradients,intensities):
     config={**(session.get('config') or {}),'slideLayouts':plan,'astryxLayoutGradients':gradients,
-            'astryxGradientIntensities':intensities}
+            'astryxGradientIntensities':intensities,'astryxGradientModel':DARK_MODEL if gradients else None}
     return config,{'revision':agent_token({**session,'config':config})}

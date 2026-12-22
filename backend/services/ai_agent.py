@@ -4635,7 +4635,8 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
         from services.slide_layouts import apply_agent
         layout_indices={**block_source_indices,**({journey_slide_id:'journey'} if journey_slide_id else {})}
         project_slides=apply_agent(project_slides,layout_indices,config.get('slideLayouts') or {},
-                                   config.get('astryxLayoutGradients'),config.get('astryxGradientIntensities'))
+                                   config.get('astryxLayoutGradients'),config.get('astryxGradientIntensities'),
+                                   config.get('astryxGradientModel') or 'legacy')
     if config.get('practicePauses') is True:
         from services.practice_pauses import apply as apply_practice
         project_slides=apply_practice(project_slides,block_source_indices,practice_pause_plan,project_id or session_id)
