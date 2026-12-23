@@ -3,7 +3,7 @@
 Covers: create/update/delete slide, duplicate, reorder, normalize dimensions,
 plus element CRUD (add/update/delete) within a slide.
 """
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request
 import uuid
 import copy
 import logging
@@ -21,6 +21,36 @@ logger = logging.getLogger("server")
 router = APIRouter(tags=["Projects - Slides"])
 
 from services.slide_backgrounds import SlideBackgroundRequest,apply_background
+from services.editor_astryx_insert import AstryxInsertRequest
+
+
+async def _astryx_insert_source(project_id, user):
+    from routes.auth import has_any_role
+    from routes.projects_common import can_access_project
+    if not has_any_role(user, 'editor', 'company_admin', 'super_admin'):
+        raise HTTPException(403, 'É necessária permissão para editar o curso.')
+    project = await db.projects.find_one({'id': project_id}, {'_id': 0})
+    if not project or not can_access_project(user, project):
+        raise HTTPException(404, 'Projeto não encontrado.')
+    return project
+
+
+@router.post('/projects/{project_id}/astryx-slides/preview')
+async def astryx_slide_preview(project_id: str, data: AstryxInsertRequest, request: Request, user: dict = Depends(require_auth)):
+    import asyncio
+    from routes.export import _get_external_url
+    from services.editor_astryx_insert import preview
+    project = await _astryx_insert_source(project_id, user)
+    return await asyncio.to_thread(preview, project, data, _get_external_url(request))
+
+
+@router.post('/projects/{project_id}/astryx-slides/insert')
+async def astryx_slide_insert(project_id: str, data: AstryxInsertRequest, user: dict = Depends(require_auth)):
+    from services.editor_astryx_insert import insert
+    project = await _astryx_insert_source(project_id, user)
+    async def load_again():
+        return await _astryx_insert_source(project_id, user)
+    return await insert(db, project, data, now_utc().isoformat(), load_again)
 
 @router.put('/projects/{project_id}/slide-backgrounds')
 async def update_slide_backgrounds(project_id: str, data: SlideBackgroundRequest, user: dict=Depends(require_auth)):

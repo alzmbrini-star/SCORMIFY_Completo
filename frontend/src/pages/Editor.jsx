@@ -20,6 +20,7 @@ import MusicStudioDialog from '../components/MusicStudioDialog';
 import AstryxPrototypeDialog from '../components/AstryxPrototypeDialog';
 import AstryxAppearanceDialog from '../components/AstryxAppearanceDialog';
 import AstryxRevisionDialog from '../components/AstryxRevisionDialog';
+import AstryxInsertDialog from '../components/editor/AstryxInsertDialog';
 import QualityReviewDialog from '../components/QualityReviewDialog';
 import ComicReaderDialog from '../components/ComicReaderDialog';
 import PilotContinuationDialog from '../components/PilotContinuationDialog';
@@ -313,6 +314,7 @@ export default function Editor() {
   const [showAstryxPrototype,setShowAstryxPrototype]=useState(false);
   const [showAstryxAppearance,setShowAstryxAppearance]=useState(false);
   const [showAstryxRevision,setShowAstryxRevision]=useState(false);
+  const [showAstryxInsert,setShowAstryxInsert]=useState(false);
   const [showQualityReview,setShowQualityReview]=useState(false);
   const [showComicReader,setShowComicReader]=useState(false);
   const [showPilotContinuation,setShowPilotContinuation]=useState(false);
@@ -736,6 +738,21 @@ export default function Editor() {
     } catch (err) {
       toast.error('Failed to add slide');
     }
+  };
+
+  const handleAstryxInserted = ({slide,updatedAt}) => {
+    const openId=currentProject?.id;
+    if(!openId||openId!==projectId)return;
+    const existingIndex=slides.findIndex(s=>s.id===slide.id);
+    setCurrentProject(previous=>{
+      if(previous?.id!==openId)return previous;
+      const saved=previous.course.slides||[];
+      if(saved.some(s=>s.id===slide.id))return previous;
+      return {...previous,updatedAt,course:{...previous.course,slides:[...saved,slide]}};
+    });
+    setSelectedElementId(null);
+    setCurrentSlideIndex(existingIndex===-1?slides.length:existingIndex);
+    toast.success('Slide Astryx inserido neste curso.');
   };
 
   const handleDeleteSlide = async (slideId) => {
@@ -1444,6 +1461,8 @@ export default function Editor() {
       {canUseAstryx&&<AstryxPrototypeDialog open={showAstryxPrototype} onOpenChange={setShowAstryxPrototype} sourceProjectId={currentProject?.id}/>}
       {canUseAstryx&&showAstryxAppearance&&currentProject?.id&&<AstryxAppearanceDialog projectId={currentProject.id} onClose={()=>setShowAstryxAppearance(false)} onSaved={()=>fetchProject(currentProject.id)}/>}
       {canUseAstryx&&showAstryxRevision&&currentProject?.id&&<AstryxRevisionDialog projectId={currentProject.id} onClose={()=>setShowAstryxRevision(false)} onCreated={id=>{setShowAstryxRevision(false);navigate(`/editor/${id}`);}}/>}
+      {canUseAstryx&&showAstryxInsert&&currentProject?.id===projectId&&<AstryxInsertDialog key={projectId} projectId={projectId}
+        onClose={()=>setShowAstryxInsert(false)} onInserted={handleAstryxInserted}/>}
       {showQualityReview && currentProject?.id && <QualityReviewDialog projectId={currentProject.id} onClose={()=>setShowQualityReview(false)} onSaved={()=>fetchProject(currentProject.id)}/>}
       {showComicReader && currentProject?.id && <ComicReaderDialog projectId={currentProject.id} onClose={()=>setShowComicReader(false)} onBeforeReview={saveCourse} onSaved={()=>fetchProject(currentProject.id)}/>}
       {showPilotContinuation && currentProject?.id && <PilotContinuationDialog projectId={currentProject.id} onClose={()=>setShowPilotContinuation(false)} onBeforeReview={saveCourse} onSaved={()=>fetchProject(currentProject.id)}/>}
@@ -1547,6 +1566,7 @@ export default function Editor() {
                 <DropdownMenuItem onClick={()=>setShowQualityReview(true)}>Revisar qualidade do curso</DropdownMenuItem>
                 <DropdownMenuItem onClick={()=>setShowComicReader(true)}>HQ · leitura em etapas e versão leve</DropdownMenuItem>
                 <DropdownMenuItem onClick={()=>setShowPilotContinuation(true)} disabled={!currentProject?.agentSessionId}>Módulos e trilhas · continuar piloto</DropdownMenuItem>
+                {canUseAstryx&&<DropdownMenuItem onClick={()=>setShowAstryxInsert(true)}>Inserir slide Astryx</DropdownMenuItem>}
                 {canUseAstryx&&<DropdownMenuItem onClick={()=>setShowAstryxPrototype(true)} data-testid="editor-astryx-prototype">Astryx — laboratório de slides</DropdownMenuItem>}
                 {canUseAstryx&&<DropdownMenuItem onClick={()=>setShowAstryxAppearance(true)}>Astryx — estilos, cores e legendas</DropdownMenuItem>}
                 {canUseAstryx&&<DropdownMenuItem onClick={()=>setShowAstryxRevision(true)}>Aplicar design Astryx — criar cópia para revisão</DropdownMenuItem>}
@@ -1647,6 +1667,11 @@ export default function Editor() {
                     <Plus className="w-4 h-4" />
                   </Button>
                 </div>
+                {canUseAstryx&&currentProject?.id===projectId&&<div className="px-3 py-2 border-b border-border">
+                  <Button type="button" variant="outline" size="sm" className="w-full justify-start gap-2" onClick={()=>setShowAstryxInsert(true)}>
+                    <Sparkles className="w-4 h-4" aria-hidden="true"/> Inserir slide Astryx
+                  </Button>
+                </div>}
                 <ScrollArea className="flex-1">
                   <div className="p-3 space-y-2">
                     <DndContext

@@ -1,0 +1,163 @@
+"""Deterministic Astryx slide authoring from plain text, never from user HTML."""
+import hashlib
+import html
+import json
+import math
+from typing import Literal
+from uuid import UUID, NAMESPACE_URL, uuid5
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from models import Slide
+from services.astryx_agent import TEMPLATE, build_elements
+from services.astryx_appearance import normalize
+from services.slide_layouts import render_layout_preview, transform
+
+
+class AstryxInsertRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
+    template: Literal['cover', 'explanation', 'steps', 'comparison'] = 'explanation'
+    title: str = Field(min_length=1, max_length=160)
+    topic: str = Field(default='', max_length=80)
+    body: str = Field(default='', max_length=3600)
+    leftTitle: str = Field(default='', max_length=100)
+    leftText: str = Field(default='', max_length=900)
+    rightTitle: str = Field(default='', max_length=100)
+    rightText: str = Field(default='', max_length=900)
+    stepOne: str = Field(default='', max_length=400)
+    stepTwo: str = Field(default='', max_length=400)
+    stepThree: str = Field(default='', max_length=400)
+    theme: Literal['course', 'light', 'dark', 'midnight'] = 'course'
+    requestId: UUID
+    fingerprint: str = Field(default='', max_length=64)
+    confirm: bool = Field(default=False, strict=True)
+
+    @model_validator(mode='after')
+    def require_model_content(self):
+        if self.template in ('cover', 'explanation') and not self.body:
+            raise ValueError('Preencha a apresentação ou a explicação do slide.')
+        if self.template == 'steps' and not all((self.stepOne, self.stepTwo, self.stepThree)):
+            raise ValueError('Preencha os três passos.')
+        if self.template == 'comparison' and not all((self.leftTitle, self.leftText, self.rightTitle, self.rightText)):
+            raise ValueError('Preencha o título e a explicação de cada cartão.')
+        return self
+
+
+def _signature(value):
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _course(project):
+    course = project.get('course')
+    if not isinstance(course, dict) or not isinstance(course.get('slides', []), list):
+        raise HTTPException(422, 'O curso não está pronto para receber slides. Abra uma versão válida no Editor.')
+    return course
+
+
+def _content_signature(data):
+    return _signature(data.model_dump(mode='json', exclude={'fingerprint', 'confirm'}))
+
+
+def _source_signature(project, data):
+    # Bind preview to position, dimensions, current theme and saved course revision.
+    course = _course(project)
+    slides = course.get('slides', [])
+    return _signature(['astryx-insert-v1', project['id'], project.get('companyId'), project.get('updatedAt'),
+                       _content_signature(data), [(s.get('id'), s.get('order')) for s in slides],
+                       _dimensions(course), (course.get('metadata') or {}).get('astryxAppearance')])
+
+
+def _slide_id(project, data):
+    return str(uuid5(NAMESPACE_URL, f"scormify:astryx:insert:{project['id']}:{data.requestId}"))
+
+
+def _dimensions(course):
+    first = (course.get('slides') or [{}])[0]
+    def dimension(value, fallback):
+        try:
+            number = float(value)
+            if math.isfinite(number) and 240 <= number <= 8192:
+                return round(number)
+        except (TypeError, ValueError, OverflowError):
+            pass
+        return fallback
+    return dimension(first.get('width') or course.get('width'), 1920), dimension(first.get('height') or course.get('height'), 820)
+
+
+def build_slide(project, data):
+    course = _course(project)
+    slides = course.get('slides', [])
+    width, height = _dimensions(course)
+    inherited = (course.get('metadata') or {}).get('astryxAppearance') or {}
+    try:
+        appearance = normalize(inherited)
+    except ValueError:
+        appearance = normalize()  # an older or malformed legacy theme stays untouched
+    if data.theme != 'course':
+        appearance['theme'] = data.theme
+
+    escape = html.escape
+    text = ''.join(f'<p>{escape(line.strip())}</p>' for line in data.body.splitlines() if line.strip())
+    if data.template == 'steps':
+        text += '<ol>' + ''.join(f'<li>{escape(value)}</li>' for value in (data.stepOne, data.stepTwo, data.stepThree)) + '</ol>'
+    if data.template == 'comparison':
+        text = ''.join(f'<blockquote><strong>{escape(title)}</strong><p>{escape(body)}</p></blockquote>'
+                        for title, body in ((data.leftTitle, data.leftText), (data.rightTitle, data.rightText)))
+    source = {'title': data.title, 'type': 'content', 'elements': [{'type': 'text', 'content': text}]}
+    cover = data.template == 'cover'
+    elements = build_elements(source, {**TEMPLATE['palette'], 'astryxAppearance': appearance}, module=data.topic,
+                              course_title=data.title if cover else None)
+    if not elements:
+        raise HTTPException(422, 'Não foi possível montar este modelo. Revise os textos.')
+    elements[0].update(id=f'{_slide_id(project, data)}-astryx', width=width, height=height)
+    order = max([len(slides) - 1, *(s.get('order') for s in slides if type(s.get('order')) is int)]) + 1
+    slide = Slide(id=_slide_id(project, data), title=data.title, order=order, width=width, height=height,
+                  contentType='title' if cover else 'content', elements=elements).model_dump()
+    layout = {'cover': 'astryx-editorial', 'steps': 'astryx-diagram', 'comparison': 'astryx-comparison'}.get(data.template)
+    if layout:
+        slide, ok, _ = transform(slide, layout)
+        if not ok:
+            raise HTTPException(422, 'O texto não corresponde à estrutura do modelo. Revise os campos.')
+    return slide
+
+
+def preview(project, data, origin):
+    new = build_slide(project, data)
+    return {'title': new['title'], 'position': len(_course(project).get('slides', [])) + 1,
+            'fingerprint': _source_signature(project, data),
+            'html': render_layout_preview(new, 'Prévia do slide Astryx', origin)}
+
+
+def _existing(project, data):
+    for i, slide in enumerate(_course(project).get('slides', [])):
+        if slide.get('id') == _slide_id(project, data):
+            if slide.get('astryxInsertReceipt') != _signature([data.fingerprint, _content_signature(data)]):
+                raise HTTPException(409, 'Esta confirmação já foi usada. Abra uma nova prévia para inserir outro slide.')
+            return {'slide': slide, 'position': i + 1, 'alreadyInserted': True, 'updatedAt': project.get('updatedAt')}
+    return None
+
+
+async def insert(database, project, data, stamp, load_again):
+    if not data.confirm or not data.fingerprint:
+        raise HTTPException(409, 'Prepare a prévia e confirme a inserção.')
+    if saved := _existing(project, data):
+        return saved
+    if data.fingerprint != _source_signature(project, data):
+        raise HTTPException(409, 'O curso ou a proposta mudou. Prepare uma nova prévia.')
+    import asyncio
+    new = await asyncio.to_thread(build_slide, project, data)
+    new['astryxInsertReceipt'] = _signature([data.fingerprint, _content_signature(data)])
+    slides = _course(project).get('slides', [])
+    count = len(slides)
+    guard = {'id': project['id'], 'companyId': project.get('companyId'), 'updatedAt': project.get('updatedAt'),
+             'course.slides.id': {'$ne': new['id']}, f'course.slides.{count}': {'$exists': False}}
+    if count:
+        guard[f'course.slides.{count - 1}.id'] = slides[-1].get('id')
+    # Append, never replace the course, rewrite slide numbers, or touch assets.
+    result = await database.projects.update_one(guard, {'$push': {'course.slides': new}, '$set': {'updatedAt': stamp}})
+    if not result.matched_count:
+        if saved := _existing(await load_again(), data):
+            return saved
+        raise HTTPException(409, 'O curso mudou durante a confirmação. Nenhum slide foi inserido; prepare uma nova prévia.')
+    return {'slide': new, 'position': count + 1, 'alreadyInserted': False, 'updatedAt': stamp}
