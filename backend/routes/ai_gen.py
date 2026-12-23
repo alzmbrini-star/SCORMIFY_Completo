@@ -9,6 +9,7 @@ import io
 import logging
 import base64
 import json
+from uuid import UUID
 
 from routes.deps import db, now_utc, serialize_doc, STORAGE_DIR, PROJECTS_DIR, UPLOADS_DIR
 from routes.auth import has_role, require_auth
@@ -60,6 +61,33 @@ class AITextGenerateRequest(BaseModel):
     prompt: str = Field(min_length=3, max_length=4000)
     context: Optional[str] = Field(default=None, max_length=8000)
     format: str = "html"  # html, plain, markdown
+
+
+class EditorTextPreviewRequest(AITextGenerateRequest):
+    requestId: UUID
+    format: Literal['html'] = 'html'
+
+
+def _editor_text_jobs():
+    if db is None:
+        raise HTTPException(503, 'O servidor de prévias está indisponível. Seu rascunho foi mantido.')
+    return db.editor_text_preview_jobs
+
+
+@router.post('/ai/text-preview-jobs', status_code=202)
+async def start_editor_text_preview(request: EditorTextPreviewRequest, response: Response, user: dict = Depends(require_auth)):
+    from services.editor_text_preview_jobs import start
+    response.headers['Cache-Control'] = 'no-store'
+    if len(request.prompt.strip()) < 3:
+        raise HTTPException(400, 'Descreva o texto em pelo menos 3 caracteres.')
+    return await start(_editor_text_jobs(), request, user, generate_text_with_ai)
+
+
+@router.get('/ai/text-preview-jobs/{request_id}')
+async def read_editor_text_preview(request_id: UUID, response: Response, user: dict = Depends(require_auth)):
+    from services.editor_text_preview_jobs import lookup
+    response.headers['Cache-Control'] = 'no-store'
+    return await lookup(_editor_text_jobs(), request_id, user)
 
 
 def _text_generation_credentials() -> tuple[str, str]:

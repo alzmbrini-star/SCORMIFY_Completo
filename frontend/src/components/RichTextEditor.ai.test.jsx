@@ -93,6 +93,33 @@ test('reports an actionable error without clearing the draft', async () => {
   expect(draft().textContent).toBe('Meu rascunho');
 });
 
+test('lost response offers read-only recovery and leaves the draft unchanged', async () => {
+  const generate = jest.fn().mockRejectedValueOnce(Object.assign(new Error('Resposta interrompida'), {textPreviewReceipt:true}))
+    .mockResolvedValueOnce('<p>Resultado recuperado.</p>');
+  const change = jest.fn();
+  await openEditor(generate, change);
+  writePrompt();
+  await act(async()=>click('Gerar'));
+  await act(async()=>click('Consultar resultado — sem gerar'));
+  expect(generate).toHaveBeenNthCalledWith(2,'Escreva um exemplo didático.',{recoverOnly:true});
+  expect(preview().textContent).toBe('Resultado recuperado.');
+  expect(change).not.toHaveBeenCalled();
+  expect(draft().textContent).toBe('Meu rascunho');
+});
+
+test('preparing a new paid request makes no call until a separate explicit click', async () => {
+  const generate = jest.fn().mockRejectedValueOnce(Object.assign(new Error('Falha anterior'), {textPreviewReceipt:true}))
+    .mockResolvedValueOnce('<p>Nova proposta.</p>');
+  await openEditor(generate);
+  writePrompt();
+  await act(async()=>click('Gerar'));
+  await act(async()=>click('Preparar outro pedido'));
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect(host.querySelector('[role="alert"]').textContent).toContain('pode consumir créditos');
+  await act(async()=>click('Gerar novo pedido'));
+  expect(generate).toHaveBeenNthCalledWith(2,'Escreva um exemplo didático.',{newRequest:true});
+});
+
 test('formatted paste uses the editor selection and keeps safe table/paragraph formatting', async () => {
   const change = jest.fn();
   await openEditor(undefined, change);

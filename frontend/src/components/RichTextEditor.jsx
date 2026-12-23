@@ -113,6 +113,8 @@ export const RichTextEditor = ({
   const [aiTextPreview, setAITextPreview] = useState('');
   const [aiTextError, setAITextError] = useState('');
   const [aiTextPending, setAITextPending] = useState(false);
+  const [aiTextRecovery, setAITextRecovery] = useState(false);
+  const [aiTextNew, setAITextNew] = useState(false);
   const aiTextFlight = useRef(false), aiTextEpoch = useRef(0);
   const [showAIImagePrompt, setShowAIImagePrompt] = useState(false);
   const [aiImagePrompt, setAIImagePrompt] = useState('');
@@ -628,6 +630,8 @@ export const RichTextEditor = ({
     setShowAIPrompt(false);
     setAITextPreview('');
     setAITextError('');
+    setAITextRecovery(false);
+    setAITextNew(false);
   }, []);
 
   const handleAIGenerate = useCallback(async () => {
@@ -639,19 +643,23 @@ export const RichTextEditor = ({
     setAITextError('');
     setAITextPreview('');
     try {
-      const generated = cleanEditorFragment(await onGenerateAI(prompt), {generated:true});
+      const result = await (aiTextRecovery ? onGenerateAI(prompt, {recoverOnly:true}) :
+        aiTextNew ? onGenerateAI(prompt, {newRequest:true}) : onGenerateAI(prompt));
+      const generated = cleanEditorFragment(result, {generated:true});
       if (!isMountedRef.current || epoch !== aiTextEpoch.current) return;
       if (!hasRichText(generated)) throw new Error('A resposta não trouxe texto utilizável.');
       setAITextPreview(generated);
+      setAITextRecovery(false);
     } catch (error) {
       if (isMountedRef.current && epoch === aiTextEpoch.current) {
         setAITextError(error?.message || 'Falha ao gerar texto. O rascunho foi mantido.');
+        setAITextRecovery(Boolean(error?.textPreviewReceipt));
       }
     } finally {
       aiTextFlight.current = false;
-      if (isMountedRef.current) setAITextPending(false);
+      if (isMountedRef.current) {setAITextPending(false);setAITextNew(false);}
     }
-  }, [aiPrompt, onGenerateAI, isGenerating]);
+  }, [aiPrompt, onGenerateAI, isGenerating, aiTextRecovery, aiTextNew]);
 
   const insertAIText = useCallback(() => {
     if (!aiTextPreview || !insertFragment(aiTextPreview, null)) return;
@@ -1385,7 +1393,7 @@ export const RichTextEditor = ({
           <h4 className="font-medium text-sm">Descreva o que deseja gerar</h4>
           <Textarea
             value={aiPrompt}
-            onChange={(e) => {setAIPrompt(e.target.value);setAITextError('');setAITextPreview('');}}
+            onChange={(e) => {setAIPrompt(e.target.value);setAITextError('');setAITextPreview('');setAITextRecovery(false);setAITextNew(false);}}
             placeholder="Ex: Crie um texto explicando os benefícios de..."
             aria-label="Pedido para gerar texto"
             maxLength={4000}
@@ -1393,7 +1401,7 @@ export const RichTextEditor = ({
             className="bg-slate-900 border-slate-700 min-h-[80px]"
           />
           <p className="text-xs text-slate-300">Gerar envia um pedido de texto à IA e pode consumir créditos. Só inserir altera o rascunho.</p>
-          {textBusy && <p role="status" className="text-xs text-slate-300">Gerando proposta de texto…</p>}
+          {textBusy && <p role="status" className="text-xs text-slate-300">{aiTextRecovery?'Consultando o pedido anterior, sem nova geração…':'Aguardando a proposta de texto. O pedido não será repetido automaticamente.'}</p>}
           {aiTextError && <p role="alert" className="text-sm text-red-300">{aiTextError}</p>}
           {aiTextPreview && <div className="space-y-2">
             <p className="text-xs text-slate-300">Prévia do texto gerado</p>
@@ -1401,12 +1409,13 @@ export const RichTextEditor = ({
               dangerouslySetInnerHTML={{__html:aiTextPreview}} />
             <Button type="button" onClick={insertAIText}>Inserir ao final do rascunho</Button>
           </div>}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button onClick={handleAIGenerate} disabled={aiPrompt.trim().length < 3 || textBusy || Boolean(aiTextPreview)}
               type="button" className="bg-purple-600 hover:bg-purple-700">
               {textBusy ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Sparkles className="w-4 h-4 mr-2" />}
-              {textBusy ? 'Gerando…' : 'Gerar'}
+              {textBusy ? 'Aguardando…' : aiTextRecovery ? 'Consultar resultado — sem gerar' : aiTextNew ? 'Gerar novo pedido' : 'Gerar'}
             </Button>
+            {aiTextRecovery&&!textBusy&&<Button type="button" variant="outline" onClick={()=>{setAITextNew(true);setAITextRecovery(false);setAITextError('Um novo pedido é outra tentativa e pode consumir créditos. Nada foi enviado ainda.');}}>Preparar outro pedido</Button>}
             <Button variant="ghost" type="button" onClick={closeAIText}>Fechar</Button>
           </div>
         </section>

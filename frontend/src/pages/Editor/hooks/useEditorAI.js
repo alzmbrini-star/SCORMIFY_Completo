@@ -5,6 +5,7 @@ import { getApiUrl } from '../../../utils/apiUrl';
 import { authHeaders } from '../../../contexts/AuthContext';
 import { sanitizeHtmlContent, stripDomainFromAssetUrls, resolveAssetUrls } from '../../../utils/htmlUtils';
 import { cleanEditorFragment, editorTextError, hasRichText, needsHtmlEditor, validRichTextUrl } from '../../../utils/richTextSafety';
+import { trackEditorTextPreview } from '../../../utils/editorTextPreviewJob';
 
 export function useEditorAI({ currentProject, currentSlide, addElement, updateElement, fetchProject }) {
   const [showRichTextDialog, setShowRichTextDialog] = useState(false);
@@ -16,10 +17,11 @@ export function useEditorAI({ currentProject, currentSlide, addElement, updateEl
   const [rtfSaveFailed, setRtfSaveFailed] = useState(false);
   const [richTextSaving, setRichTextSaving] = useState(false);
   const textFlight = useRef(false), imageFlight = useRef(false), saveFlight = useRef(false), draftTarget = useRef(null);
+  const textReceipts = useRef(new Map());
 
   const API_URL = getApiUrl();
 
-  const generateTextWithAI = async (prompt) => {
+  const generateTextWithAI = async (prompt, { recoverOnly = false, newRequest = false } = {}) => {
     const instruction = String(prompt || '').trim();
     if (instruction.length < 3 || instruction.length > 4000) {
       throw new Error('Descreva o texto em 3 a 4.000 caracteres.');
@@ -43,21 +45,21 @@ export function useEditorAI({ currentProject, currentSlide, addElement, updateEl
         .replace(/\s+/g, ' ')
         .slice(0, 3000);
       const headers = authHeaders({ 'Content-Type': 'application/json' });
-      const response = await axios.post(
-        `${API_URL}/api/ai/generate-text`,
-        { prompt: instruction, context: slideContext || undefined, format: 'html' },
-        {
-          headers,
-          // The Editor also supports sessions established only by cookie.
-          withCredentials: !headers.Authorization,
-          timeout: 60000,
-        },
-      );
-      const content = cleanEditorFragment(response.data?.content, { generated: true });
-      if (response.data?.success && hasRichText(content)) return content;
-      throw Object.assign(new Error('Resposta sem texto utilizável.'), { emptyText: true });
+      const key = JSON.stringify([currentProject?.id, sourceSlide?.id, draftTarget.current?.elementId, instruction]);
+      const previous = textReceipts.current.get(key);
+      if (recoverOnly && !previous) throw Object.assign(new Error('Nenhum pedido registrado para este texto nesta janela.'), { textPreviewReceipt: true });
+      const submit = !recoverOnly && (newRequest || !previous);
+      const requestId = submit ? crypto.randomUUID() : previous;
+      if (submit) textReceipts.current.set(key, requestId);
+      const raw = await trackEditorTextPreview(axios, `${API_URL}/api/ai/text-preview-jobs`, {
+        headers, withCredentials: !headers.Authorization,
+      }, requestId, submit ? { prompt: instruction, context: slideContext || undefined, format: 'html' } : null);
+      const content = cleanEditorFragment(raw, { generated: true });
+      if (hasRichText(content)) return content;
+      throw Object.assign(new Error('A resposta não trouxe texto utilizável. Seu rascunho foi mantido.'), { textPreviewReceipt: true });
     } catch (err) {
-      throw new Error(err?.emptyText ? 'A resposta não trouxe texto utilizável. Seu rascunho foi mantido.' : editorTextError(err));
+      if (err?.textPreviewReceipt) throw err;
+      throw new Error(editorTextError(err));
     } finally {
       textFlight.current = false;
       setRichTextGenerating(false);
