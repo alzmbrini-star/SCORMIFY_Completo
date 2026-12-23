@@ -73,3 +73,48 @@ test.each([
  await click('Cancelar sem aplicar');
  expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+const gradientReview={...review,changed:1,rows:[{...review.rows[0],gradient:'oceano',intensity:'visible',changed:true},review.rows[1]]};
+const select=async(label,value)=>act(async()=>{const el=host.querySelector(`[aria-label="${label}"]`);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));});
+const openGradients=async()=>act(async()=>[...host.querySelectorAll('button')].find(e=>e.querySelector('strong')?.textContent==='Degradês escuros').click());
+
+test.each([['one',['s']],['all',[]]])('Editor previews dark gradients without saving, then confirms only the reviewed scope (%s)',async(scope,ids)=>{
+ const save=jest.fn(),done=jest.fn();
+ fetch.mockResolvedValue({ok:true,json:async()=>gradientReview});
+ await act(async()=>root.render(<Dialog projectId="p" currentSlideId="s" beforePreview={save} onSaved={done} onClose={()=>{}}/>));
+ await openGradients();
+ await select('Alcance do layout',scope);
+ await select('Fundo Astryx','oceano');
+ await select('Intensidade do degradê','visible');
+ await click('Preparar prévia — sem aplicar');
+ expect(save).not.toHaveBeenCalled();
+ expect(fetch).toHaveBeenCalledTimes(1);
+ expect(fetch.mock.calls[0][0]).toBe('/api/projects/p/astryx-gradients/preview');
+ expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({gradient:'oceano',intensity:'visible',slideIds:ids,previewIndex:0});
+ expect(host.textContent).toContain('Verde-petróleo · Mais visível');
+ expect(button('Confirmar e aplicar fundo Astryx').disabled).toBe(true);
+ await act(async()=>host.querySelector('[aria-label="Confirmar revisão dos degradês"]').click());
+ await click('Confirmar e aplicar fundo Astryx');
+ expect(fetch.mock.calls[1][0]).toBe('/api/projects/p/astryx-gradients/apply');
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({gradient:'oceano',intensity:'visible',slideIds:ids,fingerprint:'revision',confirm:true});
+ expect(save).not.toHaveBeenCalled();expect(done).toHaveBeenCalledTimes(1);
+});
+
+test('changing intensity or removing the gradient requires a new review; no-op and cancel never apply',async()=>{
+ fetch.mockResolvedValue({ok:true,json:async()=>gradientReview});
+ await act(async()=>root.render(<Dialog projectId="p" currentSlideId="s" onClose={()=>{}}/>));
+ await openGradients();
+ await click('Preparar prévia — sem aplicar');
+ await act(async()=>host.querySelector('[aria-label="Confirmar revisão dos degradês"]').click());
+ await select('Intensidade do degradê','visible');
+ expect(host.querySelector('iframe')).toBeNull();
+ expect(button('Confirmar e aplicar fundo Astryx').disabled).toBe(true);
+ await select('Fundo Astryx','original');
+ expect(host.querySelector('[aria-label="Intensidade do degradê"]')).toBeNull();
+ fetch.mockResolvedValueOnce({ok:true,json:async()=>({...gradientReview,changed:0})});
+ await click('Preparar prévia — sem aplicar');
+ expect(JSON.parse(fetch.mock.calls[1][1].body).gradient).toBe('original');
+ expect(button('Confirmar e aplicar fundo Astryx').disabled).toBe(true);
+ await click('Cancelar sem aplicar');
+ expect(fetch.mock.calls.every(([url])=>url.endsWith('/preview'))).toBe(true);
+});

@@ -168,14 +168,16 @@ def preview_media(slide,backend_url):
         return re.sub(r'([\"\'(\s])(/api/(?:projects/|assets/))',lambda m:m[1]+base+m[2],value)
     return resolve(slide)
 
+def render_layout_preview(slide,title,backend_url):
+    from services.html_exporter import generate_html_template
+    selected=preview_media(slide,backend_url)
+    selected['order']=0
+    return generate_html_template(title,{'slides':[selected]},selected.get('width') or 1920,selected.get('height') or 820,enable_vlibras=False)
+
+
 def preview(project,data,backend_url=''):
     changes,rows,slides=plan(project,data.layout,data.slideIds)
-    document=''
-    if slides:
-        from services.html_exporter import generate_html_template
-        selected=preview_media(slides[min(data.previewIndex,len(slides)-1)],backend_url)
-        selected['order']=0
-        document=generate_html_template('Prévia do layout',{'slides':[selected]},selected.get('width') or 1920,selected.get('height') or 820,enable_vlibras=False)
+    document=render_layout_preview(slides[min(data.previewIndex,len(slides)-1)],'Prévia do layout',backend_url) if slides else ''
     return {'rows':rows,'eligible':len(slides),'fingerprint':token(project,data.layout,data.slideIds),'html':document,'previewIndex':min(data.previewIndex,max(0,len(slides)-1)),'catalog':CATALOG}
 
 def storyboard_project(storyboard,config):

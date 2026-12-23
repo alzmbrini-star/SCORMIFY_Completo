@@ -117,6 +117,7 @@ async def delete_project_owned_records(project_id: str) -> dict:
 
 from services.astryx_prototype import AstryxContent
 from services.astryx_appearance import Appearance
+from services.editor_astryx_gradients import EditorGradientRequest
 from services.slide_layouts import LayoutRequest
 
 
@@ -151,6 +152,52 @@ async def slide_layout_apply(project_id:str,data:LayoutRequest,user:dict=Depends
     result=await db.projects.update_one(guard,{'$set':{**changes,'updatedAt':now_utc().isoformat()}})
     if result.matched_count!=1:raise HTTPException(409,'O curso mudou. Nenhuma edição foi sobrescrita; prepare nova prévia.')
     return {'changed':len(changes),'backupId':backup,'rows':rows}
+
+
+@router.post('/projects/{project_id}/astryx-gradients/preview')
+async def editor_astryx_gradient_preview(project_id: str, data: EditorGradientRequest, request: Request, user: dict = Depends(require_auth)):
+    _astryx_editor(user)
+    await load_authorized_project(project_id, user)
+    raw = await db.projects.find_one({'id': project_id}, {'_id': 0})
+    if not raw:
+        raise HTTPException(404, 'Projeto não encontrado.')
+    import asyncio
+    from routes.export import _get_external_url
+    from services.editor_astryx_gradients import preview
+    try:
+        return await asyncio.to_thread(preview, raw, data, _get_external_url(request))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post('/projects/{project_id}/astryx-gradients/apply')
+async def editor_astryx_gradient_apply(project_id: str, data: EditorGradientRequest, user: dict = Depends(require_auth)):
+    _astryx_editor(user)
+    await load_authorized_project(project_id, user)
+    raw = await db.projects.find_one({'id': project_id}, {'_id': 0})
+    if not raw:
+        raise HTTPException(404, 'Projeto não encontrado.')
+    import asyncio
+    from services.editor_astryx_gradients import plan, revision
+    if not data.confirm or data.fingerprint != await asyncio.to_thread(revision, raw, data):
+        raise HTTPException(409, 'Confirme uma prévia atual do curso, do alcance e do degradê escolhido.')
+    try:
+        changes, rows, candidates = await asyncio.to_thread(plan, raw, data)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if not candidates:
+        raise HTTPException(422, 'Nenhuma lição Astryx compatível. O curso não foi alterado.')
+    if not changes:
+        return {'changed': 0, 'rows': rows}
+    from services.layout_recovery import backup_layout_source
+    backup = await backup_layout_source(db, raw, user.get('user_id'), changes)
+    guard = {'id': project_id, 'course': raw['course']}
+    if 'updatedAt' in raw:
+        guard['updatedAt'] = raw['updatedAt']
+    result = await db.projects.update_one(guard, {'$set': {**changes, 'updatedAt': now_utc().isoformat()}})
+    if result.matched_count != 1:
+        raise HTTPException(409, 'O curso mudou durante a aplicação. Nenhuma edição foi sobrescrita; prepare uma nova prévia.')
+    return {'changed': len(changes), 'backupId': backup, 'rows': rows}
 
 
 class AstryxAppearanceRequest(BaseModel):

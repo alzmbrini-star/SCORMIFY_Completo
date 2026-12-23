@@ -15,6 +15,8 @@ PALETTES={
 }
 CATALOG=[{'id':key,'name':value[0]} for key,value in PALETTES.items()]
 DARK_MODEL='dark-v1'
+STYLE_ID='scormify-astryx-gradient-v1'
+_STYLE=re.compile(r'<style id="'+STYLE_ID+r'">[\s\S]*?</style>',re.I)
 _LEGACY_TINTS={'oceano':('#087e70','#86d4cb'),'safira':('#315ad1','#a6c3ff'),'iris':('#6741c1','#c8b2ff')}
 
 _PAGE='.ax-agent .ax-page[data-astryx-lesson]'
@@ -107,7 +109,12 @@ def _legacy_css(gradient,angle,intensity):
     return f'{_PAGE}{{--ax-grad-tint:light-dark({light},{dark});background:linear-gradient({angle},{stops})!important}}'
 
 
-def decorate(document,gradient,intensity='soft',layout=None,model=DARK_MODEL):
+def clear(document):
+    """Remove only the managed Astryx gradient; leave the authored theme intact."""
+    return _STYLE.sub('',document)
+
+
+def decorate(document,gradient,intensity='soft',layout=None,model=DARK_MODEL,*,editor=False):
     _,accent,angle,soft,visible=PALETTES[gradient]
     stops=visible if intensity=='visible' else soft
     if model==DARK_MODEL:
@@ -115,9 +122,38 @@ def decorate(document,gradient,intensity='soft',layout=None,model=DARK_MODEL):
               f'--ax-accent:{accent};--ax-appearance-bg:#131923;'
               f'color:var(--ax-ink)!important;background:linear-gradient({angle},{stops})!important}}')
         css=rule+_DARK_CARDS+_solid_sections(layout)
+        if editor:
+            css+=_EDITOR_CONTRAST+_saved_journey(angle,stops)
     else:
         # An already confirmed draft keeps the look it was approved with.
         css=_legacy_css(gradient,angle,intensity)
-    snippet='<style id="scormify-astryx-gradient-v1">'+css+'</style>'
-    document=re.sub(r'<style id="scormify-astryx-gradient-v1">[\s\S]*?</style>','',document,flags=re.I)
+    snippet=f'<style id="{STYLE_ID}">'+css+'</style>'
+    document=clear(document)
     return document.replace('</head>',snippet+'</head>',1) if '</head>' in document else snippet+document
+
+
+# Existing courses may have didactic highlight styles and authored card art.
+# Retint their surfaces, not their markup; the Editor does not change layout.
+_EDITOR_CONTRAST=f'''
+html:has({_PAGE}){{color-scheme:dark!important}}
+{_PAGE} :is(h1,h2,h3,h4){{background:transparent!important;color:var(--ax-ink)!important;border-color:var(--ax-border)!important}}
+{_PAGE} .ax-copy :is(p,li) :is(strong,b){{color:#ffedb8!important;background:#4b3b22!important}}
+{_PAGE} .ax-copy :is(p,li) :is(strong,b) :is(span,em){{color:inherit!important;background:transparent!important}}
+'''
+
+
+def _saved_journey(angle,stops):
+    # The saved illustrated journey uses its own palette, distinct from the
+    # automatic journey in the Agent. Its original SVGs and captions stay put.
+    return f'''
+html:has(#emp-journey-slide) #emp-journey-slide[data-astryx-lesson]{{
+ --ej-paper:var(--ax-appearance-bg);--ej-face:var(--ax-surface);--ej-ink:var(--ax-ink);
+ --ej-body:var(--ax-muted);--ej-blue:var(--ax-accent);--ej-line:var(--ax-border);
+ background:linear-gradient({angle},{stops})!important
+}}
+#emp-journey-slide .ax-copy>.ej-route>.ej-stage{{box-sizing:border-box;background:var(--ax-surface)!important;
+ border:1px solid var(--ax-border)!important;border-radius:clamp(12px,1.55vw,30px);padding:clamp(12px,1.45vw,28px)!important}}
+#emp-journey-slide .ej-stage .ej-art{{background:none!important;border:0!important;padding:0}}
+#emp-journey-slide .ej-caption h3{{border:0!important}}
+@media(min-width:601px){{#emp-journey-slide{{--ej-art-height:clamp(100px,22vh,220px)}}}}
+'''
