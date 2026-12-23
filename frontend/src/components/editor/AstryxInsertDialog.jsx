@@ -4,6 +4,7 @@ import {Button} from '../ui/button';
 import {authHeaders} from '../../contexts/AuthContext';
 import {getApiUrl} from '../../utils/apiUrl';
 import {resolveAssetUrls} from '../../utils/htmlUtils';
+import AstryxExplanationAI, {EXPLANATION_LIMIT} from './AstryxExplanationAI';
 
 const models = {
   cover: ['Capa editorial', 'Apresente o tema e o objetivo da aula.'],
@@ -72,7 +73,9 @@ export default function AstryxInsertDialog({projectId, onClose, onInserted}) {
           {field('title','Título do slide',160,'Ex.: Feedback sem julgamento')}
           {field('topic','Tema curto (opcional)',80,'Ex.: Comunicação no trabalho')}
           {draft.template==='cover'&&field('body','Apresentação',3600,'O que o aluno vai aprender?',true)}
-          {draft.template==='explanation'&&field('body','Texto da explicação',3600,'Escreva um parágrafo por linha.',true)}
+          {draft.template==='explanation'&&field('body','Texto da explicação',EXPLANATION_LIMIT,'Escreva um parágrafo por linha.',true)}
+          <AstryxExplanationAI active={draft.template==='explanation'} title={draft.title} topic={draft.topic}
+            hasBody={!!draft.body.trim()} onUse={text=>edit('body',text)}/>
           {draft.template==='steps'&&<>
             {field('body','Introdução aos passos (opcional)',3600,'Quando usar esta sequência?',true)}
             {field('stepOne','Passo 1',400,'Ex.: Descreva o que observou.')}
@@ -96,7 +99,7 @@ export default function AstryxInsertDialog({projectId, onClose, onInserted}) {
           </>:<div className="min-h-[320px] flex items-center justify-center rounded-lg border border-dashed p-7 text-center text-muted-foreground">
             {busy==='preview'?'Preparando a prévia…':'Escolha um modelo, escreva o conteúdo e prepare a prévia neste espaço.'}
           </div>}
-          <p className="text-xs text-muted-foreground">Sem IA, mídias novas ou créditos. Os slides, perguntas e interações existentes não são alterados.</p>
+          <p className="text-xs text-muted-foreground">Preparar a prévia e inserir o slide não usam créditos nem geram mídias. Os slides, perguntas e interações existentes não são alterados.</p>
         </section>
       </div>
       {error&&<p className="text-sm text-red-500" role="alert">{error}</p>}

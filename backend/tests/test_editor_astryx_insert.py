@@ -195,5 +195,6 @@ def test_tutor_explains_form_and_preservation():
     topics=topics_for({'role':'super_admin','permissions':{'agent':True}})
     found=search_topics('Quero inserir slide Astryx no curso pelo Editor sem editar HTML',topics)
     guide=next(t for t in found if t['id']=='editor-astryx-insert')
-    for phrase in ('Preparar prévia — sem inserir','Confirmar e inserir slide','ao final do curso aberto','não consomem créditos','HTML e SCORM'):
+    for phrase in ('Preparar prévia — sem inserir','Confirmar e inserir slide','ao final do curso aberto','não usam créditos','HTML e SCORM',
+                   'Gerar explicação','Consultar resultado — sem gerar','Usar no texto da explicação','pode consumir créditos'):
         assert phrase in ' '.join(guide['steps'])

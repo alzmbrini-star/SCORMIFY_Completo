@@ -1,5 +1,6 @@
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
+import axios from 'axios';
 import Dialog from './AstryxInsertDialog';
 
 jest.mock('../ui/dialog',()=>{const Wrap=({children})=><div>{children}</div>;return {
@@ -9,12 +10,15 @@ jest.mock('../ui/button',()=>({Button:({children,variant,...props})=><button {..
 jest.mock('../../contexts/AuthContext',()=>({authHeaders:headers=>headers}));
 jest.mock('../../utils/apiUrl',()=>({getApiUrl:()=>''}));
 jest.mock('../../utils/htmlUtils',()=>({resolveAssetUrls:v=>v}));
+jest.mock('axios',()=>({post:jest.fn(),get:jest.fn()}));
 
 global.IS_REACT_ACT_ENVIRONMENT=true;
 let host,root,inserted,close;
 const review={html:'<p>Prévia local</p>',fingerprint:'reviewed',position:6};
+const receipt='74555dd2-fee8-4739-b045-a332d7aed611';
 beforeEach(async()=>{
-  Object.defineProperty(global,'crypto',{configurable:true,value:{randomUUID:jest.fn(()=> '74555dd2-fee8-4739-b045-a332d7aed611')}});
+  Object.defineProperty(global,'crypto',{configurable:true,value:{randomUUID:jest.fn(()=>receipt)}});
+  axios.post.mockReset();axios.get.mockReset();
   host=document.createElement('div'); document.body.append(host); root=createRoot(host);
   inserted=jest.fn(); close=jest.fn(); global.fetch=jest.fn(async()=>({ok:true,json:async()=>review}));
   await act(async()=>root.render(<Dialog projectId="original" onClose={close} onInserted={inserted}/>));
@@ -70,4 +74,47 @@ test('a lost response can retry the same insert without generating a second requ
   fetch.mockResolvedValueOnce({ok:true,json:async()=>({slide:{id:'one'},alreadyInserted:true})});
   await click('Confirmar e inserir slide');
   expect(fetch.mock.calls[2][1].body).toBe(fetch.mock.calls[1][1].body);expect(inserted).toHaveBeenCalledTimes(1);
+});
+
+const explanation=()=>[...host.querySelectorAll('label')].find(n=>n.textContent.startsWith('Texto da explicação')).querySelector('textarea');
+
+test('AI proposal is only for Explanation and applies to the field only after review',async()=>{
+  await model('Capa editorial');expect(button('Gerar com IA')).toBeUndefined();
+  await model('Três passos');expect(button('Gerar com IA')).toBeUndefined();
+  await model('Comparação em cartões');expect(button('Gerar com IA')).toBeUndefined();
+  await model('Explicação');await click('Gerar com IA');
+  expect(button('Gerar explicação').disabled).toBe(true);expect(axios.post).not.toHaveBeenCalled();
+  await input('Título do slide','Feedback');await input('Tema curto (opcional)','Empatia');
+  await input('Texto da explicação','O texto que o autor já escreveu.');
+  await input('Orientação para a IA','Exemplo para iniciantes.');
+  await click('Preparar prévia — sem inserir');await check();
+  axios.post.mockResolvedValueOnce({data:{requestId:receipt,state:'ready',content:'<p>Observe o fato.</p><p>Peça contexto.<script>ignorar()</script></p>'}});
+  await click('Gerar explicação');
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  const [url,payload]=axios.post.mock.calls[0];
+  expect(url).toBe('/api/ai/text-preview-jobs');
+  expect(payload.context).toContain('Feedback');expect(payload.context).toContain('Empatia');
+  expect(payload.context).toContain('Exemplo para iniciantes.');expect(payload.context).not.toContain('O texto que o autor já escreveu.');
+  expect(host.querySelector('[aria-label="Sugestão de explicação"]').value).toBe('Observe o fato.\nPeça contexto.');
+  expect(explanation().value).toBe('O texto que o autor já escreveu.');
+  expect(fetch).toHaveBeenCalledTimes(1);expect(inserted).not.toHaveBeenCalled();
+  await click('Usar no texto da explicação');
+  expect(explanation().value).toBe('Observe o fato.\nPeça contexto.');
+  expect(host.querySelector('iframe')).toBeNull();expect(button('Confirmar e inserir slide').disabled).toBe(true);
+  await click('Preparar prévia — sem inserir');
+  expect(JSON.parse(fetch.mock.calls[1][1].body).body).toBe(explanation().value);
+  expect(fetch.mock.calls.every(([path])=>path.endsWith('/preview'))).toBe(true);
+});
+
+test('reading a lost AI result never starts a second generation or writes the course',async()=>{
+  await input('Título do slide','Escuta ativa');await click('Gerar com IA');
+  axios.post.mockRejectedValueOnce(new Error('Resposta perdida'));
+  axios.get.mockResolvedValueOnce({data:{requestId:receipt,state:'unconfirmed',detail:'Resposta ainda não confirmada'}});
+  await click('Gerar explicação');
+  expect(host.textContent).toContain('Resposta ainda não confirmada');
+  axios.get.mockResolvedValueOnce({data:{requestId:receipt,state:'ready',content:'<p>Escute antes de responder.</p>'}});
+  await click('Consultar resultado — sem gerar');
+  expect(axios.post).toHaveBeenCalledTimes(1);
+  expect(axios.get.mock.calls.every(([url])=>url.endsWith('/'+receipt))).toBe(true);
+  expect(explanation().value).toBe('');expect(fetch).not.toHaveBeenCalled();expect(inserted).not.toHaveBeenCalled();
 });
