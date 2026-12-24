@@ -34,7 +34,7 @@ def unpack(value):
         return base64.b64decode(value[8:],validate=True).decode('utf-8'),True
     return value,False
 
-def eligible(slide):
+def eligible(slide,*,allow_separate_astryx_images=False):
     if slide.get('contentType',slide.get('type','content')) not in ('content','title','cover','summary','conclusion'):
         return False,'Atividade ou recurso protegido.'
     if slide.get('annotations') or any(slide.get(k) for k in ('sourceImageOnly','didacticSourceBlocks','guidedActivity','assessmentActivity','quizQuestions','quizQuestionIds')):
@@ -57,7 +57,14 @@ def eligible(slide):
             else:
                 if scripts or '<html' in raw.lower() or re.search(r'position\s*:\s*(?:absolute|fixed)',raw,re.I):return False,'Layout HTML complexo preservado.'
                 text=text or bool(re.sub('<[^>]*>','',raw).strip())
-    if managed:return (True,'Astryx editável; texto, imagem e nós animados preservados.') if len(elements)==len(managed)==1 else (False,'Composição mista preservada.')
+    if managed:
+        if len(elements)==len(managed)==1:
+            return True,'Astryx editável; texto, imagem e nós animados preservados.'
+        # Only CSS-only appearance tools may opt in. Compositions can move
+        # elements, so they must keep rejecting mixed Astryx slides.
+        if allow_separate_astryx_images and len(managed)==1 and len(elements)==1+images:
+            return True,'Astryx editável com imagens em camadas separadas.'
+        return False,'Composição mista preservada.'
     if not text:return False,'Imagem sem texto editável; não reconstrói PPT/Gamma.'
     if len(elements)>16 or images>1:return False,'Composição complexa preservada; use o Editor manual.'
     return True,'Texto/HTML estático e imagem editáveis; preserva os elementos.'

@@ -25,18 +25,32 @@ _ILLUSTRATED_JOURNEY = re.compile(r'<main\b[^>]*\bid=["\']emp-journey-slide["\']
 
 
 def revision(project, data):
-    return token(project, f'editor-gradient:{style.DARK_MODEL}:{data.gradient}:{data.intensity}', data.slideIds)
+    # Invalidate previous reviews: a saved bulk request can now cover more slides.
+    return token(project, f'editor-gradient:v2:{style.DARK_MODEL}:{data.gradient}:{data.intensity}', data.slideIds)
+
+
+def _html_layer(slide):
+    return next(((index, element) for index, element in enumerate(slide.get('elements') or [])
+                 if element.get('type') == 'html'), None)
+
+
+def _content_path(slide_index, layer_index):
+    return f'course.slides.{slide_index}.elements.{layer_index}.htmlContent'
 
 
 def _saved_document(slide):
-    ok, reason = eligible(slide)
+    ok, reason = eligible(slide, allow_separate_astryx_images=True)
     if not ok:
         return None, reason
-    elements = slide.get('elements') or []
-    if len(elements) == 1 and elements[0].get('type') == 'html':
-        raw, encoded = unpack(elements[0].get('htmlContent') or '')
+    layer = _html_layer(slide)
+    if layer is not None and all(e.get('type') == 'image' for i, e in enumerate(slide['elements']) if i != layer[0]):
+        index, element = layer
+        raw, encoded = unpack(element.get('htmlContent') or '')
         if _LESSON.search(raw) and '</head>' in raw:
-            return (raw, encoded), 'Só fundo, contraste e cartões existentes; mantém a composição.'
+            message = ('Só fundo, contraste e cartões existentes; imagens em camadas separadas e animações preservadas.'
+                       if len(slide['elements']) > 1 else
+                       'Só fundo, contraste e cartões existentes; mantém a composição.')
+            return (index, raw, encoded), message
     return None, 'Disponível somente em lições Astryx editáveis. Nenhum slide é convertido.'
 
 
@@ -55,7 +69,7 @@ def plan(project, data):
         rows.append(row)
         if document is None:
             continue
-        raw, encoded = document
+        layer_index, raw, encoded = document
         layout = (slide.get('presentationLayout') or {}).get('resolved')
         illustrated = bool(_ILLUSTRATED_JOURNEY.search(raw))
         inferred = 'astryx-journey' if illustrated else layout
@@ -66,7 +80,7 @@ def plan(project, data):
                    style.decorate(raw, gradient, data.intensity, None if illustrated else layout, editor=True))
         row.update(gradient=gradient, intensity=data.intensity, changed=revised != raw)
         if revised != raw:
-            changes[f'course.slides.{i}.elements.0.htmlContent'] = (
+            changes[_content_path(i, layer_index)] = (
                 '__B64__:' + base64.b64encode(revised.encode()).decode() if encoded else revised)
         candidates.append(i)
     return changes, rows, candidates
@@ -79,8 +93,10 @@ def preview(project, data, backend_url):
     if candidates:
         i = candidates[index]
         slide = copy.deepcopy(project['course']['slides'][i])
-        element = slide['elements'][0]
-        element['htmlContent'] = changes.get(f'course.slides.{i}.elements.0.htmlContent', element['htmlContent'])
+        layer_index, element = _html_layer(slide)
+        path = _content_path(i, layer_index)
+        if path in changes:
+            element['htmlContent'] = changes[path]
         html = render_layout_preview(slide, 'Prévia do degradê Astryx', backend_url)
     return {'rows': rows, 'eligible': len(candidates), 'changed': len(changes), 'previewIndex': index,
             'fingerprint': revision(project, data), 'html': html}
