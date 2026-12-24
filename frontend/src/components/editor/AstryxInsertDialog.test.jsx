@@ -66,6 +66,55 @@ test('comparison fields are required and any edit clears confirmation',async()=>
   expect(fetch).toHaveBeenCalledTimes(1);expect(close).toHaveBeenCalledTimes(1);expect(inserted).not.toHaveBeenCalled();
 });
 
+test('timeline requires complete milestones, preserves order and lets the author add or remove them',async()=>{
+  await model('Linha do tempo');await input('Título do slide','Histórico');
+  await input('Data ou rótulo do marco 1','Semana 1');await input('Descrição do marco 1','Diagnóstico.');
+  expect(button('Preparar prévia — sem inserir').disabled).toBe(true);
+  await input('Data ou rótulo do marco 2','Semana 2');await input('Descrição do marco 2','Validação.');
+  await click('Adicionar marco');
+  expect(button('Preparar prévia — sem inserir').disabled).toBe(true);
+  await input('Data ou rótulo do marco 3','Semana 3');await input('Descrição do marco 3','Aplicação.');
+  await click('Remover marco 2');
+  await click('Preparar prévia — sem inserir');
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({template:'timeline',milestones:[
+    {label:'Semana 1',text:'Diagnóstico.'},{label:'Semana 3',text:'Aplicação.'},
+  ]});
+  await check();await input('Descrição do marco 2','Aplicação revisada.');
+  expect(host.querySelector('iframe')).toBeNull();
+  expect(button('Confirmar e inserir slide').disabled).toBe(true);
+  expect(axios.post).not.toHaveBeenCalled();expect(inserted).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['Estudo de caso','case',[['Situação do caso','Um pedido ficou sem resposta.'],['Como agir','Peça contexto.'],['O que aprender','Não suponha a intenção.']],
+    {caseSituation:'Um pedido ficou sem resposta.',caseAction:'Peça contexto.',caseLearning:'Não suponha a intenção.'}],
+  ['Checklist','checklist',[['Itens do checklist','Observe o fato.\n\nOuça antes de responder.']],
+    {points:['Observe o fato.','Ouça antes de responder.']}],
+  ['Resumo do módulo','summary',[['Mensagem principal (opcional)','Busque contexto.'],['Pontos-chave','Observe.\nPergunte.']],
+    {keyMessage:'Busque contexto.',points:['Observe.','Pergunte.']}],
+])('%s prepares only a preview with authored content and no AI calls',async(name,template,fields,expected)=>{
+  await model(name);await input('Título do slide','Comunicação');
+  expect(button('Gerar com IA')).toBeUndefined();
+  expect(button('Preparar prévia — sem inserir').disabled).toBe(true);
+  for(const [label,value] of fields)await input(label,value);
+  await click('Preparar prévia — sem inserir');
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0][0]).toMatch(/\/preview$/);
+  expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({template,...expected});
+  expect(button('Confirmar e inserir slide').disabled).toBe(true);
+  expect(axios.post).not.toHaveBeenCalled();expect(inserted).not.toHaveBeenCalled();
+});
+
+test('summary rejects extra points or a long line without calling preview',async()=>{
+  await model('Resumo do módulo');await input('Título do slide','Revisão');
+  await input('Pontos-chave','Um\nDois\nTrês\nQuatro\nCinco\nSeis');
+  expect(button('Preparar prévia — sem inserir').disabled).toBe(true);
+  await input('Pontos-chave','A'.repeat(241)+'\nPonto 2');
+  expect(button('Preparar prévia — sem inserir').disabled).toBe(true);
+  expect(host.querySelector('[role="alert"]').textContent).toContain('240 caracteres');
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 test('a lost response can retry the same insert without generating a second request id',async()=>{
   await input('Título do slide','Revisar');await input('Texto da explicação','Texto próprio.');
   await click('Preparar prévia — sem inserir');await check();

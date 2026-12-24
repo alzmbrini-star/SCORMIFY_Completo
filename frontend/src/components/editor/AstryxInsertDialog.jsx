@@ -11,10 +11,42 @@ const models = {
   explanation: ['Explicação', 'Desenvolva um conceito com suas próprias palavras.'],
   steps: ['Três passos', 'Mostre uma sequência em ordem de execução.'],
   comparison: ['Comparação em cartões', 'Coloque duas ideias, situações ou respostas lado a lado.'],
+  timeline: ['Linha do tempo', 'Organize de dois a seis marcos em ordem.'],
+  case: ['Estudo de caso', 'Apresente a situação, uma ação e o aprendizado.'],
+  checklist: ['Checklist', 'Liste o que observar ou conferir.'],
+  summary: ['Resumo do módulo', 'Destaque uma mensagem e os pontos-chave.'],
 };
 
+const emptyMilestone = () => ({label:'', text:''});
+const pointLimits = {checklist:8, summary:5};
 const empty = {template:'explanation', title:'', topic:'', body:'', theme:'course',
-  stepOne:'', stepTwo:'', stepThree:'', leftTitle:'', leftText:'', rightTitle:'', rightText:''};
+  stepOne:'', stepTwo:'', stepThree:'', leftTitle:'', leftText:'', rightTitle:'', rightText:'',
+  milestones:[emptyMilestone(),emptyMilestone()], caseSituation:'', caseAction:'', caseLearning:'',
+  keyMessage:'', checklistLines:'', summaryLines:''};
+
+function preparedContent(draft) {
+  const {milestones,caseSituation,caseAction,caseLearning,keyMessage,checklistLines,summaryLines,...payload}=draft;
+  switch (draft.template) {
+    case 'timeline':
+      return {payload:{...payload, milestones}, valid:milestones.every(({label,text})=>label.trim()&&text.trim())};
+    case 'case':
+      return {payload:{...payload,caseSituation,caseAction,caseLearning}, valid:[caseSituation,caseAction,caseLearning].every(v=>v.trim())};
+    case 'checklist':
+    case 'summary': {
+      const summary=draft.template==='summary';
+      const points=(summary?summaryLines:checklistLines).split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+      return {payload:{...payload,points,...(summary?{keyMessage}:{})},
+        valid:points.length>=2&&points.length<=pointLimits[draft.template]&&points.every(line=>line.length<=240),
+        points};
+    }
+    case 'steps':
+      return {payload,valid:['stepOne','stepTwo','stepThree'].every(k=>draft[k].trim())};
+    case 'comparison':
+      return {payload,valid:['leftTitle','leftText','rightTitle','rightText'].every(k=>draft[k].trim())};
+    default:
+      return {payload,valid:draft.body.trim()};
+  }
+}
 
 export default function AstryxInsertDialog({projectId, onClose, onInserted}) {
   const [draft, setDraft] = useState(empty), [review, setReview] = useState(null);
@@ -24,16 +56,17 @@ export default function AstryxInsertDialog({projectId, onClose, onInserted}) {
     setDraft(old=>({...old,[key]:value}));
     setReview(null); setApproved(false); setError(''); requestId.current=null;
   };
-  const ready = draft.title.trim() && (draft.template==='steps'?
-    ['stepOne','stepTwo','stepThree'].every(k=>draft[k].trim()):draft.template==='comparison'?
-      ['leftTitle','leftText','rightTitle','rightText'].every(k=>draft[k].trim()):draft.body.trim());
+  const content = preparedContent(draft);
+  const ready = draft.title.trim() && content.valid;
+  const pointLimit = pointLimits[draft.template];
+  const editMilestone = (index,key,value)=>edit('milestones',draft.milestones.map((m,i)=>i===index?{...m,[key]:value}:m));
   const call = async (mode) => {
     if(inFlight.current||!ready||(mode==='insert'&&(!review||!approved)))return;
     inFlight.current=true; setBusy(mode); setError('');
     if(mode==='preview'){setReview(null);setApproved(false);}
     try {
       requestId.current??=crypto.randomUUID();
-      const payload={...draft,requestId:requestId.current,
+      const payload={...content.payload,requestId:requestId.current,
         ...(mode==='insert'?{confirm:true,fingerprint:review.fingerprint}:{})};
       const res=await fetch(`${getApiUrl()}/api/projects/${encodeURIComponent(projectId)}/astryx-slides/${mode}`,{
         method:'POST', headers:authHeaders({'Content-Type':'application/json'}), body:JSON.stringify(payload),
@@ -50,8 +83,8 @@ export default function AstryxInsertDialog({projectId, onClose, onInserted}) {
     finally{inFlight.current=false;setBusy('');}
   };
 
-  const field = (key,label,maxLength,placeholder,area=false) => {
-    const props={value:draft[key],maxLength,placeholder,onChange:e=>edit(key,e.target.value),
+  const field = (key,label,maxLength,placeholder,area=false,value=draft[key],onEdit=v=>edit(key,v)) => {
+    const props={value,maxLength,placeholder,onChange:e=>onEdit(e.target.value),
       className:`block w-full rounded-md border bg-background p-2 text-sm ${area?'min-h-20':''}`};
     return <label className="block space-y-1 text-sm">{label}{area?<textarea {...props}/>:<input {...props}/>}</label>;
   };
@@ -88,12 +121,35 @@ export default function AstryxInsertDialog({projectId, onClose, onInserted}) {
             {field('rightTitle','Título do segundo cartão',100,'Ex.: Observação')}
             {field('rightText','Texto do segundo cartão',900,'Ex.: Descreve o que pode ser verificado.',true)}
           </>}
+          {draft.template==='timeline'&&<>
+            {draft.milestones.map((milestone,index)=><div key={index} className="space-y-2 rounded-lg border p-2">
+              {field('label',`Data ou rótulo do marco ${index+1}`,80,'Ex.: Semana 1',false,milestone.label,v=>editMilestone(index,'label',v))}
+              {field('text',`Descrição do marco ${index+1}`,360,'O que aconteceu ou vai acontecer?',true,milestone.text,v=>editMilestone(index,'text',v))}
+              {draft.milestones.length>2&&<Button type="button" variant="outline" size="sm" onClick={()=>edit('milestones',draft.milestones.filter((_,i)=>i!==index))}>Remover marco {index+1}</Button>}
+            </div>)}
+            <Button type="button" variant="outline" size="sm" disabled={draft.milestones.length>=6} onClick={()=>edit('milestones',[...draft.milestones,emptyMilestone()])}>Adicionar marco</Button>
+          </>}
+          {draft.template==='case'&&<>
+            {field('caseSituation','Situação do caso',420,'Quem está envolvido e qual é o desafio?',true)}
+            {field('caseAction','Como agir',420,'Descreva uma ação possível e por que ela ajuda.',true)}
+            {field('caseLearning','O que aprender',420,'Qual lição se aplica em outra situação?',true)}
+          </>}
+          {draft.template==='summary'&&field('keyMessage','Mensagem principal (opcional)',320,'O que você quer que o aluno lembre?',true)}
+          {pointLimit&&<>
+            {field(draft.template==='summary'?'summaryLines':'checklistLines',
+              draft.template==='summary'?'Pontos-chave':'Itens do checklist',
+              pointLimit*241,`Escreva de 2 a ${pointLimit} itens, um por linha.`,true)}
+            <p className="text-xs text-muted-foreground">De 2 a {pointLimit} itens, até 240 caracteres por linha.
+              {draft.template==='checklist'?' A lista é visual e não registra respostas.':''}</p>
+            {(content.points.length>pointLimit||content.points.some(line=>line.length>240))&&
+              <p className="text-xs text-red-500" role="alert">Há itens demais ou uma linha passou de 240 caracteres.</p>}
+          </>}
           <label className="block space-y-1 text-sm">Tema visual<select aria-label="Tema visual do slide" value={draft.theme} onChange={e=>edit('theme',e.target.value)} className="block w-full rounded-md border bg-background p-2">
             <option value="course">Seguir o curso</option><option value="light">Claro</option><option value="dark">Escuro</option><option value="midnight">Azul-noturno</option>
           </select></label>
           <Button type="button" disabled={!ready||!!busy} onClick={()=>call('preview')}>{busy==='preview'?'Preparando…':'Preparar prévia — sem inserir'}</Button>
         </fieldset>
-        <section aria-label="Prévia do slide Astryx" className="min-w-0 space-y-3">
+        <section aria-label="Prévia do slide Astryx" className="min-w-0 space-y-3 lg:sticky lg:top-0 lg:self-start">
           {review?<><p className="text-sm" role="status">Prévia · posição {review.position}, ao final do curso. Ainda não inserido.</p>
             <iframe title="Prévia Astryx — sem inserir" sandbox="allow-scripts" srcDoc={resolveAssetUrls(review.html)} className="block w-full h-[520px] rounded-lg border bg-background"/>
           </>:<div className="min-h-[320px] flex items-center justify-center rounded-lg border border-dashed p-7 text-center text-muted-foreground">

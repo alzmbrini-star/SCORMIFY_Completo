@@ -34,6 +34,17 @@ def request(template='explanation', **patch):
     return AstryxInsertRequest(**{**payload, **patch})
 
 
+NEW_MODELS = [
+    ('timeline', {'milestones':[{'label':'Semana 1','text':'Observe o contexto.'},
+                                 {'label':'Semana 2','text':'Converse com a equipe.'}]}, '<strong>Semana 2</strong>'),
+    ('case', {'caseSituation':'Uma mensagem ficou sem resposta.', 'caseAction':'Pergunte pelo contexto.',
+              'caseLearning':'Separar fatos de suposições.'}, '<h3>Como agir</h3>'),
+    ('checklist', {'points':['Observe o fato.', 'Escute a outra pessoa.']}, '<ul><li>Observe o fato.</li>'),
+    ('summary', {'keyMessage':'Antes de concluir, ouça.', 'points':['Separe fatos de suposições.', 'Combine o próximo passo.']},
+     '<blockquote>Antes de concluir, ouça.</blockquote>'),
+]
+
+
 @pytest.mark.parametrize('model,composition,marker',[
     ('cover','astryx-editorial','<h1>Feedback claro</h1>'),
     ('explanation',None,'<p>Pratique com fatos.</p><p>Explique o impacto.</p>'),
@@ -67,6 +78,52 @@ def test_template_validation_and_plain_text_never_inject_html():
             request(model,**patch)
     with pytest.raises(ValidationError):
         request(html='<p>HTML não é aceito</p>')
+
+
+@pytest.mark.parametrize('model,fields,marker', NEW_MODELS)
+def test_new_models_keep_their_contents_and_appearance_in_preview(model, fields, marker):
+    p = project()
+    before = copy.deepcopy(p)
+    data = request(model, **fields)
+    slide = build_slide(p, data)
+    raw = slide['elements'][0]['htmlContent']
+    assert f'data-astryx-insert-template="{model}"' in raw and marker in raw
+    assert 'id="astryx-insert-model-v1"' in raw and eligible(slide)[0]
+    assert slide['contentType'] == 'content' and slide['elements'][0]['astryxAppearance']['theme'] == 'midnight'
+    assert re.search(r'<script id="astryx-appearance-data"[^>]*>\{[^<]*"theme": "midnight"', raw)
+    assert '<input ' not in raw and '<button ' not in raw
+    proposed = preview(p, data, '')
+    docs = [base64.b64decode(v).decode() for v in re.findall(r'__B64__:([A-Za-z0-9+/=]+)', proposed['html'])]
+    assert raw in docs and proposed['position'] == 3 and p == before
+
+
+@pytest.mark.parametrize('model,fields', [
+    ('timeline', {'milestones':[{'label':'Um','text':'Um único marco'}]}),
+    ('timeline', {'milestones':[{'label':'  ','text':'Sem rótulo'}]*2}),
+    ('timeline', {'milestones':[{'label':'Março','text':'Válido'}]*7}),
+    ('case', {'caseSituation':'Uma situação','caseAction':' ','caseLearning':'Um aprendizado'}),
+    ('checklist', {'points':['Um item', ' ']}),
+    ('checklist', {'points':['Válido']*9}),
+    ('summary', {'points':['Válido']*6}),
+    ('summary', {'points':['a'*241,'Segundo']}),
+])
+def test_new_model_validation(model, fields):
+    with pytest.raises(ValidationError):
+        request(model, **fields)
+
+
+def test_new_model_treats_markup_as_plain_text():
+    raw = build_slide(project(), request('checklist', points=['<img src=x onerror=oops()>', '<script>run()</script>']))['elements'][0]['htmlContent']
+    assert '&lt;img src=x onerror=oops()&gt;' in raw and '&lt;script&gt;run()&lt;/script&gt;' in raw
+    assert '<img src=x onerror=' not in raw and '<script>run()' not in raw
+
+
+def test_original_signatures_stay_compatible():
+    from services.editor_astryx_insert import _content_signature, _signature
+    data = request('comparison')
+    old = data.model_dump(mode='json', exclude={'fingerprint','confirm','milestones','caseSituation','caseAction',
+                                              'caseLearning','points','keyMessage'})
+    assert _content_signature(data) == _signature(old)
 
 
 class DB:
@@ -190,11 +247,40 @@ async def test_inserted_slide_in_new_html_and_scorm_without_changes_to_original(
     assert ready['course']['slides'][:-1]==original
 
 
+@pytest.mark.asyncio
+async def test_new_models_export_to_html_and_scorm_without_media_or_rewriting_existing_slides(tmp_path):
+    from models import Project
+    from services.html_exporter import generate_standalone_html
+    from services.scorm_exporter import export_scorm_package
+    db = DB()
+    original = copy.deepcopy(db.project['course']['slides'])
+    for index, (model, fields, _) in enumerate(NEW_MODELS):
+        data = request(model, **fields)
+        source = await db.load()
+        review = preview(source, data, '')
+        approved = data.model_copy(update={'confirm':True, 'fingerprint':review['fingerprint']})
+        await insert(db, source, approved, f'2026-07-29T12:00:0{index}+00:00', db.load)
+    assets = tmp_path/db.project['id']/'assets'
+    assets.mkdir(parents=True)
+    markup = await generate_standalone_html(db.project, str(assets))
+    docs = [base64.b64decode(v).decode() for v in re.findall(r'__B64__:([A-Za-z0-9+/=]+)', markup)]
+    package = export_scorm_package(Project(**db.project), str(tmp_path), str(tmp_path))
+    with zipfile.ZipFile(package) as archive:
+        exported = json.loads(archive.read('course.json'))['slides']
+    assert db.project['course']['slides'][:2] == original and len(db.writes) == 4
+    assert [s['id'] for s in exported[:2]] == [s['id'] for s in original]
+    for slide, (model, _, copy_marker) in zip(exported[2:], NEW_MODELS, strict=True):
+        marker = f'data-astryx-insert-template="{model}"'
+        assert any(marker in d and copy_marker in d for d in docs)
+        assert marker in unpack(slide['elements'][0]['htmlContent'])[0]
+
+
 def test_tutor_explains_form_and_preservation():
     from services.creator_guide import search_topics,topics_for
     topics=topics_for({'role':'super_admin','permissions':{'agent':True}})
     found=search_topics('Quero inserir slide Astryx no curso pelo Editor sem editar HTML',topics)
     guide=next(t for t in found if t['id']=='editor-astryx-insert')
     for phrase in ('Preparar prévia — sem inserir','Confirmar e inserir slide','ao final do curso aberto','não usam créditos','HTML e SCORM',
-                   'Gerar explicação','Consultar resultado — sem gerar','Usar no texto da explicação','pode consumir créditos'):
+                   'Gerar explicação','Consultar resultado — sem gerar','Usar no texto da explicação','pode consumir créditos',
+                   'Linha do tempo','Estudo de caso','Checklist','Resumo do módulo','sem registrar respostas'):
         assert phrase in ' '.join(guide['steps'])
