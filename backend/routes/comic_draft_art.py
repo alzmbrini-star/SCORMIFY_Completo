@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from routes.auth import require_agent_access
 from routes.deps import db
 from services import comic_draft_art as art
+from services import comic_draft_assembly
 from services.comic_course import Interaction
 from services.film_exchange import usd_brl_reference
 
@@ -41,6 +42,11 @@ class Start(BaseModel):
     planId: str = Field(pattern=r'^[a-f0-9]{32}$')
 
 
+class Assemble(Start):
+    expectedSlides: int = Field(ge=2, le=500, strict=True)
+    expectedFrames: int = Field(ge=1, le=90, strict=True)
+
+
 async def owned(session_id, user):
     from routes.agent import _owned_diagnostic_session
     return await _owned_diagnostic_session(session_id, user)
@@ -59,7 +65,9 @@ def register(router):
             meta['status'] = 'unconfirmed'
         scope = {'sessionId': session_id, 'ownerId': session['userId'], 'planId': meta['id']}
         frames = await db.agent_comic_draft_frames.find(scope, {'data': 0}).sort([('slide', 1), ('panel', 1)]).to_list(90)
-        return {'plan': meta, 'readOnly': True,
+        assembly = await comic_draft_assembly.existing(db, session, meta['id']) if meta['status'] == 'complete' else None
+        return {'plan': meta, 'readOnly': True, 'assembly': assembly,
+                'slides': len((session.get('storyboard') or {}).get('slides') or []),
                 'frames': [{'id': row['_id'], 'slide': row['slide'], 'panel': row['panel'], 'status': row['status']}
                            for row in frames]}
 
@@ -87,6 +95,17 @@ def register(router):
             raise HTTPException(409, str(exc)) from None
         background.add_task(art.render, db, session, prepared, references)
         return {'status': 'running', 'planId': data.planId}
+
+    @router.post('/agent/sessions/{session_id}/comic-draft-art/assemble')
+    async def assemble(session_id: str, data: Assemble, user: dict = Depends(require_agent_access)):
+        session = await owned(session_id, user)
+        try:
+            return await comic_draft_assembly.assemble(
+                db, session, data.planId, data.expectedSlides, data.expectedFrames)
+        except (ValueError, KeyError, TypeError) as exc:
+            if type(exc) is ValueError:
+                raise HTTPException(409, str(exc)) from None
+            raise HTTPException(409, 'Não foi possível validar a montagem com o material salvo.') from None
 
     @router.get('/agent/sessions/{session_id}/comic-draft-art/frames/{frame_id}')
     async def frame(session_id: str, frame_id: str, user: dict = Depends(require_agent_access)):

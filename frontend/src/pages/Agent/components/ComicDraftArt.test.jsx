@@ -37,3 +37,21 @@ test('private panel production requires its own explicit action and never genera
   expect(fetch.mock.calls.every(([path])=>path.includes('/comic-draft-art'))).toBe(true);
  }finally{act(()=>root.unmount());c.remove();}
 });
+
+test('explicit saved assembly sends only the approved inventory, then links the new project',async()=>{
+ const c=document.createElement('div');const root=createRoot(c);
+ const result={projectId:'assembled',slides:27,frames:21,aiCalls:0};
+ const reply=value=>({ok:true,json:async()=>value});
+ global.fetch=jest.fn().mockResolvedValueOnce(reply({slides:27,
+  plan:{id:'run',status:'complete',panels:21,ceilingBrl:19.77},
+  frames:Array.from({length:21},(_,i)=>({id:i,slide:i+2,panel:1,status:'ready'}))})).mockResolvedValueOnce(reply(result));
+ try{
+  await act(async()=>root.render(<ComicDraftArt sessionId="draft"/>));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await act(async()=>[...c.querySelectorAll('button')].find(b=>b.textContent.startsWith('Montar novo curso')).click());
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch.mock.calls[1][0]).toBe('/api/agent/sessions/draft/comic-draft-art/assemble');
+  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({planId:'run',expectedSlides:27,expectedFrames:21});
+  expect(c.querySelector('a').getAttribute('href')).toBe('/editor/assembled');
+ }finally{act(()=>root.unmount());}
+});

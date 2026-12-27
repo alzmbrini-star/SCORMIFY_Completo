@@ -134,6 +134,7 @@ async def apply(db, session, patch, exchange, preview_id):
     if summary['previewId'] != preview_id:
         raise ValueError('A prévia ou o orçamento mudou. Nada foi salvo.')
     meta = {'id': uuid.uuid4().hex, 'status': 'prepared', 'fingerprint': plan_data['fingerprint'],
+            'sourceRevision': comic.revision({**session, 'storyboard': storyboard}),
             'panels': summary['panels'], 'ceilingBrl': plan_data['ceilingBrl'],
             'estimatedBrl': summary['estimatedBrl'], 'updatedAt': stamp()}
     updated = await db.agent_sessions.update_one(

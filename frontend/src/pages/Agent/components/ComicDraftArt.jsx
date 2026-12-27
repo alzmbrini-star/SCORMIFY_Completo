@@ -42,6 +42,16 @@ export default function ComicDraftArt({sessionId}){
   setData(v=>({...v,plan:{...v.plan,status:'running'}}));
   await refresh();
  });
+ const assemble=()=>action(async()=>{
+  try{
+   const result=await request('/assemble',{planId:data.plan.id,expectedSlides:data.slides,expectedFrames:data.plan.panels});
+   if(!result.projectId)throw Error('A criação do curso não foi confirmada.');
+   setData(v=>({...v,assembly:result}));
+  }catch(e){
+   await refresh();
+   throw e;
+  }
+ });
  const showFrame=frame=>action(async()=>{
   const result=await fetch(api+'/frames/'+encodeURIComponent(frame.id),{headers:authHeaders()});
   if(!result.ok)throw Error('O quadro salvo não pôde ser aberto.');
@@ -71,7 +81,15 @@ export default function ComicDraftArt({sessionId}){
    <p role="status">{ready.length} de {plan.panels} quadros salvos no rascunho · {frames.length} envios reservados · teto {money(plan.ceilingBrl)}.</p>
    {plan.status==='prepared'&&<button onClick={begin} type="button" disabled={busy} className="rounded border p-2">Gerar só os {plan.panels} quadros aprovados</button>}
    {plan.status==='running'&&<p>Gerando os quadros aprovados. O andamento é consultado sem novos envios.</p>}
-   {plan.status==='complete'&&<p>Produção dos quadros concluída. Nenhum curso foi criado ou alterado.</p>}
+   {plan.status==='complete'&&<p>Produção dos quadros concluída.</p>}
+   {plan.status==='complete'&&ready.length===plan.panels&&data.slides>1&&!data.assembly&&<div>
+    <p>Cria um projeto separado com {data.slides} slides e {ready.length} quadros já salvos. Os cursos existentes e o rascunho original são preservados.</p>
+    <button onClick={assemble} type="button" disabled={busy} className="rounded border border-cyan-500 p-2">Montar novo curso com os quadros salvos — sem IA</button>
+   </div>}
+   {data.assembly&&<div role="status">
+    <p>Novo curso montado: {data.assembly.slides} slides e {data.assembly.frames} quadros, sem geração de mídia.</p>
+    <a className="underline" href={'/editor/'+encodeURIComponent(data.assembly.projectId)}>Abrir novo curso no Editor</a>
+   </div>}
    {['blocked','unconfirmed'].includes(plan.status)&&<p role="alert">Produção interrompida. Quadros salvos preservados. Nenhum envio será repetido automaticamente.</p>}
    {ready.length>0&&<div className="flex flex-wrap gap-2">{ready.map(f=><button key={f.id} type="button" onClick={()=>showFrame(f)}
     disabled={busy} className="rounded border p-2">Slide {f.slide} · quadro {f.panel}</button>)}</div>}
