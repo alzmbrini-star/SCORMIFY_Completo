@@ -9,6 +9,9 @@ from services import comic_course as comic
 
 
 def register(router):
+    from routes.comic_cast import register as register_comic_cast
+    register_comic_cast(router)
+
     @router.post('/agent/sessions/{session_id}/recover-partial-storyboard/{batch_number}')
     async def recover_partial(session_id:str,batch_number:int,request:Request,user:dict=Depends(require_agent_access)):
         from routes.agent import _owned_diagnostic_session

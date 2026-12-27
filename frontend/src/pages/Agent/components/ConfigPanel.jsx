@@ -254,7 +254,7 @@ export default function ConfigPanel({ config, setConfig, analysis, loading, onGe
             </div>
             <div>
               <StorytellingOptions config={config} setConfig={setConfig} sessionId={sessionId} onReuseInFilm={onReuseInFilm}/>
-              <ComicOptions config={config} setConfig={setConfig}/>
+              <ComicOptions config={config} setConfig={setConfig} sessionId={sessionId}/>
               <label className="block rounded border border-teal-800 p-3 text-sm"><input type="checkbox" aria-label="Pausas para praticar" checked={config.practicePauses===true} disabled={config.contentMode==='didactic_structuring'&&!config.practicePauses} onChange={e=>update('practicePauses',e.target.checked)}/> Pausas para praticar
                 <span className="block text-xs text-slate-400 mt-1">Novos cursos com conteúdo redigido por IA: sugestões curtas de escolha, verdadeiro/falso e ordenação no Storyboard, com edição, prévia e confirmação. Resumo quantitativo por assunto ao final, sem nota formal. Não substitui quizzes, avaliações ou cenários. Não gera imagens extras. Não disponível na importação fiel ou Estruturação Didática da fonte.</span>
               </label>
