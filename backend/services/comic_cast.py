@@ -159,6 +159,7 @@ def preview(document, request, exchange):
     rows = []
     total_usd = Decimal(0)
     total_brl = Decimal(0)
+    revision = digest({'cast': request.model_dump(), 'revision': (document or {}).get('revision')})
     for person, key in zip(cast, keys):
         photos = stored.get(key, [])
         usd = OUTPUT_USD + PHOTO_USD * len(photos) + TEXT_PROVISION_USD if photos else Decimal(0)
@@ -166,12 +167,16 @@ def preview(document, request, exchange):
         total_usd += usd
         if brl is not None:
             total_brl += brl
+        quote_id = digest({'revision': revision, 'key': key, 'model': EDITOR_IMAGE_MODEL, 'size': EDITOR_IMAGE_SIZE,
+                           'rate': float(fx), 'date': exchange.get('asOfDate'), 'brl': float(brl),
+                           'usd':float(usd)}) if photos and brl is not None and not exchange.get('stale') else None
         rows.append({**person.model_dump(), 'photos': [{k: f[k] for k in ('id', 'width', 'height')} for f in photos],
-                     'portraitCount': int(bool(photos)), 'estimatedUsd': float(usd), 'estimatedBrl': float(brl) if brl is not None else None})
+                     'portraitCount': int(bool(photos)), 'estimatedUsd': float(usd), 'estimatedBrl': float(brl) if brl is not None else None,
+                     'quoteId': quote_id})
     portrait_count = sum(row['portraitCount'] for row in rows)
     return {'characters': rows, 'style': STYLES[request.style], 'portraitCount': portrait_count, 'model': EDITOR_IMAGE_MODEL,
             'size': EDITOR_IMAGE_SIZE, 'source': TARIFF_SOURCE, 'exchange': exchange,
             'estimatedUsd': float(total_usd) if portrait_count else None,
             'estimatedBrl': float(total_brl) if fx and portrait_count else None,
-            'referenceRevision': digest({'cast': request.model_dump(), 'revision': (document or {}).get('revision')}),
+            'referenceRevision': revision,
             'generated': False, 'aiCalls': 0}

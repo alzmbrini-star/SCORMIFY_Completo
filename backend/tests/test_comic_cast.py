@@ -113,7 +113,8 @@ async def test_authenticated_routing_keeps_files_and_quote_out_of_the_course(mon
         update_one=AsyncMock(side_effect=AssertionError('Must never write a draft or course')),
     )
     photos = Photos()
-    monkeypatch.setattr(route, 'db', SimpleNamespace(agent_sessions=sessions, agent_comic_cast_photos=photos))
+    monkeypatch.setattr(route, 'db', SimpleNamespace(agent_sessions=sessions, agent_comic_cast_photos=photos,
+                                                     agent_comic_portraits=SimpleNamespace(find_one=AsyncMock(return_value=None))))
     fx = AsyncMock(return_value={'available':True,'rate':5.0,'asOfDate':'2026-12-22','source':'BCB'})
     monkeypatch.setattr(route, 'usd_brl_reference', fx)
     app = FastAPI()
@@ -176,5 +177,6 @@ def test_creator_tutor_documents_permission_and_preparation_only():
     found = search_topics('Como anexar fotos de pessoa real referência para orçamento de caricatura da HQ?', topics_for(user))
     entry = next(x for x in found if x['id'] == 'agent-comic-cast')
     text = ' '.join(entry['steps'])
-    for term in ('Preparar prévia e orçamento — sem gerar', 'autorização', 'não produz caricaturas', 'HTML ou no SCORM'):
+    for term in ('Preparar prévia e orçamento — sem gerar', 'autorização', 'não produz caricaturas', 'HTML ou no SCORM',
+                 'Gerar caricatura — única tentativa', 'Aprovar caricatura para os quadros'):
         assert term in text

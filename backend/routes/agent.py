@@ -2433,7 +2433,7 @@ async def approve_additional_assessment_attempt(session_id: str, request: Reques
 @router.post('/agent/sessions/{session_id}/approve-generation-budget')
 async def approve_generation_budget(session_id: str, request: Request, user: dict = Depends(require_agent_access)):
     from services.agent_remaining_cost import quote, configured_rates, money
-    from services.agent_generation_budget import revision
+    from services.agent_generation_budget import LEDGER_KINDS, revision
     from services.film_exchange import usd_brl_reference
     s = await _owned_diagnostic_session(session_id, user)
     if not s: raise HTTPException(404, 'Session not found')
@@ -2448,7 +2448,10 @@ async def approve_generation_budget(session_id: str, request: Request, user: dic
     from services.pilot_continuation import generation_guard
     try:generation_guard({**s,'mediaConfig':media})
     except ValueError as exc:raise HTTPException(409,str(exc))
-    current = quote(s, await usd_brl_reference(), configured_rates(os.environ), media)
+    try:
+        current = quote(s, await usd_brl_reference(), configured_rates(os.environ), media)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     ceiling = money(body.get('ceilingBrl'))
     if not current['complete'] or current['id'] != body.get('quoteId'):
         raise HTTPException(409, 'O orçamento mudou ou está incompleto. Confira os valores novamente.')
@@ -2457,14 +2460,17 @@ async def approve_generation_budget(session_id: str, request: Request, user: dic
     approval = {'id': str(uuid.uuid4()), 'revision': revision(s, media), 'quote': current,
                 'ceilingBrl': float(ceiling), 'approvedAt': datetime.now(timezone.utc).isoformat(),
                 'approvedBy': user.get('user_id') or user.get('id'),'ledgerVersion':2,'reservedMicroUsd':0,'operationIds':[],
-                'ledgerCalls':{k:0 for k in ('image','scenario_text','assessment_text','narration_character')},
-                'ledgerUnits':{k:0 for k in ('image','scenario_text','assessment_text','narration_character')}}
+                'ledgerCalls':{k:0 for k in LEDGER_KINDS},
+                'ledgerUnits':{k:0 for k in LEDGER_KINDS}}
     changes={'$set': {'generationBudgetApproval': approval}}
     if (s.get('config') or {}).get('contentMode')=='didactic_structuring':
         from services.approved_budgets import snapshot
         changes['$push']={'approvedCostHistory':snapshot('agent_sessions',s,current,
             {'quoteId':current['id'],'revision':approval['revision'],'ceilingBrl':approval['ceilingBrl'],'userId':approval['approvedBy']},approval['approvedAt'])}
-    result = await db.agent_sessions.update_one({'id': session_id, 'projectId': None, 'step': s.get('step')},changes)
+    check = {'id': session_id, 'projectId': None, 'step': s.get('step')}
+    if (s.get('config') or {}).get('visualCourseMode') == 'comic_course':
+        check['comicPortraits'] = s.get('comicPortraits')
+    result = await db.agent_sessions.update_one(check, changes)
     if not result.modified_count: raise HTTPException(409, 'A sessão mudou; confira antes de aprovar.')
     return {'approved': True, 'approvalId': approval['id'], 'ceilingBrl': approval['ceilingBrl']}
 
@@ -2571,6 +2577,14 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
         from services.agent_generation_budget import revision
         if (approval.get('consumedAt') and not recovery) or approval.get('revision') != revision(s) or mode == 'replace':
             raise HTTPException(409, 'Orçamento já utilizado ou configuração alterada. Confira o resultado salvo antes de qualquer nova aprovação.')
+        if approval.get('quote', {}).get('comicPortraitPanels'):
+            from services.comic_portraits import PANEL_KIND, load_bindings, panel_rate
+            if panel_rate(os.environ) != approval['quote']['pricing'].get(PANEL_KIND):
+                raise HTTPException(409, 'A integração ou a tarifa dos quadros com caricatura mudou. Revise o orçamento antes de gerar.')
+            try:
+                await load_bindings(db.agent_comic_portraits, s)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
     claim = {'id': session_id, 'step': s.get('step')}
     update = {'step': 'generating_course', 'courseProgress': {'message': 'Iniciando geração...'}, 'updatedAt': datetime.now(timezone.utc).isoformat()}
     if approval:
@@ -2609,10 +2623,19 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
             from services.slide_layouts import check_agent_approval
             check_agent_approval(_s)
             check_comic_approval(_s, replace=mode=='replace')
+            comic_portraits = None
+            if (_s.get('generationBudgetApproval') or {}).get('quote', {}).get('comicPortraitPanels'):
+                from services.comic_portraits import load_bindings
+                from services.agent_generation_budget import revision as current_budget_revision
+                if _s['generationBudgetApproval']['revision'] != current_budget_revision(_s):
+                    raise ValueError('O vínculo das caricaturas ou a seleção mudou. Nenhum quadro foi enviado.')
+                comic_portraits = loop.run_until_complete(load_bindings(_db.agent_comic_portraits, _s))
             if _s.get('generationBudgetApproval'):
                 from services.agent_generation_budget import active_budget, PaidPlan,persist_reservation
                 import copy as _copy
                 source_guard={k:_copy.deepcopy(_s.get(k)) for k in ('config','storyboard','mediaConfig')}
+                if comic_portraits:
+                    source_guard['comicPortraits'] = _copy.deepcopy(_s['comicPortraits'])
                 def record_paid(event):
                     event['at'] = datetime.now(timezone.utc).isoformat()
                     if _s['generationBudgetApproval'].get('ledgerVersion')==2:
@@ -2699,6 +2722,7 @@ async def agent_generate_course(session_id: str, request: Request, user:dict=Dep
                 brand_library_mode=(_s.get("brandLibraryMode") or config.get("brandLibraryMode") or "preferred"),
                 lesson_block_plan=lesson_block_plan,
                 practice_pause_plan=practice_pause_plan,
+                comic_portraits=comic_portraits,
             ))
             course_data=with_project_description(course_data,desc)
             if config.get('contentMode')=='didactic_structuring':

@@ -29,6 +29,8 @@ def verify_checkpoint(session, project, assets, scenarios, prompt_builder, media
         return blocked('A retomada exige o projeto parcial original, com acesso e erro confirmados.')
     if session.get('step') == 'generating_course': return blocked('A tarefa ainda está em andamento.')
     operations = session.get('generationPaidOperations') or []
+    if any(op.get('kind') == 'comic_panel_image' for op in operations):
+        return blocked('Já houve envio de quadro com caricatura. A retomada protegida não confirma esse tipo de resultado; nenhuma tentativa será repetida.')
     counts = Counter()
     for op in operations:
         kind = op.get('kind')

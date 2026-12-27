@@ -28,6 +28,7 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
     """Rates: {kind: {model, unitUsd, source}}; explicit model matching required."""
     config = session.get('config') or {}
     from services.comic_course import validate_media as validate_comic_media
+    from services.comic_portraits import PANEL_KIND, bindings as portrait_bindings, panel_names
     validate_comic_media(session, media_config if media_config is not None else session.get('mediaConfig') or {})
     slides = (session.get('storyboard') or {}).get('slides') or []
     media = media_config if media_config is not None else session.get('mediaConfig') or {}
@@ -49,6 +50,8 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
                   'scenario_text': 0, 'assessment_text': 0, 'narration_character': 0,
                   'leonardo_image': 0}
     unknown = []
+    references = portrait_bindings(session)
+    reference_panels = 0
     from services.agent_narration import plan
     try:narration=plan(session.get('storyboard') or {},config,media)
     except ValueError as exc:narration=[];unknown.append(str(exc))
@@ -62,7 +65,15 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
                     and not any(slide.get(k) for k in ('guidedActivity', 'assessmentActivity', 'sourceImageOnly'))
                     and (slide.get('type') != 'title' or str(index) in media))
         if eligible:
-            if kind == 'ai_image': quantities['content_image'] += len(slide['comicLesson']['panels']) if config.get('visualCourseMode')=='comic_course' and slide.get('type')=='content' else 1
+            if kind == 'ai_image':
+                if config.get('visualCourseMode') == 'comic_course' and slide.get('type') == 'content':
+                    for panel in slide['comicLesson']['panels']:
+                        if references and panel_names(panel, references):
+                            reference_panels += 1
+                        else:
+                            quantities['content_image'] += 1
+                else:
+                    quantities['content_image'] += 1
             elif kind == 'leonardo': quantities['leonardo_image'] += 1
             elif kind in ('kling', 'heygen', 'heygem'): unknown.append('Mídia paga: ' + kind)
         if slide.get('type') == 'scenario' and not (slide.get('derivedActivity')=='scenario' and selected.get('scenarioEnabled') is False):
@@ -83,6 +94,11 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
               'leonardo_image': 'Imagens Leonardo'}
     if config.get('visualCourseMode') == 'comic_course':
         labels['content_image'] = 'Ilustrações dos quadrinhos (por quadro) e capa selecionada'
+    if reference_panels:
+        quantities[PANEL_KIND] = reference_panels
+        labels[PANEL_KIND] = 'Quadros HQ com caricaturas já aprovadas'
+    else:
+        rates.pop(PANEL_KIND, None)
     fx = money(exchange.get('rate')) if exchange.get('available') else None
     if fx == 0: fx = None
     items = []
@@ -106,6 +122,7 @@ def quote(session, exchange, rates, media_config=None, include_assessment_images
     total = rounded(sum(Decimal(str(i['brl'])) for i in items)) if complete else None
     payload = {'version': 'remaining-work-v2-saved-narration', 'totalSlides': len(slides), 'items': items,
                **({'assessmentBindings':bindings,'assessmentBindingRevision':binding_revision(slides,media)} if bindings else {}),
+               **({'comicPortraitPanels':reference_panels, 'comicPortraitsReused':len(references)} if reference_panels else {}),
                'narration':{'slides':len(narration),'characters':quantities['narration_character'],'source':'saved-script',
                    'scripts':[{'slide':t['sourceIndex']+1,'title':t['slideTitle'],'characters':len(t['text']),'hash':t['scriptHash']} for t in narration]},
                'complete': complete, 'estimatedBrl': total,
@@ -169,5 +186,9 @@ def configured_rates(environ):
             'basis': 'Por avaliação a adaptar: provisão de 4.000 tokens de entrada e 6.000 de saída. '
                      'Questões com níveis 1, 2 e 3 e reforço já válidos são reutilizadas sem chamada de texto.'}
     configured = {**defaults, **configured}
-    return {k: copy.deepcopy(v) for k, v in configured.items()
-            if isinstance(v, dict) and k in models and v.get('model') == models[k]}
+    result = {k: copy.deepcopy(v) for k, v in configured.items()
+              if isinstance(v, dict) and k in models and v.get('model') == models[k]}
+    from services.comic_portraits import PANEL_KIND, panel_rate
+    if tariff := panel_rate(environ):
+        result[PANEL_KIND] = tariff
+    return result

@@ -3695,7 +3695,7 @@ def _palette_for_slide(base_palette: dict, custom_bg: dict, has_global_text: boo
     return adjusted
 
 
-async def generate_course_from_storyboard(session_id: str, storyboard: dict, config: dict, project_dir: str = "", project_id: str = "", media_config: dict = None, bg_config: dict = None, global_text_color: str = "", global_font_size: str = "", global_animation: str = "", design_template_id: str = "", company_id: str = "", use_brand_library: bool = False, brand_library_mode: str = "preferred", lesson_block_plan=None, practice_pause_plan=None) -> dict:
+async def generate_course_from_storyboard(session_id: str, storyboard: dict, config: dict, project_dir: str = "", project_id: str = "", media_config: dict = None, bg_config: dict = None, global_text_color: str = "", global_font_size: str = "", global_animation: str = "", design_template_id: str = "", company_id: str = "", use_brand_library: bool = False, brand_library_mode: str = "preferred", lesson_block_plan=None, practice_pause_plan=None, comic_portraits=None) -> dict:
     """Convert storyboard into Scormfy project data with professional visuals and configurable media.
 
     Brand Library:
@@ -3911,6 +3911,7 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
             30.0, float(os.environ.get("AI_IMAGE_TASK_TIMEOUT_SECONDS", "150"))
         )
         completed_count = 0
+        failed_reference_slides = set()
 
         async def _mark_image_complete(slide_idx, outcome):
             """Advance progress for success, fallback and timeout alike."""
@@ -3952,11 +3953,31 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
                     if comic_enabled(config) and sb_slide_ctx.get('comicLesson'):
                         from services.comic_course import panel_image_prompt
                         urls = []
-                        for panel_index in range(len(sb_slide_ctx['comicLesson']['panels'])):
-                            img = await asyncio.wait_for(_fetch_stock_image(
-                                panel_image_prompt(sb_slide_ctx['comicLesson'], config, panel_index),
-                                project_dir, project_id, slide_context=sb_slide_ctx), timeout=image_task_timeout)
-                            urls.append(img or '')
+                        from services.comic_portraits import panel_names, render_panel
+                        from services.agent_generation_budget import active_budget
+                        lesson = sb_slide_ctx['comicLesson']
+                        planned_refs = [panel_names(p, comic_portraits or {}) for p in lesson['panels']]
+                        try:
+                            for panel_index, names in enumerate(planned_refs):
+                                prompt = panel_image_prompt(lesson, config, panel_index)
+                                if names:
+                                    operation = f"comic-panel:{sb_slide_ctx.get('id', slide_idx)}:{panel_index}"
+                                    image_bytes = await asyncio.wait_for(render_panel(
+                                        prompt, names, comic_portraits, active_budget.get(), operation), timeout=image_task_timeout)
+                                    img = await _persist_generated_image(image_bytes, f'{operation}\n{prompt}', project_dir,
+                                                                         project_id, 'gemini-comic-reference')
+                                    if not img:
+                                        raise ValueError('Arquivo do quadro ilustrado não confirmado no projeto.')
+                                else:
+                                    img = await asyncio.wait_for(_fetch_stock_image(
+                                        prompt, project_dir, project_id, slide_context=sb_slide_ctx), timeout=image_task_timeout)
+                                urls.append(img or '')
+                        except Exception:
+                            if any(planned_refs):
+                                failed_reference_slides.add(slide_idx)
+                                if active_budget.get() is not None:
+                                    active_budget.get().blocked = True
+                            raise
                         slide_media[slide_idx] = {'type':'image', 'comicImages':urls}
                         outcome = 'comic_panels'
                         return
@@ -4069,6 +4090,8 @@ async def generate_course_from_storyboard(session_id: str, storyboard: dict, con
             *[_generate_one_image(idx, kw, src) for idx, kw, src in ai_image_tasks],
             return_exceptions=True,
         )
+        if failed_reference_slides:
+            raise ValueError('Um quadro com caricatura não foi confirmado. As imagens concluídas foram preservadas; não repita a produção.')
         if config.get('contentMode')=='didactic_structuring' and any(isinstance(x,Exception) or slide_media.get(index,{}).get('type')!='image' for x,(index,_,_) in zip(image_results,ai_image_tasks)):
             raise ValueError('Uma ilustração aprovada não foi concluída. Os arquivos prontos foram preservados; não haverá repetição paga automática.')
 

@@ -9,6 +9,7 @@ import json
 from decimal import Decimal,ROUND_CEILING
 
 active_budget = contextvars.ContextVar('agent_generation_budget', default=None)
+LEDGER_KINDS = ('image', 'scenario_text', 'assessment_text', 'narration_character', 'comic_panel_image')
 
 
 def adaptive_response_format(varied=False):
@@ -38,6 +39,10 @@ def revision(session, media=None):
     value = {'storyboard': session.get('storyboard'),
              'media': media if media is not None else session.get('mediaConfig') or {},
              'paidConfig': {k: config.get(k) for k in ('narrationEnabled', 'narrationSlides', 'narrationVoiceId', 'narrativeMode', 'storyContext')}}
+    if config.get('visualCourseMode') == 'comic_course' and session.get('comicPortraits'):
+        # Bind the paid plan to the reviewed caricature, not to original photos.
+        value['comicPortraits'] = session['comicPortraits']
+        value['comicOptions'] = config.get('comicOptions')
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
 
@@ -62,7 +67,7 @@ class PaidPlan:
         image_count=sum(self.limits.get(k,0) for k in ('content_image','assessment_image','scenario_image'))
         if image_count and not image_rate:raise ValueError('Falta a tarifa verificada das imagens; revise o orçamento antes de enviar.')
         self.rates = {'image': Decimal(str(image_rate['unitUsd'])) if image_rate else Decimal(0),
-                      **{k: Decimal(str(quote['pricing'][k]['unitUsd'])) for k in ('scenario_text', 'assessment_text','narration_character') if k in quote['pricing']}}
+                      **{k: Decimal(str(quote['pricing'][k]['unitUsd'])) for k in LEDGER_KINDS if k != 'image' and k in quote['pricing']}}
         self.ceiling = Decimal(str(approval['ceilingBrl'])) / Decimal(str(quote['exchange']['rate']))
         self.counts = {}
         self.used={}
@@ -158,7 +163,7 @@ def reservation_update(session_id,approval,event,source=None):
     limits={i['kind']:i['quantity'] for i in q['items']}
     limits['image']=sum(limits.get(k,0) for k in ('content_image','assessment_image','scenario_image'))
     rate_key='contextual_image' if kind=='image' else kind
-    if kind not in ('image','scenario_text','assessment_text','narration_character') or type(units) is not int or units<=0:
+    if kind not in LEDGER_KINDS or type(units) is not int or units<=0:
         raise ValueError('Operação fora do plano aprovado.')
     rate=Decimal(str(q['pricing'][rate_key]['unitUsd']))
     amount=int((rate*units*1000000).to_integral_value(rounding=ROUND_CEILING))
