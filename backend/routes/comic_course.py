@@ -34,7 +34,9 @@ class TimelineEditorialConfirmation(TimelineEditorialPreview, FlashcardEnvelopeC
 
 def register(router):
     from routes.comic_cast import register as register_comic_cast
+    from routes.comic_draft_art import register as register_draft_art
     register_comic_cast(router)
+    register_draft_art(router)
 
     @router.post('/agent/sessions/{session_id}/confirm-received-flashcard-envelope/{batch_number}')
     async def confirm_envelope(session_id: str, batch_number: int, data: FlashcardEnvelopeConfirmation,
@@ -249,10 +251,13 @@ def register(router):
             return {'previewId': preview_id, 'previews': previews, 'applied': False, 'aiCalls': 0}
         if body.get('previewId') != preview_id:
             raise HTTPException(409, 'Prepare e confira a prévia atual antes de confirmar.')
+        if session.get('comicDraftArt'):
+            raise HTTPException(409, 'As revisões já estão vinculadas a um plano de quadros do rascunho.')
         approval = {'revision': comic.revision({**session, 'storyboard': proposed}), 'previewId': preview_id}
         changed = await db.agent_sessions.update_one({'id': session_id, 'userId': session['userId'],
             'projectId': None, 'step': 'storyboarded', 'storyboard': session['storyboard'], 'config': session['config'],
             'generationPaidOperations': session.get('generationPaidOperations'),
+            'comicDraftArt': {'$exists': False},
             'generationBudgetApproval':session.get('generationBudgetApproval')},
             {'$set': {'storyboard': proposed, 'comicApproval': approval, 'generationBudgetApproval': None}})
         if changed.matched_count != 1:

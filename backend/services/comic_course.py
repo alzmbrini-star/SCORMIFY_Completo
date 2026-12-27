@@ -41,6 +41,7 @@ class Panel(BaseModel):
     scene: str = Field(min_length=5, max_length=600)
     caption: str = Field(min_length=1, max_length=240)
     dialogues: list[Dialogue] = Field(min_length=1, max_length=3)
+    imageCharacters: list[str] | None = Field(default=None, min_length=1, max_length=3)
 
 
 class Choice(BaseModel):
@@ -81,9 +82,18 @@ def validate(value, config):
     for panel in lesson.panels:
         if any(d.speaker not in names for d in panel.dialogues):
             raise ValueError('HQ: o nome em cada diálogo deve pertencer ao elenco aprovado.')
+        if panel.imageCharacters is not None:
+            selected = set(panel.imageCharacters)
+            if (len(selected) != len(panel.imageCharacters) or not selected <= names
+                    or not {d.speaker for d in panel.dialogues} <= selected):
+                raise ValueError('HQ: selecione integrantes distintos do elenco e inclua quem fala no quadro.')
     if lesson.interaction.correct >= len(lesson.interaction.choices):
         raise ValueError('HQ: resposta correta fora das opções.')
-    return lesson.model_dump()
+    result = lesson.model_dump()
+    for panel in result['panels']:
+        if panel['imageCharacters'] is None:
+            del panel['imageCharacters']
+    return result
 
 
 def _speaker_issues(slide, expected, names):
@@ -237,13 +247,17 @@ def image_prompt(spec, config):
 
 
 def panel_image_prompt(spec, config, index):
+    scene = spec['panels'][index]
+    visible = scene.get('imageCharacters')
     return ('One instructional comic illustration, landscape 3:2, single scene, not a collage. '
             'Consistent illustrated style and character appearance. NO text, letters, balloons, '
             'captions, logos or watermarks. Reserve clear contextual negative space in the upper third '
             'and lower quarter for editable dialogue overlays; keep faces and essential evidence in '
             'the central unobstructed area. Do not draw any balloons in this space. Fictional character design: '
             + json.dumps([{'name':p.name,'appearance':p.appearance} for p in options(config).characters], ensure_ascii=False)
-            + '. Scene to illustrate: ' + spec['panels'][index]['scene'])
+            + ('. Include these characters visibly and keep their identities distinct: ' + ', '.join(visible)
+               if visible else '')
+            + '. Scene to illustrate: ' + scene['scene'])
 
 
 def specifications(storyboard, config):
@@ -276,6 +290,8 @@ def check_approval(session, replace=False):
     config = session.get('config') or {}
     if not enabled(config):
         return
+    if session.get('comicDraftArt'):
+        raise ValueError('HQ: as ilustrações deste rascunho estão em produção separada. A montagem comum foi bloqueada para não repetir as chamadas.')
     specifications(session.get('storyboard') or {}, config)
     if replace or (session.get('comicApproval') or {}).get('revision') != revision(session):
         raise ValueError('HQ: revise e confirme os quadros no Storyboard antes de gerar um curso novo. Cursos existentes não são substituídos.')

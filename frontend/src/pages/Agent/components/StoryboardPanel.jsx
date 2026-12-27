@@ -39,6 +39,7 @@ import {SlideLayoutButton} from '../../../components/SlideLayoutDialog';
 import AstryxLayoutSuggestions from './AstryxLayoutSuggestions';
 import NarrationCostSummary,{useNarrationReference} from './NarrationCostSummary';
 import ComicReview from './ComicReview';
+import ComicDraftArt from './ComicDraftArt';
 
 const API = getApiUrl();
 
@@ -300,6 +301,7 @@ export default function StoryboardPanel({ storyboard, loading, onApprove, onSubm
       <LessonBlockReview sessionId={sessionId} enabled={config?.lessonBlockSuggestions===true} disabled={loading||savingEdits||hasEdits||(config?.didacticHighlights===true&&!didacticConfirmed)} storyboard={storyboard} config={config} onConfirmed={setBlocksConfirmed}/>
       <PracticePauseReview sessionId={sessionId} enabled={config?.practicePauses===true} disabled={loading||savingEdits||hasEdits} storyboard={storyboard} onConfirmed={setPracticeConfirmed} onExcluded={value=>{setConfig(value);toast.success('Pausas retiradas desta geração; slides preservados.');}}/>
       <ComicReview enabled={config?.visualCourseMode==='comic_course'} sessionId={sessionId} storyboard={storyboard} disabled={loading||savingEdits||hasEdits} onSaved={onDidacticPrepared}/>
+      {config?.visualCourseMode==='comic_course'&&sessionId&&<ComicDraftArt key={sessionId} sessionId={sessionId}/>}
 
       {storyboard?.storytellingPlan&&<div className="rounded-lg border border-emerald-700 bg-emerald-950/30 p-3 text-sm" data-testid="storytelling-review">
         <p className="font-medium">Storyboard com Storytelling — situações ilustrativas</p>

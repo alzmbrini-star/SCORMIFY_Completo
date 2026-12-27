@@ -146,7 +146,8 @@ def bindings(session):
 
 
 def panel_names(panel, references):
-    return tuple(dict.fromkeys(line['speaker'] for line in panel['dialogues'] if line['speaker'] in references))
+    selected = panel.get('imageCharacters') or [line['speaker'] for line in panel['dialogues']]
+    return tuple(dict.fromkeys(name for name in selected if name in references))
 
 
 def panel_rate(environ):
