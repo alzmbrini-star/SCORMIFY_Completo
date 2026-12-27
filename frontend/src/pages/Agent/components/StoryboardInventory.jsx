@@ -6,6 +6,7 @@ import ComicResponseRepair from './ComicResponseRepair';
 import PartialStoryboardRecovery from './PartialStoryboardRecovery';
 import PartialStoryboardExecution from './PartialStoryboardExecution';
 import PartialStoryboardDiagnostic from './PartialStoryboardDiagnostic';
+import SavedTimelineEditorial from './SavedTimelineEditorial';
 const brl=v=>v==null?'Indisponível':new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(v);
 const labels={reusable:'Salvo e aproveitável · sem novo envio',missing:'Faltante',review_required:'Salvo · exige revisão',response_saved_review:'Resposta recebida · revisar sem reenvio',partial_saved:'Recuperação parcial salva · sem reenvio'};
 export default function StoryboardInventory({sessionId,onStarted}){
@@ -83,6 +84,10 @@ export default function StoryboardInventory({sessionId,onStarted}){
       {row.receivedTimelineDiagnosis.recoverable?<><p>Prévia somente de leitura. Não salva etapas nem autoriza retomada.</p>
        <ol className="list-decimal pl-5 space-y-2">{row.receivedTimelineDiagnosis.preview.map(step=><li key={step.label}><strong>{step.label}</strong><p>{step.text}</p></li>)}</ol></>:<p>{row.receivedTimelineDiagnosis.issue}</p>}
      </details>}
+     <SavedTimelineEditorial key={row.batch} row={row} sessionId={sessionId} onSaved={async()=>{
+      setSaveNotice('Cinco etapas salvas em uma substituição editorial. O original foi preservado e a geração não foi retomada.');
+      await inspect();
+     }}/>
      {row.receivedTimelinePreview&&<details className="mt-3 rounded border border-cyan-700 p-3"><summary>Prévia das três etapas recebidas — sem gerar</summary>
       <h4 className="font-semibold">{row.receivedTimelinePreview.title}</h4>
       <p>As etapas ficam na ordem original, com navegação anterior, próxima e acesso direto. Nada é acrescentado ao texto.</p>

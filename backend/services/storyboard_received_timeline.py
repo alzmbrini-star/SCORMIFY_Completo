@@ -40,9 +40,17 @@ def inspect_timeline(response, source, config):
 
 def render_timeline(title, items):
     """Fixed navigation, plain escaped teaching text, no provider executable content."""
+    selected = ' aria-current="step"'
+    buttons = '\n'.join(
+        f'<button type="button" data-step="{i}" aria-controls="step-{i}"'
+        f'{selected if not i else ""}>Etapa {i+1}</button>'
+        for i in range(len(items))
+    )
     panels = ''.join(
         f'<article id="step-{i}"{" hidden" if i else ""}><h2>{html.escape(item["label"])}</h2>'
-        f'<p>{html.escape(item["text"])}</p></article>'
+        f'<p>{html.escape(item["text"])}</p>'
+        + (f'<p class="application"><strong>No atendimento:</strong> {html.escape(item["example"])}</p>' if item.get('example') else '')
+        + '</article>'
         for i, item in enumerate(items)
     )
     return '''<!doctype html><html lang="pt-BR" data-received-timeline="v1"><head>
@@ -55,16 +63,14 @@ nav,footer{display:flex;gap:.6em;align-items:center;flex-wrap:wrap}button{font:i
 button[aria-current="step"]{background:#0f525b;color:white}button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid #824712;outline-offset:4px}
 article{margin:1.1em 0;background:white;border:1px solid #aac9ce;border-radius:.8em;border-inline-start:6px solid #087569;padding:1em 1.3em;overflow-wrap:anywhere}
 article h2{font-size:1.18em;margin:0 0 .4em;color:#0f525b}article p{margin:0;max-width:74ch}
-output{min-width:6em;text-align:center}
+__STAGE_STYLE__output{min-width:6em;text-align:center}
 </style></head><body><main><span class="kicker">Sequência de aprendizagem</span>
 <h1>__TITLE__</h1>
 <nav aria-label="Ir para uma etapa">
-<button type="button" data-step="0" aria-controls="step-0" aria-current="step">Etapa 1</button>
-<button type="button" data-step="1" aria-controls="step-1">Etapa 2</button>
-<button type="button" data-step="2" aria-controls="step-2">Etapa 3</button>
+__BUTTONS__
 </nav>__PANELS__
 <footer><button type="button" id="previous" disabled>← Anterior</button>
-<output id="progress" aria-live="polite">1 de 3</output><button type="button" id="next">Próximo →</button></footer>
+<output id="progress" aria-live="polite">1 de __COUNT__</output><button type="button" id="next">Próximo →</button></footer>
 </main><script>
 (()=>{const steps=[...document.querySelectorAll('[data-step]')],previous=document.getElementById('previous'),
 next=document.getElementById('next'),progress=document.getElementById('progress');let active=0;
@@ -74,4 +80,6 @@ if(index===i)button.setAttribute('aria-current','step');else button.removeAttrib
 previous.disabled=i===0;next.disabled=i===steps.length-1;progress.textContent=(i+1)+' de '+steps.length;}
 steps.forEach((button,i)=>button.addEventListener('click',()=>show(i)));
 previous.addEventListener('click',()=>show(active-1));next.addEventListener('click',()=>show(active+1));})();
-</script></body></html>'''.replace('__PANELS__', panels).replace('__TITLE__', html.escape(title), 1)
+</script></body></html>'''.replace('__STAGE_STYLE__', 'article .application{margin-block-start:.8em;background:#e7f4f1;border-radius:.5em;padding:.6em .75em}\n' if any(
+        item.get('example') for item in items) else '', 1).replace('__COUNT__', str(len(items)), 1).replace('__BUTTONS__', buttons, 1).replace(
+        '__PANELS__', panels, 1).replace('__TITLE__', html.escape(title), 1)

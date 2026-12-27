@@ -14,6 +14,24 @@ class FlashcardEnvelopeConfirmation(BaseModel):
     confirm: StrictBool = False
 
 
+class TimelineEditorialStep(BaseModel):
+    label: str = Field(min_length=5, max_length=90)
+    text: str = Field(min_length=30, max_length=600)
+    example: str = Field(min_length=30, max_length=600)
+
+    model_config = {'extra': 'forbid'}
+
+
+class TimelineEditorialPreview(BaseModel):
+    steps: list[TimelineEditorialStep] = Field(min_length=5, max_length=5)
+
+    model_config = {'extra': 'forbid'}
+
+
+class TimelineEditorialConfirmation(TimelineEditorialPreview, FlashcardEnvelopeConfirmation):
+    pass
+
+
 def register(router):
     from routes.comic_cast import register as register_comic_cast
     register_comic_cast(router)
@@ -43,6 +61,29 @@ def register(router):
             return await save_received_deck(db, session, user['user_id'], batch_number, data.previewId, kind='timeline')
         except (ValueError, TypeError, KeyError) as exc:
             raise HTTPException(409, str(exc)) from None
+
+    async def editorial(session_id, batch_number, data, user, revision=None):
+        from routes.agent import _owned_diagnostic_session
+        from services.storyboard_flashcard_envelope import save_received_deck
+        session = await _owned_diagnostic_session(session_id, user)
+        try:
+            steps = [step.model_dump() for step in data.steps]
+            return await save_received_deck(db, session, user['user_id'], batch_number, revision,
+                                            kind='timeline', editorial_steps=steps)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(409, str(exc)) from None
+
+    @router.post('/agent/sessions/{session_id}/preview-editorial-timeline/{batch_number}')
+    async def preview_editorial_timeline(session_id: str, batch_number: int, data: TimelineEditorialPreview,
+                                         user: dict = Depends(require_agent_access)):
+        return await editorial(session_id, batch_number, data, user)
+
+    @router.post('/agent/sessions/{session_id}/confirm-editorial-timeline/{batch_number}')
+    async def confirm_editorial_timeline(session_id: str, batch_number: int, data: TimelineEditorialConfirmation,
+                                         user: dict = Depends(require_agent_access)):
+        if not data.confirm:
+            raise HTTPException(409, 'Confirme a prévia editorial antes de salvar.')
+        return await editorial(session_id, batch_number, data, user, data.previewId)
 
     @router.post('/agent/sessions/{session_id}/recover-partial-storyboard/{batch_number}')
     async def recover_partial(session_id:str,batch_number:int,request:Request,user:dict=Depends(require_agent_access)):

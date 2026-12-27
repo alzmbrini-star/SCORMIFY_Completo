@@ -120,6 +120,37 @@ test('diagnosis shows inert text without a save or generation action',async()=>{
  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+test('five editorial steps are previewed, then bound to an explicit save without resuming',async()=>{
+ const started=jest.fn();
+ const steps=Array.from({length:5},(_,i)=>({
+  label:`Etapa ${i+1}`,text:'Explicação da etapa',example:'Aplicação no atendimento'
+ }));
+ const revision='a'.repeat(64);
+ const row={batch:15,status:'response_saved_review',slides:[{number:16,title:'Mapeamento de Processos'}],
+  receivedTimelineDiagnosis:{title:'Mapeamento de Processos',format:'texto ou Markdown fora do JSON',length:36,recoverable:false}};
+ global.fetch.mockResolvedValueOnce({ok:true,json:async()=>({...result,rows:[row],quote:{...result.quote,complete:false}})})
+  .mockResolvedValueOnce({ok:true,json:async()=>({title:'Mapeamento de Processos',timeline:steps,previewId:revision})})
+  .mockResolvedValueOnce({ok:true,json:async()=>({saved:true,steps:5})})
+  .mockResolvedValueOnce({ok:true,json:async()=>({...result,reusableBatches:15,missingBatches:11})});
+ await act(async()=>root.render(<StoryboardInventory sessionId="draft" onStarted={started}/>));
+ await act(async()=>button('Consultar lotes salvos e orçamento — sem gerar').click());
+ const field=container.querySelector('textarea');
+ await act(async()=>field.closest('details').querySelector('summary').click());
+ await act(async()=>{
+  Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(field,JSON.stringify(steps));
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+ });
+ expect(button('Salvar cinco etapas — preservar original')).toBeUndefined();
+ await act(async()=>button('Validar prévia editorial — sem salvar').click());
+ expect(fetch.mock.calls[1][0]).toBe('/api/agent/sessions/draft/preview-editorial-timeline/15');
+ await act(async()=>button('Salvar cinco etapas — preservar original').click());
+ expect(fetch.mock.calls[2][0]).toBe('/api/agent/sessions/draft/confirm-editorial-timeline/15');
+ expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({steps,previewId:revision,confirm:true});
+ expect(fetch.mock.calls[3][1].method).toBe('GET');
+ expect(container.textContent).toContain('15 aproveitáveis, 11 faltantes');
+ expect(started).not.toHaveBeenCalled();
+});
+
 test('spending requires separate checkbox and uses dedicated protected routes exactly once',async()=>{
  const started=jest.fn(async()=>{});
  global.fetch.mockResolvedValueOnce({ok:true,json:async()=>result})

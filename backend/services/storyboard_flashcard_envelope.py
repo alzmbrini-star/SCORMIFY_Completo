@@ -41,10 +41,9 @@ async def bound_preview(db, session, run, approval, fingerprint, batch_number, s
     return {**preview, 'previewId': preview_id}
 
 
-async def save_received_deck(db, session, owner, batch_number, revision, *, kind='flashcard'):
+async def load_checkpoint_source(db, session, owner, batch_number):
     from services.agent_language import normalize_structure_language
-    from services.resource_layouts import prepare_resource_slide
-    from services.storyboard_inventory import planned_batches, validate_saved
+    from services.storyboard_inventory import planned_batches
     from services.storytelling import plan_storytelling
 
     if session.get('userId') != owner or session.get('step') != 'structured' or session.get('projectId') or session.get('storyboard'):
@@ -61,11 +60,31 @@ async def save_received_deck(db, session, owner, batch_number, revision, *, kind
     candidate = await db.agent_storyboard_batches.find_one({'_id': key + ':candidate', 'sessionId': session['id']})
     if not candidate:
         raise ValueError('Resposta original não encontrada; nada foi gravado.')
-    view = await bound_preview(db, session, run, approval, fingerprint, batch_number, source, candidate, kind)
+    return config, approval, fingerprint, run, source, key, candidate
+
+
+async def save_received_deck(db, session, owner, batch_number, revision, *, kind='flashcard', editorial_steps=None):
+    from services.resource_layouts import prepare_resource_slide
+    from services.storyboard_inventory import validate_saved
+    from services.storyboard_timeline_editorial import editorial_view
+
+    config, approval, fingerprint, run, source, key, candidate = await load_checkpoint_source(
+        db, session, owner, batch_number)
+    if editorial_steps is not None:
+        if kind != 'timeline':
+            raise ValueError('Somente linhas do tempo têm substituição editorial.')
+        receipt = await bound_receipt(db, session, run, approval, fingerprint, batch_number, source, candidate, kind)
+        view = editorial_view(receipt, source[0], config, editorial_steps, {
+            'candidate': candidate['_id'], 'fingerprint': fingerprint, 'runId': run.get('runId'),
+            'approvalId': approval['id'], 'ownerId': owner,
+        })
+        if revision is None:
+            return view
+    else:
+        view = await bound_preview(db, session, run, approval, fingerprint, batch_number, source, candidate, kind)
     if view['previewId'] != revision:
         raise ValueError('A prévia mudou. Consulte de novo antes de salvar.')
-    # Reuse the product's renderer, never provider HTML. The only authored
-    # content comes from the validated deck in the exact received response.
+    # Use a controlled renderer for either received or explicitly authored content.
     if kind == 'timeline':
         repaired = {**source[0], 'quizQuestions': [], 'elements': [{
             'type': 'html', 'interactiveType': 'timeline', 'htmlDisplayMode': 'page',
@@ -77,10 +96,11 @@ async def save_received_deck(db, session, owner, batch_number, revision, *, kind
     validate_saved([repaired], source, config.get('adaptiveAssessments') is True, config)
     proof = {'previewId': revision, 'originalDigest': digest(candidate['response']), 'approvalId': approval['id'],
              'authorId': owner, 'format': view['format']}
+    proof_field = 'editorialRecovery' if editorial_steps is not None else 'envelopeRecovery'
 
     def matches(doc):
         return (doc and doc.get('sessionId') == session['id'] and doc.get('sourceIds') == candidate['sourceIds']
-                and doc.get('slides') == [repaired] and doc.get('envelopeRecovery') == proof)
+                and doc.get('slides') == [repaired] and doc.get(proof_field) == proof)
 
     existing = await db.agent_storyboard_batches.find_one({'_id': key, 'sessionId': session['id']})
     if existing:
@@ -99,7 +119,7 @@ async def save_received_deck(db, session, owner, batch_number, revision, *, kind
         await db.agent_storyboard_batches.update_one({'_id': key}, {'$setOnInsert': {
             'sessionId': session['id'], 'batch': batch_number, 'cacheKey': run['cacheKey'],
             'sourceIds': candidate['sourceIds'], 'slides': [repaired], 'recoveredFrom': candidate['_id'],
-            'envelopeRecovery': proof, 'createdAt': datetime.now(timezone.utc)}}, upsert=True)
+            proof_field: proof, 'createdAt': datetime.now(timezone.utc)}}, upsert=True)
         if not matches(await db.agent_storyboard_batches.find_one({'_id': key, 'sessionId': session['id']})):
             raise ValueError('Outro checkpoint foi preservado. Nada foi sobrescrito.')
     amount = {'steps': len(view['timeline'])} if kind == 'timeline' else {'cards': len(view['deck']['items'])}
