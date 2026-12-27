@@ -1,4 +1,4 @@
-"""Recover three exact, numbered steps from a previously received HQ timeline."""
+"""Recover supported complete steps from a previously received HQ timeline."""
 import html
 import re
 
@@ -7,6 +7,39 @@ from services.storyboard_batches import decode_batch
 from services.teaching_copy import lesson_html, visible_teaching_text
 
 _STAGE = re.compile(r'(?<!\w)Etapa\s+(\d+)\s*:\s*', re.IGNORECASE)
+_DECISION_STAGES = (
+    ('🔍', 'Identificação do problema'),
+    ('⚙', 'Geração de alternativas'),
+    ('📊', 'Avaliação de alternativas'),
+    ('✔', 'Tomada da decisão'),
+    ('🚀', 'Implementação da decisão'),
+)
+_DECISION_MARKER = re.compile('[🔍⚙📊✔🚀][\ufe0e\ufe0f]?')
+
+
+def _decision_timeline(plain, title):
+    """Known icon-and-heading layout: both headings and explanations come from the reply."""
+    if title != 'Tomada de Decisão: Procedimentos':
+        return None
+    marks = list(_DECISION_MARKER.finditer(plain))
+    if ([m[0][0] for m in marks] != [icon for icon, _ in _DECISION_STAGES]
+            or plain[:marks[0].start()].strip() not in {'', title}):
+        return None
+    steps = []
+    for i, mark in enumerate(marks):
+        end = marks[i+1].start() if i+1 < len(marks) else len(plain)
+        step = plain[mark.start():end].strip()
+        heading = re.match(re.escape(mark[0]) + r'\s*' + re.escape(_DECISION_STAGES[i][1]) + r'(?:\s*[:\-–])?(?=\s)', step, re.I)
+        if not heading:
+            return None
+        text = step[heading.end():].strip()
+        if (not 6 <= len(text.split()) <= 100 or text[-1:] not in '.!?'
+                or re.search(r'\[IMG:|lorem ipsum|\.\.\.|…|[<>\U0001f300-\U0001faff\u2600-\u27bf]', text, re.I)):
+            return None
+        steps.append({'label': heading[0], 'text': text})
+    if len({step['text'].casefold() for step in steps}) != 5:
+        return None
+    return steps
 
 
 def inspect_timeline(response, source, config):
@@ -21,6 +54,10 @@ def inspect_timeline(response, source, config):
     if any(not isinstance(e, dict) or e.get('type') not in {'text', 'html'} for e in slide.get('elements') or []):
         raise ValueError('Há outra camada neste slide; nada foi convertido.')
     plain = visible_teaching_text(lesson_html(slide))
+    decision = _decision_timeline(plain, source['title'])
+    if decision:
+        return {'title': source['title'], 'format': 'cinco etapas recebidas com ícones', 'timeline': decision,
+                'readOnly': True, 'generated': False, 'applied': False}
     boundaries = list(_STAGE.finditer(plain))
     if ([item[1] for item in boundaries] != ['1', '2', '3']
             or plain[:boundaries[0].start()].strip() not in {'', source['title']}):

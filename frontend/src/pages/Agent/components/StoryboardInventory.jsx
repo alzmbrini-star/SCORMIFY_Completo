@@ -88,7 +88,7 @@ export default function StoryboardInventory({sessionId,onStarted}){
       setSaveNotice('Cinco etapas salvas em uma substituição editorial. O original foi preservado e a geração não foi retomada.');
       await inspect();
      }}/>
-     {row.receivedTimelinePreview&&<details className="mt-3 rounded border border-cyan-700 p-3"><summary>Prévia das três etapas recebidas — sem gerar</summary>
+     {row.receivedTimelinePreview&&<details className="mt-3 rounded border border-cyan-700 p-3"><summary>{row.receivedTimelinePreview.timeline.length===5?'Prévia das cinco etapas recebidas — sem gerar':'Prévia das três etapas recebidas — sem gerar'}</summary>
       <h4 className="font-semibold">{row.receivedTimelinePreview.title}</h4>
       <p>As etapas ficam na ordem original, com navegação anterior, próxima e acesso direto. Nada é acrescentado ao texto.</p>
       <ol className="list-decimal pl-5 space-y-2">{row.receivedTimelinePreview.timeline.map(step=><li key={step.label}><strong>{step.label}</strong><p>{step.text}</p></li>)}</ol>
