@@ -8,7 +8,7 @@ from services.storyboard_jobs import input_fingerprint, run_is_live
 from services.storyboard_received_timeline import inspect_timeline, render_timeline
 
 
-async def bound_preview(db, session, run, approval, fingerprint, batch_number, source, candidate, kind='flashcard'):
+async def bound_receipt(db, session, run, approval, fingerprint, batch_number, source, candidate, kind):
     if kind not in {'flashcard', 'timeline'}:
         raise ValueError('Tipo de recuperação não suportado.')
     receipt = candidate.get('response')
@@ -28,11 +28,16 @@ async def bound_preview(db, session, run, approval, fingerprint, batch_number, s
     dispatch = await db.agent_storyboard_dispatches.find_one(match, {'response': 1})
     if not dispatch or not isinstance(receipt, str) or dispatch.get('response') != receipt:
         raise ValueError('Não foi possível vincular o recurso à resposta original da etapa reservada. Nada foi recuperado.')
+    return receipt
+
+
+async def bound_preview(db, session, run, approval, fingerprint, batch_number, source, candidate, kind='flashcard'):
+    receipt = await bound_receipt(db, session, run, approval, fingerprint, batch_number, source, candidate, kind)
     inspect = inspect_flashcard_envelope if kind == 'flashcard' else inspect_timeline
     preview = inspect(receipt, source[0], session.get('config') or {})
     preview_id = digest({'fingerprint': fingerprint, 'runId': run.get('runId'), 'cacheKey': run['cacheKey'],
                          'approvalId': approval['id'], 'candidate': candidate['_id'], 'original': digest(receipt),
-                         'sourceIds': ids, 'preview': preview})
+                         'sourceIds': candidate['sourceIds'], 'preview': preview})
     return {**preview, 'previewId': preview_id}
 
 

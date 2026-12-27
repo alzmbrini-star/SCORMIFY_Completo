@@ -110,9 +110,17 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
                     if (len(batch)==1 and batch[0].get('type')=='timeline' and candidate.get('sourceIds')==ids
                             and matching and approval.get('consumedAt') and run.get('fingerprint')==fingerprint
                             and original.get('step')=='structured' and not original.get('projectId') and not run_is_live(run)):
-                        from services.storyboard_flashcard_envelope import bound_preview
+                        from services.storyboard_flashcard_envelope import bound_preview, bound_receipt
                         try:row['receivedTimelinePreview']=await bound_preview(database,original,run,approval,fingerprint,index,batch,candidate,'timeline')
-                        except (ValueError,TypeError,KeyError) as error:row['receivedTimelineIssue']=str(error)[:300]
+                        except (ValueError,TypeError,KeyError) as error:
+                            row['receivedTimelineIssue']=str(error)[:300]
+                            try:
+                                from services.storyboard_timeline_diagnosis import diagnose_timeline
+                                receipt=await bound_receipt(database,original,run,approval,fingerprint,index,batch,candidate,'timeline')
+                                row['receivedTimelineDiagnosis']=diagnose_timeline(receipt,batch[0])
+                            except (ValueError,TypeError,KeyError):
+                                # Keep the existing binding failure, never reveal unmatched text.
+                                pass
             elif (partial_approval.get('fingerprint')==fingerprint and partial_approval.get('ownerId')==original.get('userId')
                   and any(d.get('batch')==index for d in partial_approval.get('dispatches',[]))):
                 row.update(status='response_saved_review',reason='Envio da retomada já reservado; consulte Diagnóstico da retomada — sem gerar. Nunca reenviar como lote novo.')

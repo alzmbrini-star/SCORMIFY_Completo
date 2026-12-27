@@ -106,6 +106,20 @@ test('received timeline keeps three stages and saves without any generation requ
  expect(started).not.toHaveBeenCalled();
 });
 
+test('diagnosis shows inert text without a save or generation action',async()=>{
+ const row={batch:15,status:'response_saved_review',slides:[{number:16,title:'Mapeamento de Processos'}],
+  receivedTimelineDiagnosis:{title:'Mapeamento de Processos',format:'Markdown',length:320,recoverable:true,
+   preview:[{label:'Etapa 1',text:'<script>unsafe()</script>'}]}};
+ global.fetch.mockResolvedValueOnce({ok:true,json:async()=>({...result,rows:[row],quote:{...result.quote,complete:false}})});
+ await act(async()=>root.render(<StoryboardInventory sessionId="draft"/>));
+ await act(async()=>button('Consultar lotes salvos e orçamento — sem gerar').click());
+ const panel=[...container.querySelectorAll('details')].find(x=>x.textContent.includes('Diagnóstico da resposta'));
+ await act(async()=>panel.querySelector('summary').click());
+ expect(panel.textContent).toContain('<script>unsafe()</script>');
+ expect(panel.querySelector('script,button')).toBeNull();
+ expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 test('spending requires separate checkbox and uses dedicated protected routes exactly once',async()=>{
  const started=jest.fn(async()=>{});
  global.fetch.mockResolvedValueOnce({ok:true,json:async()=>result})

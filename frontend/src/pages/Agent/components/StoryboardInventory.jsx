@@ -76,6 +76,13 @@ export default function StoryboardInventory({sessionId,onStarted}){
      {row.partialReviewError&&<p role="alert">{row.partialReviewError}</p>}
      {row.flashcardEnvelopeIssue&&<p role="status">{row.flashcardEnvelopeIssue}</p>}
      {row.receivedTimelineIssue&&<p role="status">{row.receivedTimelineIssue}</p>}
+     {row.receivedTimelineDiagnosis&&<details className="mt-3 rounded border border-cyan-700 p-3"><summary>Diagnóstico da resposta da linha do tempo — só leitura</summary>
+      <h4 className="font-semibold">{row.receivedTimelineDiagnosis.title}</h4>
+      <p>Formato: {row.receivedTimelineDiagnosis.format} · {row.receivedTimelineDiagnosis.length} caracteres. Conferido com o envio original.</p>
+      {row.receivedTimelineDiagnosis.jsonLocation&&<p>O leitor de JSON parou na linha {row.receivedTimelineDiagnosis.jsonLocation.line}, coluna {row.receivedTimelineDiagnosis.jsonLocation.column}.</p>}
+      {row.receivedTimelineDiagnosis.recoverable?<><p>Prévia somente de leitura. Não salva etapas nem autoriza retomada.</p>
+       <ol className="list-decimal pl-5 space-y-2">{row.receivedTimelineDiagnosis.preview.map(step=><li key={step.label}><strong>{step.label}</strong><p>{step.text}</p></li>)}</ol></>:<p>{row.receivedTimelineDiagnosis.issue}</p>}
+     </details>}
      {row.receivedTimelinePreview&&<details className="mt-3 rounded border border-cyan-700 p-3"><summary>Prévia das três etapas recebidas — sem gerar</summary>
       <h4 className="font-semibold">{row.receivedTimelinePreview.title}</h4>
       <p>As etapas ficam na ordem original, com navegação anterior, próxima e acesso direto. Nada é acrescentado ao texto.</p>
