@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock,Mock
 import pytest
 from services import ai_agent,comic_course
-from services.comic_generation import preflight,normalize_response
+from services.comic_generation import preflight,normalize_response,inspect_flashcard_envelope
 from services.didactic_structuring import digest
 from services.storyboard_jobs import acquire_run,BatchStore
 from tests.test_storyboard_recovery import Database
@@ -81,6 +81,20 @@ def test_flashcards_cannot_claim_missing_cards_or_change_declared_type(mode):
     if mode=='legacy':raw.pop('resourceLayout');raw['elements']=[{'type':'html','htmlContent':'<div class="front">Um cartão</div><div class="back">Uma resposta</div>'}]
     if mode=='wrong_type':raw['type']='content'
     with pytest.raises(ValueError):normalize_response([raw],[{'id':'f','title':'Revisão','type':'flashcard'}],{'visualCourseMode':'comic_course'})
+
+
+def test_preview_of_flashcards_in_alternate_envelopes_keeps_the_six_received_pairs():
+    source={'id':'f','type':'flashcard','title':'Revisão'}
+    direct=cards()
+    wrapped={**source,'resourceLayout':direct}
+    config={'visualCourseMode':'comic_course'}
+    for response in (direct,{'resourceLayout':direct},[wrapped],{'slide':wrapped},{'slides':wrapped}):
+        result=inspect_flashcard_envelope(json.dumps(response),source,config)
+        assert result['deck']==direct and result['readOnly'] and not result['generated'] and not result['applied']
+    for response in ({'slides':[]},[wrapped,wrapped],{'slide':{**wrapped,'id':'other'}},
+                     {**direct,'title':'Outro slide'},cards(5),{'slides':'Texto sem cartões'}):
+        with pytest.raises(ValueError):inspect_flashcard_envelope(json.dumps(response),source,config)
+    with pytest.raises(ValueError):inspect_flashcard_envelope(json.dumps(direct)[:-1],source,config)
 
 
 @pytest.mark.asyncio

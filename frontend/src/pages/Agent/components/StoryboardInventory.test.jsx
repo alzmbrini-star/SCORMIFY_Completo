@@ -43,6 +43,22 @@ test('HQ received response is inspectable as escaped text without extra requests
  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+test('saved flashcard envelope preview is inert and only uses the original inventory read',async()=>{
+ const deck={intro:'Revise o conceito.',items:Array.from({length:6},(_,i)=>({front:`Cartão ${i+1}`,back:i===5?'<img src=x onerror=unsafe()>':`Resposta ${i+1}`}))};
+ const item={batch:9,status:'response_saved_review',slides:[{number:10,title:'Prática de Análise Crítica'}],
+  flashcardEnvelopePreview:{title:'Prática de Análise Crítica',format:'objeto direto',deck}};
+ global.fetch.mockResolvedValueOnce({ok:true,json:async()=>({...result,rows:[item],quote:{...result.quote,complete:false,brl:null}})});
+ await act(async()=>root.render(<StoryboardInventory sessionId="draft"/>));
+ await act(async()=>button('Consultar lotes salvos e orçamento — sem gerar').click());
+ const details=[...container.querySelectorAll('details')].find(d=>d.textContent.includes('Prévia dos flashcards recebidos — sem gerar'));
+ await act(async()=>details.querySelector('summary').click());
+ expect(details.textContent).toContain('Encontrados 6 cartões completos');
+ expect(details.textContent).toContain('<img src=x onerror=unsafe()>');
+ expect(details.querySelector('img')).toBeNull();
+ expect(fetch).toHaveBeenCalledTimes(1);
+ expect(button('Aprovar teto e gerar somente faltantes')).toBeUndefined();
+});
+
 test('spending requires separate checkbox and uses dedicated protected routes exactly once',async()=>{
  const started=jest.fn(async()=>{});
  global.fetch.mockResolvedValueOnce({ok:true,json:async()=>result})

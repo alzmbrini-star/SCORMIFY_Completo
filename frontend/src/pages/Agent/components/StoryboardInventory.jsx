@@ -56,6 +56,13 @@ export default function StoryboardInventory({sessionId,onStarted}){
     <ol className="space-y-2">{data.rows.map(row=><li key={row.batch} className="border rounded p-3"><strong>Lote {row.batch} · {labels[row.status]}</strong><p>{row.slides.map(s=>`${s.number}. ${s.title}`).join(' · ')}</p>{row.reason&&<p className="text-amber-200">{row.reason}</p>}
      {row.comicReviewError&&<p role="alert">{row.comicReviewError}</p>}
      {row.partialReviewError&&<p role="alert">{row.partialReviewError}</p>}
+     {row.flashcardEnvelopeIssue&&<p role="status">{row.flashcardEnvelopeIssue}</p>}
+     {row.flashcardEnvelopePreview&&<details className="mt-3 rounded border border-cyan-700 p-3"><summary>Prévia dos flashcards recebidos — sem gerar</summary>
+      <h4 className="font-semibold">{row.flashcardEnvelopePreview.title}</h4>
+      <p>Encontrados {row.flashcardEnvelopePreview.deck.items.length} cartões completos na resposta vinculada: {row.flashcardEnvelopePreview.format}. Esta prévia não salva o lote, não inicia a retomada e não usa créditos.</p>
+      <p>{row.flashcardEnvelopePreview.deck.intro}</p>
+      <ol className="list-decimal pl-5 space-y-2">{row.flashcardEnvelopePreview.deck.items.map((card,i)=><li key={i}><strong>{card.front}</strong><p>{card.back}</p></li>)}</ol>
+     </details>}
      <PartialStoryboardRecovery sessionId={sessionId} fingerprint={data.inputFingerprint} row={row} onSaved={inspect}/>
      {row.comicReview&&<details className="mt-3"><summary>Conferir resposta HQ salva — sem gerar</summary>{row.comicReview.map((slide,i)=><section key={i} className="my-3 rounded border p-3 space-y-2">
       <h4 className="font-semibold">{slide.title}</h4><p>{slide.ordinaryWords} palavras no bloco comum · {slide.teachingWords??'—'} no ensino com quadrinhos · {slide.valid?'Contrato validado para recuperação':'Revisão necessária'}</p>

@@ -43,6 +43,63 @@ O servidor monta os cartões coloridos, a virada, paginação, contagem real e r
 Antes de responder, conte os itens: nenhum cartão anunciado pode estar ausente.'''
 
 
+def inspect_flashcard_envelope(response, source, config):
+    """Read a complete deck from a single-slide reply in an alternate JSON shape.
+
+    The caller must first prove that this response is bound to the exact, paid
+    single-slide request. This does not salvage truncated JSON or fill cards.
+    """
+    if (not enabled(config) or source.get('type') != 'flashcard' or not source.get('id')
+            or not source.get('title') or not isinstance(response, str) or len(response) > 200000):
+        raise ValueError('A prévia de formato exige uma resposta curta de um slide de flashcards identificado.')
+
+    def unique_object(pairs):
+        value = dict(pairs)
+        if len(value) != len(pairs):
+            raise ValueError('Há campos duplicados na resposta salva.')
+        return value
+
+    text = response.strip()
+    if text.startswith('```') and text.endswith('```') and '\n' in text:
+        text = text.split('\n', 1)[1][:-3].strip()
+    try:
+        raw = json.loads(text, object_pairs_hook=unique_object)
+    except (ValueError, RecursionError) as exc:
+        raise ValueError('A resposta não contém um objeto JSON íntegro que possa ser aberto sem completar conteúdo.') from exc
+
+    if isinstance(raw, list):
+        item = raw[0] if len(raw) == 1 else None
+        kind = 'lista com um único slide'
+    elif isinstance(raw, dict) and 'slides' in raw:
+        if isinstance(raw['slides'], list) and len(raw['slides']) == 1:
+            item = raw['slides'][0]
+        else:
+            item = raw['slides'] if isinstance(raw['slides'], dict) else None
+        kind = 'campo slides'
+    elif isinstance(raw, dict) and 'slide' in raw:
+        item, kind = raw['slide'], 'campo slide'
+    else:
+        item, kind = raw, 'objeto direto'
+    if not isinstance(item, dict):
+        raise ValueError('Não há um único slide identificável na resposta recebida.')
+
+    title = source['title']
+    card_keys = {'kind', 'title', 'intro', 'items'}
+    if set(item) <= card_keys and item.get('kind') == 'cards':
+        layout, kind = item, 'cartões enviados diretamente'
+    elif set(item) == {'resourceLayout'}:
+        layout, kind = item['resourceLayout'], 'cartões no campo resourceLayout'
+    else:
+        if (item.get('id'), item.get('title'), item.get('type')) != (source['id'], title, 'flashcard'):
+            raise ValueError('O ID, o título ou o tipo da resposta não corresponde ao slide solicitado.')
+        layout = item.get('resourceLayout')
+    if not isinstance(layout, dict) or layout.get('title') != title or layout.get('kind') != 'cards':
+        raise ValueError('Não há uma composição de flashcards com o título exato do slide solicitado.')
+    slide = {'id': source['id'], 'title': title, 'type': 'flashcard', 'resourceLayout': layout}
+    checked = normalize_response([slide], [source], config, allow_panel_split=False)[0]['resourceLayout']
+    return {'title': title, 'format': kind, 'deck': checked, 'readOnly': True, 'generated': False, 'applied': False}
+
+
 def normalize_response(slides, requested, config, allow_panel_split=True):
     """Copy only. Received candidate text stays immutable in its existing store."""
     if not enabled(config):

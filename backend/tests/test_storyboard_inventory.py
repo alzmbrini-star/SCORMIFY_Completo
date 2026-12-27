@@ -1,5 +1,6 @@
 import copy
 import hashlib
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import pytest
@@ -99,6 +100,32 @@ async def test_owner_access_is_checked_before_any_inventory_or_exchange(monkeypa
     with pytest.raises(HTTPException) as err:await inspect('draft',{'user_id':'other'})
     assert err.value.status_code==403
     assert any(dep.call==route.require_agent_access for dep in router.routes[0].dependant.dependencies)
+
+@pytest.mark.asyncio
+async def test_flashcard_preview_requires_matching_reserved_response_and_leaves_lot_in_review():
+    s=session();s['userId']='u';s['step']='structured';s['config']={'visualCourseMode':'comic_course'}
+    _,batches=planned_batches(s['structure'])
+    index=next(i for i,b in enumerate(batches,1) if len(b)==1 and b[0]['type']=='flashcard')
+    slide=batches[index-1][0]
+    operation=hashlib.sha256(f'{index}:single-text-stage'.encode()).hexdigest()
+    fp=input_fingerprint(s['contentText'],s['structure'],s['config'])
+    s['storyboardSpendApproval']={'id':'original','ownerId':'u','fingerprint':fp,'consumedAt':'prior',
+        'operations':[operation],'reservedCalls':1,'reservedMicroUsd':220000,'ceilingBrl':'32.48','quote':{'exchange':FX}}
+    raw=json.dumps({'kind':'cards','title':slide['title'],'intro':'Revise.',
+                    'items':[{'front':f'Pergunta {i}', 'back':f'Resposta {i}'} for i in range(6)]})
+    ident=key(s,index)+':candidate'
+    candidate={'_id':ident,'sessionId':s['id'],'sourceIds':[slide['id']],'response':raw}
+    db=database(s,{ident:candidate},run={'fingerprint':fp,'cacheKey':fp,'status':'failed'})
+    lookup=AsyncMock(return_value={'response':raw});db.agent_storyboard_dispatches=SimpleNamespace(find_one=lookup)
+    before=copy.deepcopy((s,candidate))
+    result=await inventory(db,s,FX);row=result['rows'][index-1]
+    assert row['status']=='response_saved_review' and row['flashcardEnvelopePreview']['deck']['items'][-1]['back']=='Resposta 5'
+    assert result['execution']['reservedCalls']==1 and (s,candidate)==before and not result['quote']['complete']
+    assert lookup.await_args.args[0]=={'_id':'original:'+operation,'approvalId':'original','operation':operation,'sessionId':'draft','ownerId':'u'}
+    lookup.return_value={'response':'another response'}
+    uncertain=(await inventory(db,s,FX))['rows'][index-1]
+    assert 'flashcardEnvelopePreview' not in uncertain and 'Nada foi recuperado' in uncertain['flashcardEnvelopeIssue']
+
 
 def test_tutor_explains_readonly_and_cost_envelope():
     from services.creator_guide import GUIDE
