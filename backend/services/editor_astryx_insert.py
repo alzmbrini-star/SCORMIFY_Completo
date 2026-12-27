@@ -24,7 +24,7 @@ class AstryxMilestone(BaseModel):
 
 
 Point = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]
-CARD_MODELS = frozenset(('timeline', 'checklist', 'summary'))
+CARD_MODELS = frozenset(('timeline', 'case', 'checklist', 'summary'))
 
 
 class AstryxInsertRequest(BaseModel):
@@ -118,16 +118,6 @@ def _dimensions(course):
     return dimension(first.get('width') or course.get('width'), 1920), dimension(first.get('height') or course.get('height'), 820)
 
 
-_CASE_CSS = '''
-  S .ax-copy{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(10px,1.6vw,24px)}
-  S .ax-copy>div{padding:clamp(12px,1.75vw,26px);background:var(--ax-surface);border:1px solid var(--ax-border);border-radius:.65em}
-  S .ax-copy>div:first-child{grid-column:1/-1;border-inline-start:.3em solid var(--ax-accent)}
-  S .ax-copy>div>h3{margin:0 0 .4em;font-size:1.12em}
-  S .ax-copy>div>p{margin:0}
-  @media(max-width:740px){S .ax-copy{grid-template-columns:minmax(0,1fr)}}
-'''
-
-
 @lru_cache(maxsize=1)
 def _card_styles():
     path = Path(__file__).with_name('astryx_assets') / 'editor-insert-cards.css'
@@ -136,19 +126,11 @@ def _card_styles():
 
 def _style_new_template(document, template):
     # The selector and declarations are fixed and local to this generated slide.
-    if template not in CARD_MODELS and template != 'case':
+    if template not in CARD_MODELS:
         return document
-    marker = f'data-astryx-lesson="1" data-astryx-insert-template="{template}"'
-    if template in CARD_MODELS:
-        marker += ' data-astryx-card-model="v2"'
-        css, version = _card_styles(), 'v2'
-    else:
-        selector = '.ax-agent .ax-page[data-astryx-insert-template="case"]'
-        css = _CASE_CSS.replace('S .ax-copy', selector + ' .ax-copy')
-        css += selector + ' .ax-reading{overflow-wrap:anywhere}'
-        version = 'v1'
+    marker = f'data-astryx-lesson="1" data-astryx-insert-template="{template}" data-astryx-card-model="v2"'
     return (document.replace('data-astryx-lesson="1"', marker, 1)
-            .replace('</head>', f'<style id="astryx-insert-model-{version}">{css}</style></head>', 1))
+            .replace('</head>', f'<style id="astryx-insert-model-v2">{_card_styles()}</style></head>', 1))
 
 
 def build_slide(project, data):

@@ -145,6 +145,23 @@ def test_revised_template_styles_keep_theme_and_author_milestone_labels(theme):
     assert raw.count('01 · Antes') == raw.count('02 · Depois') == 1
 
 
+@pytest.mark.parametrize('theme', ['light', 'dark', 'midnight'])
+def test_case_study_inherits_appearance_and_highlights_situation_without_rewriting_copy(theme):
+    data = request('case', theme=theme, caseSituation='Contexto < original',
+                   caseAction='Ação do autor', caseLearning='Aprendizado do autor')
+    element = build_slide(project(), data)['elements'][0]
+    raw = element['htmlContent']
+    assert element['astryxAppearance']['theme'] == theme
+    assert '<div><h3>Situação</h3><p>Contexto &lt; original</p></div>' in raw
+    assert '<div><h3>Como agir</h3><p>Ação do autor</p></div>' in raw
+    assert '<div><h3>O que aprender</h3><p>Aprendizado do autor</p></div>' in raw
+    assert raw.index('<h3>Situação') < raw.index('<h3>Como agir') < raw.index('<h3>O que aprender')
+    css = re.search(r'<style id="astryx-insert-model-v2">([\s\S]+?)</style>', raw)[1]
+    case = re.search(r'data-astryx-insert-template="case"[^\n]+div:first-child \{([^}]+)', css)[1]
+    assert 'grid-column: 1 / -1' in case and 'background: var(--ax-model-tint)' in case
+    assert 'grid-template-columns: minmax(0, 1fr)' in css.partition('@media (max-width: 720px)')[2]
+
+
 class DB:
     def __init__(self):
         self.project = project()
@@ -213,14 +230,18 @@ async def test_concurrent_author_write_blocks_append_until_new_review():
 
 
 @pytest.mark.asyncio
-async def test_prior_style_review_must_be_refreshed_before_first_insert(monkeypatch):
+@pytest.mark.parametrize('template,fields', [
+    ('checklist', {'points':['Observe.', 'Revise.']}),
+    ('case', {'caseSituation':'Uma dúvida.', 'caseAction':'Escute.', 'caseLearning':'Confirme.'}),
+])
+async def test_prior_style_review_must_be_refreshed_before_first_insert(monkeypatch, template, fields):
     from services import editor_astryx_insert as service
     db = DB()
     saved = await db.load()
-    data = request('checklist', points=['Observe.', 'Revise.'])
+    data = request(template, **fields)
     comparison = request('comparison')
     with monkeypatch.context() as undo:
-        undo.setattr(service, 'CARD_MODELS', frozenset())
+        undo.setattr(service, 'CARD_MODELS', CARD_MODELS - {template})
         legacy = service._source_signature(saved, data)
         unaffected = service._source_signature(saved, comparison)
     assert service._source_signature(saved, comparison) == unaffected
@@ -333,5 +354,5 @@ def test_tutor_explains_form_and_preservation():
     for phrase in ('Preparar prévia — sem inserir','Confirmar e inserir slide','ao final do curso aberto','não usam créditos','HTML e SCORM',
                    'Gerar explicação','Consultar resultado — sem gerar','Usar no texto da explicação','pode consumir créditos',
                    'Linha do tempo','Estudo de caso','Checklist','Resumo do módulo','sem registrar respostas',
-                   'textos são maiores','sem acrescentar números','Slides já salvos não mudam'):
+                   'textos são maiores','sem acrescentar números','Situação em largura inteira','Slides já salvos não mudam'):
         assert phrase in ' '.join(guide['steps'])
