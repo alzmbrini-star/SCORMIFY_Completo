@@ -30,6 +30,32 @@ def test_author_only_adds_missing_contract_keeps_every_received_field():
     assert comic.candidate_response(saved)==raw
 
 
+def test_speaker_review_changes_only_unknown_name_in_the_saved_response():
+    value=original(); value['checkpointMetadata']={'keep':'original'}
+    config={'visualCourseMode':'comic_course','comicOptions':{'characters':[
+        {'name':'André','role':'Aprende com o desafio','appearance':'Camisa azul'},
+        {'name':'Milca','role':'Participa das decisões','appearance':'Cabelo solto e blusa verde'}]}}
+    first,second=value['slides']; second['comicLesson']=lesson()
+    for slide in (first,second):
+        slide['comicLesson']['panels'][0]['dialogues'][0]['speaker']='André'
+        slide['comicLesson']['panels'][1]['dialogues'][0]['speaker']='Milca'
+    second['comicLesson']['panels'][1]['dialogues'][0]['speaker']='Dani'
+    source=[{'id':s['id'],'type':'content','title':s['title']} for s in value['slides']]
+    value['slides'].reverse()  # The original order is preserved in the derivative too.
+    raw=json.dumps(value); rows=comic.inspect_saved_response(raw,source,config)
+    assert rows[0]['valid'] and 'speakerIssues' not in rows[0]
+    assert not rows[1]['valid'] and rows[1]['speakerOptions']==['André','Milca']
+    assert rows[1]['speakerIssues']==[{'slideId':'missing','panel':1,'line':0,'originalSpeaker':'Dani','text':'Vamos combinar o prazo?'}]
+    fix={'slideId':'missing','panel':1,'line':0,'speaker':'Milca'}
+    repaired,changes=comic.correct_saved_speakers(raw,source,config,[fix])
+    assert changes==[{**rows[1]['speakerIssues'][0],'speaker':'Milca'}]
+    expected=copy.deepcopy(value);expected['slides'][0]['comicLesson']['panels'][1]['dialogues'][0]['speaker']='Milca'
+    assert json.loads(repaired)==expected and json.loads(raw)==value
+    assert all(r['valid'] for r in comic.inspect_saved_response(repaired,source,config))
+    for invalid in ([],[fix,fix],[{**fix,'speaker':'Nome fora do elenco'}],[{**fix,'panel':0}],[{**fix,'line':False}],[{**fix,'text':'Substituir o conteúdo'}]):
+        with pytest.raises(ValueError):comic.correct_saved_speakers(raw,source,config,invalid)
+
+
 @pytest.fixture
 def completion(monkeypatch):
     import routes.comic_course as route
@@ -82,6 +108,31 @@ async def test_stale_fingerprint_response_and_unpreviewed_confirm_never_write(co
     for delta in ({'fingerprint':'old'},{'sourceDigest':'old'},{'confirm':True,'previewId':'old'}):
         with pytest.raises(HTTPException):await endpoint('draft',1,request({**body,**delta}),{'user_id':'owner'})
     batches.update_one.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_speaker_preview_and_save_leave_original_budget_and_linked_art_unchanged(completion):
+    s,candidate,batches,runs,endpoint,body=completion
+    s['storyboardSpendApproval']={'id':'approval','ceilingBrl':'32.48','reservedCalls':1,'reservedMicroUsd':220000,'consumedAt':'before'}
+    s['comicPortraits']=[{'id':'approved-ref'}]
+    value=original();invalid=lesson();invalid['panels'][0]['dialogues'][0]['speaker']='Fora do elenco'
+    value['slides'][1]['comicLesson']=invalid; raw=json.dumps(value); candidate['response']=raw
+    body={k:v for k,v in body.items() if k!='lessons'}
+    body.update(sourceDigest=comic.digest(raw),speakerFixes=[{'slideId':'missing','panel':0,'line':0,'speaker':'Lucas'}])
+    before=copy.deepcopy(s)
+    with pytest.raises(HTTPException):await endpoint('draft',1,request(body),{'user_id':'another'})
+    preview=await endpoint('draft',1,request(body),{'user_id':'owner'})
+    assert not preview['applied'] and not preview['generated'] and preview['aiCalls']==0
+    assert preview['speakerChanges'][0]['originalSpeaker']=='Fora do elenco'
+    assert preview['speakerChanges'][0]['speaker']=='Lucas'
+    assert candidate['response']==raw and s==before and not batches.update_one.called
+    different={**body,'speakerFixes':[{**body['speakerFixes'][0],'speaker':'Dani'}]}
+    with pytest.raises(HTTPException):await endpoint('draft',1,request({**different,'confirm':True,'previewId':preview['previewId']}),{'user_id':'owner'})
+    assert not batches.update_one.called
+    result=await endpoint('draft',1,request({**body,'confirm':True,'previewId':preview['previewId']}),{'user_id':'owner'})
+    assert result['originalPreserved'] and result['aiCalls']==0 and candidate['response']==raw and s==before
+    assert set(batches.update_one.call_args.args[1]['$set'])=={'comicRepair'}
+    assert json.loads(comic.candidate_response(candidate))['slides'][1]['comicLesson']['panels'][0]['dialogues'][0]['speaker']=='Lucas'
 
 
 @pytest.mark.asyncio

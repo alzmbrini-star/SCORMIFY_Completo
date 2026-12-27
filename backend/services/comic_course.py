@@ -86,6 +86,20 @@ def validate(value, config):
     return lesson.model_dump()
 
 
+def _speaker_issues(slide, expected, names):
+    if expected.get('type') != 'content' or not expected.get('id') or slide.get('id') != expected['id']:
+        return []
+    try:
+        lesson = Lesson.model_validate(slide.get('comicLesson'))
+    except ValueError:
+        return []
+    # The body of the dialogue and all other fields are read-only evidence.
+    return [{'slideId': expected['id'], 'panel': pi, 'line': di, 'originalSpeaker': dialogue.speaker,
+             'text': dialogue.text}
+            for pi, panel in enumerate(lesson.panels) for di, dialogue in enumerate(panel.dialogues)
+            if dialogue.speaker not in names]
+
+
 def teaching_html(slide, config):
     """Count only validated, learner-visible teaching; never artwork/prompts/answers."""
     from services.teaching_copy import lesson_html, validate_lesson, visible_teaching_text
@@ -110,6 +124,7 @@ def inspect_saved_response(response, source, config):
     """Private, read-only evidence for an owned HQ batch; no generated HTML executes."""
     from services.storyboard_batches import decode_batch
     from services.teaching_copy import lesson_html, visible_teaching_text
+    names = [p.name for p in options(config).characters] if enabled(config) else []
     rows = []
     for item, expected in zip(decode_batch(response, source)['slides'], source):
         slide = dict(item, type=expected.get('type', item.get('type')))
@@ -127,6 +142,9 @@ def inspect_saved_response(response, source, config):
             row['valid'] = True
         except ValueError as exc:
             row.update(valid=False, issue=str(exc)[:1500])
+            issues = _speaker_issues(slide, expected, names) if names else []
+            if issues:
+                row.update(speakerIssues=issues, speakerOptions=names)
         rows.append(row)
     return rows
 
@@ -157,6 +175,32 @@ def complete_missing_response(original, source, config, lessons):
             if expected.get('sourceRequired') and len(visible_teaching_text(text).split())<30:
                 raise ValueError('O conteúdo da fonte ainda precisa de explicação desenvolvida.')
     return json.dumps(parsed,ensure_ascii=False)
+
+
+def correct_saved_speakers(original, source, config, fixes):
+    """Derive a separate response, changing only invalid speaker fields selected by the owner."""
+    from services.storyboard_batches import decode_batch
+    parsed = decode_batch(original, source, preserve_envelope=True)
+    names = {p.name for p in options(config).characters}
+    by_id = {slide.get('id'): slide for slide in parsed['slides']}
+    issues = {(issue['slideId'], issue['panel'], issue['line']): issue
+              for expected in source for issue in _speaker_issues(by_id.get(expected.get('id'), {}), expected, names)}
+    if not issues or not isinstance(fixes, list) or len(fixes) != len(issues):
+        raise ValueError('Indique um nome do elenco para cada fala inválida e não edite falas válidas.')
+    changes = []
+    seen = set()
+    for fix in fixes:
+        if (not isinstance(fix, dict) or set(fix) != {'slideId', 'panel', 'line', 'speaker'}
+                or not isinstance(fix['slideId'], str) or type(fix['panel']) is not int or type(fix['line']) is not int
+                or not isinstance(fix['speaker'], str) or fix['speaker'] not in names):
+            raise ValueError('Selecione somente os nomes exatos do elenco para os endereços da prévia.')
+        key = (fix['slideId'], fix['panel'], fix['line'])
+        if key in seen or key not in issues:
+            raise ValueError('Uma fala foi repetida ou não corresponde ao nome inválido salvo.')
+        seen.add(key)
+        by_id[key[0]]['comicLesson']['panels'][key[1]]['dialogues'][key[2]]['speaker'] = fix['speaker']
+        changes.append({**issues[key], 'speaker': fix['speaker']})
+    return json.dumps(parsed, ensure_ascii=False), changes
 
 
 def instructions(config):

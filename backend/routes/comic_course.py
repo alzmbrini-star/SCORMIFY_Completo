@@ -97,13 +97,19 @@ def register(router):
             if not candidate or candidate.get('sourceIds')!=[s.get('id') for s in source]:raise ValueError('Resposta original não corresponde aos slides atuais.')
             original=candidate.get('response')
             if data.get('sourceDigest')!=comic.digest(original):raise ValueError('A resposta original mudou; revise novamente.')
-            proposed=comic.complete_missing_response(original,source,config,data.get('lessons'))
+            changes=[]
+            if 'speakerFixes' in data:
+                if session.get('userId')!=user.get('user_id') or 'lessons' in data:
+                    raise ValueError('A correção de falas é exclusiva do autor e não pode ser combinada com outra revisão.')
+                proposed,changes=comic.correct_saved_speakers(original,source,config,data['speakerFixes'])
+            else:
+                proposed=comic.complete_missing_response(original,source,config,data.get('lessons'))
             preview_id=comic.digest({'fingerprint':fingerprint,'sourceDigest':data['sourceDigest'],'response':proposed})
             review=comic.inspect_saved_response(proposed,source,config)
             if not all(s['valid'] for s in review):raise ValueError('O lote ainda tem campos inválidos; não será confirmado.')
         except (ValueError,TypeError,KeyError) as exc:raise HTTPException(422,str(exc))
         if data.get('confirm') is not True:
-            return {'previewId':preview_id,'review':review,'generated':False,'aiCalls':0,'applied':False}
+            return {'previewId':preview_id,'review':review,'speakerChanges':changes,'generated':False,'aiCalls':0,'applied':False}
         if data.get('previewId')!=preview_id:raise HTTPException(409,'Prepare e confira a proposta antes de confirmar.')
         repair={'version':1,'fingerprint':fingerprint,'sourceDigest':data['sourceDigest'],'sourceIds':candidate['sourceIds'],
                 'response':proposed,'previewId':preview_id,'confirmedBy':user['user_id'],'confirmedAt':datetime.now(timezone.utc).isoformat()}
@@ -116,7 +122,8 @@ def register(router):
         if (current.get('projectId') or current.get('step')!='structured' or input_fingerprint(current.get('contentText',''),current.get('structure') or {},current.get('config') or {})!=fingerprint):
             raise HTTPException(409,'O rascunho mudou durante a confirmação.')
         live=await db.agent_storyboard_runs.find_one({'_id':session_id}) or {}
-        if run_is_live(live):raise HTTPException(409,'Uma execução foi iniciada; aguarde antes de confirmar.')
+        if (run_is_live(live) or live.get('runId')!=run.get('runId') or live.get('cacheKey')!=run.get('cacheKey')):
+            raise HTTPException(409,'A execução mudou; nenhuma revisão foi gravada.')
         changed=await db.agent_storyboard_batches.update_one({'_id':key,'sessionId':session_id,'response':original,
             'sourceIds':candidate['sourceIds'],'comicRepair':{'$exists':False}},{'$set':{'comicRepair':repair}})
         if changed.matched_count!=1:raise HTTPException(409,'A revisão mudou; nada foi sobrescrito.')

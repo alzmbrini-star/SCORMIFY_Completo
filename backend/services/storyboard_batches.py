@@ -51,7 +51,7 @@ CONTRATO DE CONTEÚDO:
 Antes de responder conte os objetos e confira os IDs. Não omita nem duplique uma tela.'''
 
 
-def decode_batch(response, requested):
+def decode_batch(response, requested, *, preserve_envelope=False):
     """Accept harmless wrappers, but require a complete, unambiguous slide batch."""
     if not isinstance(response, str):
         raise ValueError('Resposta do lote não é texto JSON.')
@@ -75,4 +75,4 @@ def decode_batch(response, requested):
             raise ValueError('Os IDs retornados não correspondem exatamente aos slides solicitados.')
         by_id = {s['id']: s for s in rows}
         rows = [by_id[ident] for ident in expected]
-    return {'slides': rows}
+    return raw if preserve_envelope else {'slides': rows}
