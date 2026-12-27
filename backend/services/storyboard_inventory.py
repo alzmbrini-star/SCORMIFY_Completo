@@ -104,17 +104,9 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
                                 and not candidate.get('comicRepair') and matching and approval.get('consumedAt')
                                 and original.get('step')=='structured' and not original.get('projectId')
                                 and run.get('fingerprint')==fingerprint and not run_is_live(run)):
-                            operation=hashlib.sha256(f'{index}:single-text-stage'.encode()).hexdigest()
-                            if operation in approval.get('operations',[]):
-                                dispatch=await database.agent_storyboard_dispatches.find_one(
-                                    {'_id':approval['id']+':'+operation,'approvalId':approval['id'],
-                                     'operation':operation,'sessionId':session['id'],'ownerId':original['userId']}, {'response':1})
-                                if dispatch and isinstance(candidate.get('response'),str) and dispatch.get('response')==candidate['response']:
-                                    from services.comic_generation import inspect_flashcard_envelope
-                                    try:row['flashcardEnvelopePreview']=inspect_flashcard_envelope(candidate['response'],batch[0],config)
-                                    except (ValueError,TypeError,KeyError) as error:row['flashcardEnvelopeIssue']=str(error)[:300]
-                                else:
-                                    row['flashcardEnvelopeIssue']='Não foi possível vincular os cartões à resposta original da etapa reservada. Nada foi recuperado.'
+                            from services.storyboard_flashcard_envelope import bound_preview
+                            try:row['flashcardEnvelopePreview']=await bound_preview(database,original,run,approval,fingerprint,index,batch,candidate)
+                            except (ValueError,TypeError,KeyError) as error:row['flashcardEnvelopeIssue']=str(error)[:300]
             elif (partial_approval.get('fingerprint')==fingerprint and partial_approval.get('ownerId')==original.get('userId')
                   and any(d.get('batch')==index for d in partial_approval.get('dispatches',[]))):
                 row.update(status='response_saved_review',reason='Envio da retomada já reservado; consulte Diagnóstico da retomada — sem gerar. Nunca reenviar como lote novo.')

@@ -56,7 +56,32 @@ test('saved flashcard envelope preview is inert and only uses the original inven
  expect(details.textContent).toContain('<img src=x onerror=unsafe()>');
  expect(details.querySelector('img')).toBeNull();
  expect(fetch).toHaveBeenCalledTimes(1);
+ expect(button('Salvar os cartões recebidos — sem retomar')).toBeUndefined();
  expect(button('Aprovar teto e gerar somente faltantes')).toBeUndefined();
+});
+
+test('saving an exact received deck refreshes the inventory without resuming',async()=>{
+ const started=jest.fn();
+ const previewId='c'.repeat(64);
+ const row={batch:9,status:'response_saved_review',slides:[{number:10,title:'Prática de Análise Crítica'}],
+  flashcardEnvelopePreview:{previewId,title:'Prática de Análise Crítica',format:'objeto direto',
+   deck:{items:Array.from({length:6},(_,i)=>({front:`Cartão ${i}`,back:`Resposta ${i}`}))}}};
+ const before={...result,rows:[row],quote:{...result.quote,complete:false,brl:null}};
+ global.fetch.mockResolvedValueOnce({ok:true,json:async()=>before})
+  .mockResolvedValueOnce({ok:true,json:async()=>({saved:true,cards:6})})
+  .mockResolvedValueOnce({ok:true,json:async()=>({...result,reusableBatches:9,missingBatches:17})});
+ await act(async()=>root.render(<StoryboardInventory sessionId="draft" onStarted={started}/>));
+ await act(async()=>button('Consultar lotes salvos e orçamento — sem gerar').click());
+ await act(async()=>button('Salvar os cartões recebidos — sem retomar').closest('details').querySelector('summary').click());
+ expect(fetch).toHaveBeenCalledTimes(1);
+ await act(async()=>button('Salvar os cartões recebidos — sem retomar').click());
+ expect(fetch).toHaveBeenCalledTimes(3);
+ expect(fetch.mock.calls[1][0]).toBe('/api/agent/sessions/draft/confirm-received-flashcard-envelope/9');
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({previewId,confirm:true});
+ expect(fetch.mock.calls.map(([,r])=>r.method)).toEqual(['GET','POST','GET']);
+ expect(container.textContent).toContain('6 cartões salvos no rascunho');
+ expect(container.textContent).toContain('9 aproveitáveis, 17 faltantes');
+ expect(started).not.toHaveBeenCalled();
 });
 
 test('spending requires separate checkbox and uses dedicated protected routes exactly once',async()=>{

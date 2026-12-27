@@ -127,6 +127,72 @@ async def test_flashcard_preview_requires_matching_reserved_response_and_leaves_
     assert 'flashcardEnvelopePreview' not in uncertain and 'Nada foi recuperado' in uncertain['flashcardEnvelopeIssue']
 
 
+@pytest.mark.asyncio
+async def test_save_received_cards_only_adds_owned_checkpoint_and_reuses_it():
+    from services.resource_layouts import layout_ready, prepare_resource_slide
+    from services.storyboard_flashcard_envelope import save_received_deck
+    from services.storyboard_jobs import utcnow
+    from datetime import timedelta
+
+    s={'id':'draft','userId':'u','step':'structured','contentText':'Base preservada',
+       'config':{'visualCourseMode':'comic_course'},'structure':{'modules':[{'title':'M',
+       'slides':[{'id':str(i),'type':'flashcard','title':f'Prática {i+1}'} for i in range(26)]}]}}
+    _,batches=planned_batches(s['structure'])
+    index=9
+    source=batches[index-1][0]
+    fp=input_fingerprint(s['contentText'],s['structure'],s['config'])
+    marker=hashlib.sha256(f'{index}:single-text-stage'.encode()).hexdigest()
+    run={'_id':'draft','runId':'r','fingerprint':fp,'cacheKey':fp,'status':'failed'}
+    s['storyboardSpendApproval']={'id':'approval','ownerId':'u','fingerprint':fp,'consumedAt':'prior',
+                                'operations':[marker],'reservedCalls':9,'reservedMicroUsd':1980000,
+                                'ceilingBrl':'32.48','quote':{'exchange':FX}}
+    cards=[{'front':f'Pergunta {i}', 'back':f'Resposta original {i}'} for i in range(6)]
+    deck={'kind':'cards','title':source['title'],'items':cards}
+    checkpoint=key(s,index)
+    original={'_id':checkpoint+':candidate','sessionId':'draft','sourceIds':[source['id']],
+              'response':json.dumps(deck)}
+    docs={original['_id']:original}
+    for i, batch in enumerate(batches[:8],1):
+        existing=key(s,i)
+        docs[existing]={'_id':existing,'sessionId':'draft','sourceIds':[batch[0]['id']],
+                        'slides':[prepare_resource_slide({**batch[0],'resourceLayout':{**deck,'title':batch[0]['title']}})]}
+    db=database(s,docs,run)
+    db.agent_sessions=SimpleNamespace(find_one=AsyncMock(return_value=s))
+    db.agent_storyboard_dispatches=SimpleNamespace(find_one=AsyncMock(return_value={'response':original['response']}))
+    async def insert(query, changes, *, upsert):
+        assert upsert and query=={'_id':checkpoint} and set(changes)=={'$setOnInsert'}
+        docs.setdefault(checkpoint,{'_id':checkpoint,**copy.deepcopy(changes['$setOnInsert'])})
+    db.agent_storyboard_batches.update_one=AsyncMock(side_effect=insert)
+    before=copy.deepcopy((s,docs))
+    plan=await inventory(db,s,FX)
+    assert (plan['reusableBatches'],plan['missingBatches'],plan['reviewBatches'])==(8,17,1)
+    revision=plan['rows'][index-1]['flashcardEnvelopePreview']['previewId']
+    for owner, allowed_revision in (('other',revision),('u','0'*64)):
+        with pytest.raises(ValueError):
+            await save_received_deck(db,s,owner,index,allowed_revision)
+    run.update(status='running',leaseUntil=utcnow()+timedelta(minutes=2))
+    with pytest.raises(ValueError):
+        await save_received_deck(db,s,'u',index,revision)
+    run['status']='failed'
+    docs[checkpoint]={'_id':checkpoint,'sessionId':'draft','slides':[]}
+    with pytest.raises(ValueError, match='checkpoint diferente'):
+        await save_received_deck(db,s,'u',index,revision)
+    del docs[checkpoint]
+    assert (s,docs)==before
+    db.agent_storyboard_batches.update_one.assert_not_awaited()
+    outcome=await save_received_deck(db,s,'u',index,revision)
+    assert outcome=={'saved':True,'cards':6,'alreadySaved':False,'originalPreserved':True,'aiCalls':0,'generated':False,'resumed':False}
+    saved=docs[checkpoint]['slides'][0]
+    assert saved['id']==source['id'] and layout_ready(saved)
+    assert [{k:item[k] for k in ('front','back')} for item in saved['resourceLayout']['items']]==cards
+    assert s==before[0] and {k:v for k,v in docs.items() if k!=checkpoint}==before[1]
+    assert (await save_received_deck(db,s,'u',index,revision))['alreadySaved']
+    db.agent_storyboard_batches.update_one.assert_awaited_once()
+    refreshed=await inventory(db,s,FX)
+    assert (refreshed['reusableBatches'],refreshed['missingBatches'],refreshed['reviewBatches'])==(9,17,0)
+    assert refreshed['execution']['reservedCalls']==9
+
+
 def test_tutor_explains_readonly_and_cost_envelope():
     from services.creator_guide import GUIDE
     text=' '.join(next(v for v in GUIDE if v['id']=='storyboard-inventory')['steps'])

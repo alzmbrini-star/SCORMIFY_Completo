@@ -12,6 +12,7 @@ export default function StoryboardInventory({sessionId,onStarted}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[data,setData]=useState(null),[error,setError]=useState('');
  const lock=useRef(false);
  const [consent,setConsent]=useState(false),[ceiling,setCeiling]=useState('');
+ const [saveNotice,setSaveNotice]=useState('');
  async function inspect(){
   if(lock.current)return;lock.current=true;setBusy(true);setError('');setData(null);setConsent(false);setOpen(true);
   try{
@@ -19,6 +20,20 @@ export default function StoryboardInventory({sessionId,onStarted}){
    const value=await response.json();if(!response.ok)throw Error(typeof value.detail==='string'?value.detail:'Não foi possível consultar o inventário. Nenhuma geração foi iniciada.');
    setData(value);setCeiling(value.quote.brl==null?'':String(value.quote.brl).replace('.',','));
   }catch(e){setError(e.message)}finally{lock.current=false;setBusy(false)}
+ }
+ async function saveReceived(row){
+  const previewId=row.flashcardEnvelopePreview?.previewId;
+  if(lock.current||!previewId)return;
+  lock.current=true;setBusy(true);setError('');setSaveNotice('');
+  let saved=false;
+  try{
+   const response=await fetch(getApiUrl()+'/api/agent/sessions/'+sessionId+'/confirm-received-flashcard-envelope/'+row.batch,{
+    method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({previewId,confirm:true})});
+   const value=await response.json();
+   if(!response.ok||value.saved!==true)throw Error(typeof value.detail==='string'?value.detail:'Não foi possível confirmar o salvamento. Consulte o inventário sem gerar.');
+   saved=true;setSaveNotice(`${value.cards} cartões salvos no rascunho. A resposta original foi preservada e a geração não foi retomada.`);
+  }catch(e){setError(e.message)}finally{lock.current=false;setBusy(false)}
+  if(saved)await inspect();
  }
  async function start(){
   if(data?.quote.executionSupported===false){setError('Retomada parcial bloqueada até aprovar um plano sem reenvios.');return;}
@@ -42,8 +57,9 @@ export default function StoryboardInventory({sessionId,onStarted}){
  }
  return <><PartialStoryboardDiagnostic sessionId={sessionId}/><button type="button" onClick={inspect} disabled={busy} className="border border-cyan-600 rounded p-3" data-testid="storyboard-inventory">Consultar lotes salvos e orçamento — sem gerar</button>
   <Dialog open={open} onOpenChange={setOpen}><DialogContent className="!max-w-[1100px] !w-[94vw] max-h-[90vh] overflow-y-auto min-w-0">
-   <div className="pr-8"><DialogTitle>Inventário e orçamento do Storyboard</DialogTitle><DialogDescription>Somente leitura. Não altera a estrutura, não reserva saldo e não inicia IA.</DialogDescription></div>
+   <div className="pr-8"><DialogTitle>Inventário e orçamento do Storyboard</DialogTitle><DialogDescription>A consulta é somente de leitura: não altera a estrutura, não reserva saldo e não inicia IA.</DialogDescription></div>
    {busy&&<p role="status">Conferindo lotes e cotação, sem gerar…</p>}{error&&<p role="alert">{error}</p>}
+   {saveNotice&&<p role="status">{saveNotice}</p>}
    {data&&<><p>{data.totalSlides} slides · {data.totalBatches} lotes: {data.reusableBatches} aproveitáveis, {data.missingBatches} faltantes e {data.reviewBatches} para revisão.</p>
     {!!data.partialBatches&&<p>{data.partialBatches} lote(s) parcialmente recuperado(s) · {data.recoveredSlides} slides válidos preservados separadamente. Não significa Storyboard concluído.</p>}
     <section aria-label="Orçamento somente dos lotes faltantes" className="border rounded p-4 space-y-3">
@@ -62,6 +78,7 @@ export default function StoryboardInventory({sessionId,onStarted}){
       <p>Encontrados {row.flashcardEnvelopePreview.deck.items.length} cartões completos na resposta vinculada: {row.flashcardEnvelopePreview.format}. Esta prévia não salva o lote, não inicia a retomada e não usa créditos.</p>
       <p>{row.flashcardEnvelopePreview.deck.intro}</p>
       <ol className="list-decimal pl-5 space-y-2">{row.flashcardEnvelopePreview.deck.items.map((card,i)=><li key={i}><strong>{card.front}</strong><p>{card.back}</p></li>)}</ol>
+      {row.flashcardEnvelopePreview.previewId&&<button type="button" disabled={busy} onClick={()=>saveReceived(row)} className="mt-3 rounded border border-cyan-500 p-2">Salvar os cartões recebidos — sem retomar</button>}
      </details>}
      <PartialStoryboardRecovery sessionId={sessionId} fingerprint={data.inputFingerprint} row={row} onSaved={inspect}/>
      {row.comicReview&&<details className="mt-3"><summary>Conferir resposta HQ salva — sem gerar</summary>{row.comicReview.map((slide,i)=><section key={i} className="my-3 rounded border p-3 space-y-2">
