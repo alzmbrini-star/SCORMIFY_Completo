@@ -15,6 +15,7 @@ export function VideoLibraryDialog({
   open, onOpenChange,
   videoLibraryItems, videoLibraryLoading, refreshingVideoId,
   loadVideoLibrary, refreshVideoStatus,
+  recoverLibraryVideo, existingHeygenLink, canRecoverAvatar,
   handleAddLibraryVideoToSlide, handleDeleteLibraryVideo,
   handleUseLibraryAudio,
 }) {
@@ -52,10 +53,13 @@ export function VideoLibraryDialog({
           ) : (
             <ScrollArea className="h-[calc(85vh-200px)]">
               <div className="space-y-3 p-1 pr-4">
-                {filtered.map((video) => (
+                {filtered.map((video) => {
+                  const canRecover = canRecoverAvatar && video.can_preserve;
+                  const relink = canRecover && existingHeygenLink(video);
+                  return (
                   <div key={video.library_id || video.video_id}
-                    className={`group border rounded-lg overflow-hidden transition-all hover:border-cyan-500/50 hover:shadow-md ${video.status === 'completed' ? 'cursor-pointer' : 'opacity-80'}`}
-                    onClick={() => video.media_type!=='audio' && video.status === 'completed' && handleAddLibraryVideoToSlide(video)}>
+                    className={`group border rounded-lg overflow-hidden transition-all hover:border-cyan-500/50 hover:shadow-md ${video.status !== 'completed' ? 'opacity-80' : video.provider === 'heygen' ? '' : 'cursor-pointer'}`}
+                    onClick={() => video.provider !== 'heygen' && video.media_type!=='audio' && video.status === 'completed' && handleAddLibraryVideoToSlide(video)}>
                     <div className="flex gap-4 p-4">
                       <div className="flex-shrink-0 w-32 h-20 bg-muted rounded overflow-hidden relative">
                         {video.thumbnail_url ? (
@@ -77,7 +81,15 @@ export function VideoLibraryDialog({
                               <span className="text-xs text-muted-foreground flex items-center gap-1"><Clock className="w-3 h-3" />{formatDateTime(video.created_at)}</span>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1">
+                          <div className="flex flex-wrap justify-end items-center gap-1">
+                            {(relink || canRecover && !video.preserved) && (
+                              <Button variant="outline" size="sm" className="h-8 px-2"
+                                onClick={(e) => { e.stopPropagation(); recoverLibraryVideo(video, Boolean(relink)); }}
+                                disabled={Boolean(refreshingVideoId)}>
+                                {refreshingVideoId === video.library_id && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}
+                                {relink ? 'Recuperar vídeo deste slide' : 'Salvar cópia do original'}
+                              </Button>
+                            )}
                             {video.can_refresh && (
                               <Button variant="ghost" size="sm" className="h-8 px-2"
                                 onClick={(e) => { e.stopPropagation(); refreshVideoStatus(video); }}
@@ -88,7 +100,7 @@ export function VideoLibraryDialog({
                             )}
                             {video.media_type!=='audio' && video.status === 'completed' && (
                               <Button variant="ghost" size="sm" className="h-8 px-2 text-cyan-600 hover:text-cyan-700 hover:bg-cyan-50"
-                                onClick={(e) => { e.stopPropagation(); handleAddLibraryVideoToSlide(video); }} data-testid={`add-video-${video.video_id}`}>
+                                disabled={Boolean(refreshingVideoId)} onClick={(e) => { e.stopPropagation(); handleAddLibraryVideoToSlide(video); }} data-testid={`add-video-${video.video_id}`}>
                                 <Plus className="w-4 h-4" /><span className="ml-1 text-xs">Adicionar</span>
                               </Button>
                             )}
@@ -105,6 +117,7 @@ export function VideoLibraryDialog({
                           </div>
                         )}
                         {video.error && <p role="status" className="mt-2 text-xs text-amber-400">{video.error}</p>}
+                        {video.preserved && <p className="text-xs text-emerald-400 mt-1">Cópia persistente salva</p>}
                       </div>
                     </div>
                     {video.media_type==='audio'&&video.status==='completed'&&<MusicLibraryAudio item={video} onUseAudio={handleUseLibraryAudio}/>}
@@ -114,7 +127,7 @@ export function VideoLibraryDialog({
                       </div>
                     )}
                   </div>
-                ))}
+                ); })}
               </div>
             </ScrollArea>
           )}

@@ -13,6 +13,7 @@ import base64
 import logging
 import hashlib
 import os
+import re
 from tempfile import NamedTemporaryFile
 from pathlib import Path
 from pymongo import MongoClient
@@ -26,8 +27,16 @@ _asset_semaphore = asyncio.Semaphore(5)
 _LARGE_SLIDEKILN = 8 * 1024 * 1024
 
 
+def archived_avatar_filename(filename):
+    return bool(re.fullmatch(r'heygen-saved-[0-9a-f]{32}\.(?:mp4|webm)', filename))
+
+
 def _chunked_slidekiln(filename, size):
     return filename.endswith('.sk.html') and size > _LARGE_SLIDEKILN
+
+
+def _chunked_asset(filename, size):
+    return _chunked_slidekiln(filename, size) or size > _LARGE_SLIDEKILN and archived_avatar_filename(filename)
 
 
 def _get_content_type(filename: str) -> str:
@@ -47,7 +56,7 @@ async def store_asset_async(db, project_id: str, filename: str, file_path: str):
     This is the PREFERRED method for all async contexts (routes, services)."""
     try:
         size = Path(file_path).stat().st_size
-        if _chunked_slidekiln(filename, size):
+        if _chunked_asset(filename, size):
             digest_state = hashlib.sha256()
             with open(file_path, 'rb') as source:
                 while block := source.read(256 * 1024):
@@ -64,7 +73,8 @@ async def store_asset_async(db, project_id: str, filename: str, file_path: str):
             try:
                 await db.project_assets.update_one({'project_id':project_id,'filename':filename},
                     {'$set':{'project_id':project_id,'filename':filename,'gridfs_id':ident,
-                             'content_type':'text/html','size':size,'sha256':digest},'$unset':{'data':''}},upsert=True)
+                             'content_type':_get_content_type(filename) if archived_avatar_filename(filename) else 'text/html',
+                             'size':size,'sha256':digest},'$unset':{'data':''}},upsert=True)
             except Exception:
                 await bucket.delete(ident)
                 raise
@@ -100,7 +110,7 @@ def store_asset_sync(mongo_url: str, db_name: str, project_id: str, filename: st
     try:
         size = Path(file_path).stat().st_size
         with open(file_path, 'rb') as f:
-            if _chunked_slidekiln(filename, size):
+            if _chunked_asset(filename, size):
                 state = hashlib.sha256()
                 while block := f.read(256 * 1024):state.update(block)
                 digest = state.hexdigest()
@@ -135,7 +145,8 @@ def store_asset_sync(mongo_url: str, db_name: str, project_id: str, filename: st
             try:
                 db.project_assets.update_one({'project_id':project_id,'filename':filename},
                     {'$set':{'project_id':project_id,'filename':filename,'gridfs_id':ident,
-                             'content_type':'text/html','size':size,'sha256':digest},'$unset':{'data':''}},upsert=True)
+                             'content_type':content_type if archived_avatar_filename(filename) else 'text/html',
+                             'size':size,'sha256':digest},'$unset':{'data':''}},upsert=True)
             except Exception:
                 bucket.delete(ident)
                 raise

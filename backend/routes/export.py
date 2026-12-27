@@ -1807,11 +1807,11 @@ async def _serve_asset(project_id, filename, request, astryx_image):
     # Fallback: try to restore from MongoDB (production ephemeral storage)
     if db is not None:
         try:
-            if filename.endswith('.sk.html'):
-                from services.asset_store import restore_asset_to_path
+            from services.asset_store import archived_avatar_filename, restore_asset_to_path
+            if filename.endswith('.sk.html') or archived_avatar_filename(filename):
                 if await restore_asset_to_path(db, project_id, filename, file_path):
                     return await _astryx_display_response(file_path, astryx_image, request)
-                raise HTTPException(404, 'Pacote convertido não disponível.')
+                raise HTTPException(404, 'Arquivo salvo não disponível.')
             from services.asset_store import retrieve_asset_async
             data, content_type = await retrieve_asset_async(db, project_id, filename)
             if data:

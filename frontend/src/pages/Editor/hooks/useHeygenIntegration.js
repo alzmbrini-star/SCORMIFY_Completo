@@ -6,7 +6,7 @@ import { authHeaders } from '../../../contexts/AuthContext';
 
 const API_URL = getApiUrl();
 
-export function useHeygenIntegration({ currentProject, currentSlide, projectId, addElement }) {
+export function useHeygenIntegration({ currentProject, currentSlide, projectId, addElement, setCurrentProject }) {
   // HeyGen Avatar Video states
   const [showHeygenDialog, setShowHeygenDialog] = useState(false);
   const [heygenAvatars, setHeygenAvatars] = useState([]);
@@ -17,6 +17,7 @@ export function useHeygenIntegration({ currentProject, currentSlide, projectId, 
   const [heygenVideoId, setHeygenVideoId] = useState(null);
   const [heygenVideoStatus, setHeygenVideoStatus] = useState(null);
   const [heygenVideoUrl, setHeygenVideoUrl] = useState(null);
+  const [savingHeygenAsset, setSavingHeygenAsset] = useState(false);
   const [heygenElapsedTime, setHeygenElapsedTime] = useState(0);
   const [heygenCredits, setHeygenCredits] = useState(null);
   const [heygenAvatarGenderFilter, setHeygenAvatarGenderFilter] = useState('all');
@@ -420,32 +421,71 @@ export function useHeygenIntegration({ currentProject, currentSlide, projectId, 
     } finally { setRefreshingVideoId(null); }
   };
 
+  const existingHeygenLink = video => video.project_id === currentProject?.id &&
+    (currentSlide?.elements || []).filter(e => e.type === 'video' && e.src &&
+      [video.preserved ? video.original_url : video.video_url].some(url => url && (e.src === url || API_URL + e.src === url))).length === 1;
+
+  const persistHeygen = async (video, target) => {
+    const response = await axios.post(`${API_URL}/api/videos/library/heygen/${encodeURIComponent(video.video_id)}/preserve`,
+      target || {}, { headers: authHeaders(), timeout: 85000 });
+    const updated = response.data;
+    if (updated.video_url?.startsWith('/')) updated.video_url = API_URL + updated.video_url;
+    setVideoLibraryItems(prev => prev.map(v => v.library_id === updated.library_id ? { ...v, ...updated } : v));
+    return updated;
+  };
+
+  const recoverLibraryVideo = async (video, bind) => {
+    if (!video.can_preserve || (bind && !existingHeygenLink(video))) return;
+    const target = bind ? {projectId:currentProject.id, slideId:currentSlide.id} : null;
+    setRefreshingVideoId(video.library_id);
+    try {
+      const saved = await persistHeygen(video, target);
+      if (saved.linked && target) setCurrentProject(prev => prev?.id !== target.projectId ? prev : ({
+        ...prev, course: { ...prev.course, slides: prev.course.slides.map(slide => slide.id !== target.slideId ? slide : ({
+          ...slide, elements: slide.elements.map(e => e.id === saved.element_id &&
+            [video.video_url, video.original_url, saved.video_url].some(url => url && (url === e.src || url === API_URL + e.src))
+            ? { ...e, src: saved.video_url } : e),
+        })) },
+      }));
+      toast.success(saved.linked ? 'Vídeo original recuperado e reconectado ao slide.' : 'Vídeo original salvo na biblioteca, sem gerar outro.');
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Não foi possível recuperar o vídeo original. Nenhuma nova geração foi solicitada.');
+    } finally { setRefreshingVideoId(null); }
+  };
+
   // Add HeyGen video to slide
   const handleAddHeygenVideoToSlide = async () => {
-    if (!heygenVideoUrl || !currentSlide || !addElement) return;
+    if (!heygenVideoUrl || !heygenVideoId || !currentSlide || !addElement || savingHeygenAsset) return;
+    setSavingHeygenAsset(true);
     try {
+      const durable = await persistHeygen({video_id:heygenVideoId});
       await addElement(currentSlide.id, {
-        type: 'video', src: heygenVideoUrl,
+        type: 'video', src: durable.video_url,
         x: 0, y: 0, width: currentSlide.width || 960, height: currentSlide.height || 540,
         objectFit: 'contain', autoplay: true, loop: false,
       });
       toast.success('Video adicionado ao slide!');
       setShowHeygenDialog(false);
     } catch (err) {
-      toast.error('Falha ao adicionar video ao slide');
-    }
+      toast.error(err.response?.data?.detail || 'Não foi possível salvar o vídeo original no slide. Nenhuma nova geração foi solicitada.');
+    } finally { setSavingHeygenAsset(false); }
   };
 
   // Add library video to slide
   const handleAddLibraryVideoToSlide = async (video) => {
     if (!video || !currentSlide || !addElement) return;
     // Accept either a video object or a URL string
-    const videoUrl = typeof video === 'string' ? video : (video.video_url || video.src || '');
-    if (!videoUrl) {
+    let videoUrl = typeof video === 'string' ? video : (video.video_url || video.src || '');
+    const needsPreserve = video.provider === 'heygen' && video.can_preserve && !video.preserved;
+    if (!videoUrl && !needsPreserve) {
       toast.error('URL do video nao encontrada');
       return;
     }
     try {
+      if (needsPreserve) {
+        setRefreshingVideoId(video.library_id);
+        videoUrl = (await persistHeygen(video)).video_url;
+      }
       await addElement(currentSlide.id, {
         type: 'video', src: videoUrl,
         x: 0, y: 0, width: currentSlide.width || 960, height: currentSlide.height || 540,
@@ -455,8 +495,8 @@ export function useHeygenIntegration({ currentProject, currentSlide, projectId, 
       toast.success('Video adicionado ao slide!');
       setShowVideoLibrary(false);
     } catch (err) {
-      toast.error('Falha ao adicionar video ao slide');
-    }
+      toast.error(err.response?.data?.detail || 'Falha ao adicionar vídeo ao slide');
+    } finally { if (needsPreserve) setRefreshingVideoId(null); }
   };
 
   // Delete library video
@@ -491,7 +531,7 @@ export function useHeygenIntegration({ currentProject, currentSlide, projectId, 
     // HeyGen Dialog
     showHeygenDialog, setShowHeygenDialog,
     heygenAvatars, heygenVoices, heygenLoading, heygenCreditsLoading, heygenGenerating,
-    heygenVideoId, heygenVideoStatus, heygenVideoUrl, heygenElapsedTime, heygenCredits,
+    heygenVideoId, heygenVideoStatus, heygenVideoUrl, heygenElapsedTime, heygenCredits, savingHeygenAsset,
     heygenAvatarGenderFilter, setHeygenAvatarGenderFilter,
     heygenVoiceLanguageFilter, setHeygenVoiceLanguageFilter,
     heygenVoiceGenderFilter, setHeygenVoiceGenderFilter,
@@ -514,7 +554,7 @@ export function useHeygenIntegration({ currentProject, currentSlide, projectId, 
     // Video Library
     showVideoLibrary, setShowVideoLibrary,
     videoLibraryItems, videoLibraryLoading, refreshingVideoId,
-    loadVideoLibrary, refreshVideoStatus,
+    loadVideoLibrary, refreshVideoStatus, recoverLibraryVideo, existingHeygenLink,
     // Slide Video
     showSlideVideoDialog, setShowSlideVideoDialog,
     slideVideoScripts, setSlideVideoScripts,

@@ -36,3 +36,18 @@ test('failed video delete passes the provider and record without adding it to a 
     expect(add).not.toHaveBeenCalled();
   } finally {await act(async()=>root.unmount());container.remove();}
 });
+
+test('a completed HeyGen video can explicitly recover its existing link without adding a new layer',async()=>{
+  global.IS_REACT_ACT_ENVIRONMENT=true;
+  const container=document.createElement('div');document.body.append(container);const root=createRoot(container);
+  const recover=jest.fn(), add=jest.fn();
+  const video={library_id:'heygen:old',video_id:'old',provider:'heygen',title:'Original',status:'completed',can_preserve:true};
+  try {
+    await act(async()=>root.render(<VideoLibraryDialog open onOpenChange={()=>{}} videoLibraryItems={[video]} canRecoverAvatar
+      existingHeygenLink={()=>true} recoverLibraryVideo={recover} handleAddLibraryVideoToSlide={add}/>));
+    const button=[...container.querySelectorAll('button')].find(b=>b.textContent==='Recuperar vídeo deste slide');
+    await act(async()=>button.click());
+    expect(recover).toHaveBeenCalledWith(video,true);
+    expect(add).not.toHaveBeenCalled();
+  } finally {await act(async()=>root.unmount());container.remove();}
+});

@@ -20,7 +20,7 @@ export function HeygenDialog({
   heygenVoiceGenderFilter, setHeygenVoiceGenderFilter, reloadHeygenVoices,
   heygenAvailableLanguages,
   heygenCredits, heygenCreditsLoading,
-  heygenVideoUrl, heygenVideoStatus, heygenElapsedTime,
+  heygenVideoUrl, heygenVideoStatus, heygenElapsedTime, savingHeygenAsset,
   scriptMode, setScriptMode,
   aiScriptTopic, setAiScriptTopic,
   aiScriptStyle, setAiScriptStyle,
@@ -301,7 +301,7 @@ export function HeygenDialog({
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
           {heygenVideoUrl ? (
-            <Button onClick={handleAddHeygenVideoToSlide} className="bg-gradient-to-r from-purple-600 to-cyan-500" data-testid="add-heygen-video-btn">
+            <Button disabled={savingHeygenAsset} onClick={handleAddHeygenVideoToSlide} className="bg-gradient-to-r from-purple-600 to-cyan-500" data-testid="add-heygen-video-btn">
               <Plus className="w-4 h-4 mr-2" /> Adicionar ao Slide
             </Button>
           ) : (

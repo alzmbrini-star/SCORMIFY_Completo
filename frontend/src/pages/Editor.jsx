@@ -228,11 +228,11 @@ export default function Editor() {
     htmlRecovery,recoverHtmlExport,
   } = exportHook;
 
-  const heygenHook = useHeygenIntegration({ currentProject, currentSlide, projectId, addElement });
+  const heygenHook = useHeygenIntegration({ currentProject, currentSlide, projectId, addElement, setCurrentProject });
   const {
     showHeygenDialog, setShowHeygenDialog,
     heygenAvatars, heygenVoices, heygenLoading, heygenCreditsLoading, heygenGenerating,
-    heygenVideoId, heygenVideoStatus, heygenVideoUrl, heygenElapsedTime, heygenCredits,
+    heygenVideoId, heygenVideoStatus, heygenVideoUrl, heygenElapsedTime, heygenCredits, savingHeygenAsset,
     heygenAvatarGenderFilter, setHeygenAvatarGenderFilter,
     heygenVoiceLanguageFilter, setHeygenVoiceLanguageFilter,
     heygenVoiceGenderFilter, setHeygenVoiceGenderFilter,
@@ -251,7 +251,7 @@ export default function Editor() {
     handleHeygenOcrGenerate, handleSelectHeygenOcrOption,
     showVideoLibrary, setShowVideoLibrary,
     videoLibraryItems, videoLibraryLoading, refreshingVideoId,
-    loadVideoLibrary, refreshVideoStatus,
+    loadVideoLibrary, refreshVideoStatus, recoverLibraryVideo, existingHeygenLink,
     showSlideVideoDialog, setShowSlideVideoDialog,
     slideVideoScripts, setSlideVideoScripts,
     slideVideoGenerating, slideVideoScriptsLoading,
@@ -2794,7 +2794,7 @@ export default function Editor() {
           heygenVoiceGenderFilter={heygenVoiceGenderFilter} setHeygenVoiceGenderFilter={setHeygenVoiceGenderFilter} reloadHeygenVoices={reloadHeygenVoices}
           heygenAvailableLanguages={heygenAvailableLanguages}
           heygenCredits={heygenCredits} heygenCreditsLoading={heygenCreditsLoading}
-          heygenVideoUrl={heygenVideoUrl} heygenVideoStatus={heygenVideoStatus} heygenElapsedTime={heygenElapsedTime}
+          heygenVideoUrl={heygenVideoUrl} heygenVideoStatus={heygenVideoStatus} heygenElapsedTime={heygenElapsedTime} savingHeygenAsset={savingHeygenAsset}
           scriptMode={scriptMode} setScriptMode={setScriptMode}
           aiScriptTopic={aiScriptTopic} setAiScriptTopic={setAiScriptTopic}
           aiScriptStyle={aiScriptStyle} setAiScriptStyle={setAiScriptStyle}
@@ -2827,6 +2827,7 @@ export default function Editor() {
           open={showVideoLibrary} onOpenChange={setShowVideoLibrary}
           videoLibraryItems={videoLibraryItems} videoLibraryLoading={videoLibraryLoading} refreshingVideoId={refreshingVideoId}
           loadVideoLibrary={loadVideoLibrary} refreshVideoStatus={refreshVideoStatus}
+          recoverLibraryVideo={recoverLibraryVideo} existingHeygenLink={existingHeygenLink} canRecoverAvatar={canUseAstryx}
           handleAddLibraryVideoToSlide={handleAddLibraryVideoToSlide} handleDeleteLibraryVideo={handleDeleteLibraryVideo}
           handleUseLibraryAudio={file=>{setShowVideoLibrary(false);setAudioFile(file);setAudioTarget('slide');setAudioType('narration');setShowAudioDialog(true);}}
         />

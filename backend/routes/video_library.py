@@ -1,5 +1,6 @@
 """Unified, authenticated generated-video catalog. Listing never starts paid jobs."""
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from routes.auth import require_auth, has_role, has_any_role
 from routes.deps import db
 
@@ -37,6 +38,9 @@ def normalize(provider, row, project=None):
             'project_title': (project or {}).get('title') or (project or {}).get('name'),
             'narrated': bool(row.get('narration')), 'music': bool(row.get('music')),
             'error': row.get('error'), 'can_delete': (provider == 'heygen' and state == 'completed') or state == 'failed',
+            'can_preserve': provider == 'heygen' and state == 'completed' and bool(row.get('project_id')),
+            'preserved': provider == 'heygen' and bool(row.get('archiveFilename') and row.get('libraryVideoUrl')),
+            'original_url': row.get('archivedFromUrl') if provider == 'heygen' else None,
             'can_refresh': provider in ('heygen', 'runway', 'heygem') and state not in ('completed', 'failed')}
 
 
@@ -149,6 +153,54 @@ async def refresh(provider: str, video_id: str, user=Depends(require_auth)):
 def require_editor(user):
     if not has_any_role(user, 'editor', 'company_admin'):
         raise HTTPException(403, 'Permissão de edição necessária para remover vídeos da biblioteca.')
+
+
+class PreserveAvatarVideo(BaseModel):
+    projectId: str | None = Field(default=None, max_length=90)
+    slideId: str | None = Field(default=None, max_length=90)
+
+
+@router.post('/videos/library/heygen/{video_id}/preserve')
+async def preserve_avatar_video(video_id: str, spec: 'PreserveAvatarVideo', user=Depends(require_auth)):
+    import asyncio
+    from urllib.parse import quote
+    import httpx
+    from routes.deps import PROJECTS_DIR, now_utc
+    from routes.heygen import HEYGEN_BASE_URL, HEYGEN_API_KEY, heygen_request
+    from routes.projects_common import load_authorized_project
+    from services import heygen_archive as archive
+
+    if not has_any_role(user, 'editor', 'company_admin'):
+        raise HTTPException(403, 'Permissão de edição necessária para recuperar este vídeo.')
+    row = await authorize_item('heygen', video_id, user)
+    origin = row.get('project_id')
+    if not origin or row.get('status') != 'completed':
+        raise HTTPException(409, 'Selecione um vídeo HeyGen concluído e associado a um projeto.')
+    if bool(spec.projectId) != bool(spec.slideId) or spec.projectId and spec.projectId != origin:
+        raise HTTPException(409, 'Só é possível reconectar um slide no projeto de origem do vídeo.')
+    project = await load_authorized_project(origin, user)
+
+    async def fetch_status(identifier):
+        if not HEYGEN_API_KEY:
+            raise archive.VideoUnavailable('A integração HeyGen não está configurada.')
+        response = await heygen_request('GET', f'{HEYGEN_BASE_URL}/v1/video_status.get?video_id={quote(identifier, safe="")}',
+                                        timeout=12, max_attempts=1)
+        if response.status_code != 200:
+            raise archive.VideoUnavailable(f'A HeyGen não devolveu o original desta geração (HTTP {response.status_code}).')
+        return response.json().get('data') or {}
+
+    try:
+        element = archive.exact_video_element(project, spec.slideId, row) if spec.slideId else None
+        async with asyncio.timeout(75), httpx.AsyncClient(timeout=18) as client:
+            saved = await archive.archive_original(db, project, row, PROJECTS_DIR, fetch_status, client)
+            if element:
+                await archive.relink_element(db, project, spec.slideId, element, saved['libraryVideoUrl'], now_utc().isoformat())
+        return {**normalize('heygen', saved, project), 'linked': bool(element),
+                'element_id': element['id'] if element else None}
+    except archive.VideoUnavailable as exc:
+        raise HTTPException(409, str(exc)) from None
+    except (TimeoutError, httpx.HTTPError):
+        raise HTTPException(502, 'O arquivo original não pôde ser obtido a tempo. Não foi solicitada nova geração.') from None
 
 
 @router.delete('/videos/library/{provider}/{video_id}')
