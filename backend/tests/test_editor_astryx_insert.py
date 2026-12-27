@@ -12,7 +12,7 @@ import pytest
 from fastapi import HTTPException, Request
 from pydantic import ValidationError
 
-from services.editor_astryx_insert import AstryxInsertRequest, build_slide, insert, preview
+from services.editor_astryx_insert import CARD_MODELS, AstryxInsertRequest, build_slide, insert, preview
 from services.slide_layouts import eligible, unpack
 
 
@@ -88,7 +88,9 @@ def test_new_models_keep_their_contents_and_appearance_in_preview(model, fields,
     slide = build_slide(p, data)
     raw = slide['elements'][0]['htmlContent']
     assert f'data-astryx-insert-template="{model}"' in raw and marker in raw
-    assert 'id="astryx-insert-model-v1"' in raw and eligible(slide)[0]
+    version = 'v2' if model in CARD_MODELS else 'v1'
+    assert f'id="astryx-insert-model-{version}"' in raw and eligible(slide)[0]
+    assert ('data-astryx-card-model="v2"' in raw) == (model in CARD_MODELS)
     assert slide['contentType'] == 'content' and slide['elements'][0]['astryxAppearance']['theme'] == 'midnight'
     assert re.search(r'<script id="astryx-appearance-data"[^>]*>\{[^<]*"theme": "midnight"', raw)
     assert '<input ' not in raw and '<button ' not in raw
@@ -124,6 +126,23 @@ def test_original_signatures_stay_compatible():
     old = data.model_dump(mode='json', exclude={'fingerprint','confirm','milestones','caseSituation','caseAction',
                                               'caseLearning','points','keyMessage'})
     assert _content_signature(data) == _signature(old)
+
+
+@pytest.mark.parametrize('theme', ['light', 'dark', 'midnight'])
+def test_revised_template_styles_keep_theme_and_author_milestone_labels(theme):
+    data = request('timeline', theme=theme, milestones=[
+        {'label':'01 · Antes','text':'Planeje a sequência.'},
+        {'label':'02 · Depois','text':'Revise no Editor.'},
+    ])
+    element = build_slide(project(), data)['elements'][0]
+    raw = element['htmlContent']
+    assert element['astryxAppearance']['theme'] == theme
+    marker = re.search(r'<style id="astryx-insert-model-v2">([\s\S]+?)</style>', raw)[1]
+    assert 'var(--ax-surface)' in marker and 'var(--ax-appearance-bg)' in marker
+    assert 'max-width: none !important' in marker and 'min(3.8vw, 9vh)' in marker
+    assert 'min-width: 0' in marker and '@media (max-width: 720px)' in marker
+    assert '<ol><li><strong>01 · Antes</strong><p>Planeje a sequência.</p></li>' in raw
+    assert raw.count('01 · Antes') == raw.count('02 · Depois') == 1
 
 
 class DB:
@@ -191,6 +210,28 @@ async def test_concurrent_author_write_blocks_append_until_new_review():
         with pytest.raises(HTTPException,match='409'):
             await insert(db,possibly_stale,approved,'r3',db.load)
     assert not db.writes and len(db.project['course']['slides'])==2
+
+
+@pytest.mark.asyncio
+async def test_prior_style_review_must_be_refreshed_before_first_insert(monkeypatch):
+    from services import editor_astryx_insert as service
+    db = DB()
+    saved = await db.load()
+    data = request('checklist', points=['Observe.', 'Revise.'])
+    comparison = request('comparison')
+    with monkeypatch.context() as undo:
+        undo.setattr(service, 'CARD_MODELS', frozenset())
+        legacy = service._source_signature(saved, data)
+        unaffected = service._source_signature(saved, comparison)
+    assert service._source_signature(saved, comparison) == unaffected
+    stale = data.model_copy(update={'confirm':True, 'fingerprint':legacy})
+    with pytest.raises(HTTPException, match='409'):
+        await insert(db, saved, stale, 'r2', db.load)
+    assert not db.writes and db.project == saved
+    reviewed = preview(saved, data, '')
+    approved = stale.model_copy(update={'fingerprint':reviewed['fingerprint']})
+    result = await insert(db, saved, approved, 'r2', db.load)
+    assert 'data-astryx-card-model="v2"' in result['slide']['elements'][0]['htmlContent']
 
 
 def routes(db):
@@ -271,8 +312,17 @@ async def test_new_models_export_to_html_and_scorm_without_media_or_rewriting_ex
     assert [s['id'] for s in exported[:2]] == [s['id'] for s in original]
     for slide, (model, _, copy_marker) in zip(exported[2:], NEW_MODELS, strict=True):
         marker = f'data-astryx-insert-template="{model}"'
-        assert any(marker in d and copy_marker in d for d in docs)
-        assert marker in unpack(slide['elements'][0]['htmlContent'])[0]
+        html_doc = next(d for d in docs if marker in d and copy_marker in d)
+        scorm_doc = unpack(slide['elements'][0]['htmlContent'])[0]
+        assert marker in scorm_doc and copy_marker in scorm_doc
+        if model in CARD_MODELS:
+            for doc in (html_doc, scorm_doc):
+                assert 'data-astryx-card-model="v2"' in doc
+                assert 'id="astryx-insert-model-v2"' in doc
+                assert '/editor-insert-cards.css' not in doc  # CSS is inline and works offline
+    for doc in (html_doc, scorm_doc):
+        assert 'li:last-child:nth-child(odd)' in doc
+        assert 'counter(ax-summary-point, decimal-leading-zero)' in doc
 
 
 def test_tutor_explains_form_and_preservation():
@@ -282,5 +332,6 @@ def test_tutor_explains_form_and_preservation():
     guide=next(t for t in found if t['id']=='editor-astryx-insert')
     for phrase in ('Preparar prévia — sem inserir','Confirmar e inserir slide','ao final do curso aberto','não usam créditos','HTML e SCORM',
                    'Gerar explicação','Consultar resultado — sem gerar','Usar no texto da explicação','pode consumir créditos',
-                   'Linha do tempo','Estudo de caso','Checklist','Resumo do módulo','sem registrar respostas'):
+                   'Linha do tempo','Estudo de caso','Checklist','Resumo do módulo','sem registrar respostas',
+                   'textos são maiores','sem acrescentar números','Slides já salvos não mudam'):
         assert phrase in ' '.join(guide['steps'])

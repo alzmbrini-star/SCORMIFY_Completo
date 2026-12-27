@@ -1,0 +1,148 @@
+/* Only embedded in newly built Editor Checklist, Summary and Timeline slides. */
+.ax-agent main.ax-page[data-astryx-card-model="v2"] {
+  --ax-model-gap: clamp(8px, 1.35vw, 24px);
+  --ax-model-tint: color-mix(in srgb, var(--ax-accent) 9%, var(--ax-surface));
+  width: 100%;
+  max-width: none !important;
+  margin: 0;
+  padding: clamp(14px, 3.6vh, 46px) clamp(20px, 4.1vw, 84px) !important;
+  background: linear-gradient(146deg, color-mix(in srgb, var(--ax-surface) 65%, var(--ax-appearance-bg)), var(--ax-appearance-bg));
+}
+.ax-agent [data-astryx-card-model="v2"] > .ax-kicker {
+  margin: 0 0 .45em !important;
+  padding: 0 !important;
+  border: 0;
+  box-shadow: none;
+  background: transparent !important;
+  font-size: clamp(12px, 1.34vw, 26px) !important;
+  line-height: 1.15;
+  letter-spacing: .13em;
+  font-weight: 750;
+}
+.ax-agent main.ax-page[data-astryx-card-model="v2"] > h2,
+.ax-agent [data-astryx-card-model="v2"] .ax-viewport-text > h2 {
+  max-width: none;
+  margin: 0 !important;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: clamp(26px, min(3.8vw, 9vh), 74px) !important;
+  line-height: 1.08 !important;
+  font-weight: 760 !important;
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.ax-agent [data-astryx-card-model="v2"] .ax-rule {
+  inline-size: clamp(28px, 6.3vw, 109px);
+  block-size: clamp(2px, .25vw, 5px);
+  margin: clamp(7px, 1.5vh, 14px) 0 var(--ax-model-gap) !important;
+}
+.ax-agent [data-astryx-card-model="v2"] .ax-reading {
+  padding: 0;
+  scrollbar-gutter: auto;
+  overflow-wrap: anywhere;
+}
+.ax-agent [data-astryx-card-model="v2"] .ax-copy {
+  font-size: clamp(18px, min(1.72vw, 4.2vh), 34px);
+  line-height: 1.32;
+  white-space: normal;
+}
+.ax-agent [data-astryx-card-model="v2"] .ax-copy > :is(ul, ol) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ax-model-gap);
+  margin: 0;
+  padding: 0;
+}
+.ax-agent [data-astryx-card-model="v2"] .ax-copy > :is(ul, ol) > li {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  align-content: center;
+  gap: .58em;
+  min-width: 0;
+  margin: 0;
+  padding: .67em .79em;
+  border: 1px solid var(--ax-border);
+  border-radius: clamp(8px, 1.15vw, 20px);
+  background: var(--ax-surface);
+  overflow-wrap: anywhere;
+}
+.ax-agent [data-astryx-card-model="v2"] .ax-copy > :is(ul, ol) > li::before {
+  display: grid;
+  place-items: center;
+  inline-size: 1.63em;
+  block-size: 1.63em;
+  border-radius: 50%;
+  background: var(--ax-model-tint);
+  color: var(--ax-accent);
+  font-size: .9em;
+  font-weight: 750;
+  line-height: 1;
+}
+.ax-agent [data-astryx-insert-template="checklist"][data-astryx-card-model="v2"] .ax-copy > ul {
+  min-block-size: clamp(210px, 54vh, 438px);
+}
+.ax-agent [data-astryx-insert-template="checklist"][data-astryx-card-model="v2"] .ax-copy > ul > li::before {
+  content: "✓";
+}
+.ax-agent [data-astryx-insert-template="checklist"][data-astryx-card-model="v2"] .ax-copy > ul > li:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  border-inline-start: clamp(3px, .25vw, 5px) solid var(--ax-accent);
+}
+.ax-agent [data-astryx-insert-template="summary"][data-astryx-card-model="v2"] .ax-copy > blockquote {
+  margin: 0 0 var(--ax-model-gap);
+  padding: .68em .8em;
+  border: 0;
+  border-inline-start: clamp(3px, .25vw, 5px) solid var(--ax-accent);
+  border-radius: .35em;
+  background: var(--ax-model-tint) !important;
+  font-size: 1.07em;
+  line-height: 1.3;
+  font-weight: 740;
+}
+.ax-agent [data-astryx-insert-template="summary"][data-astryx-card-model="v2"] .ax-copy > ol {
+  counter-reset: ax-summary-point;
+  min-block-size: clamp(164px, 36vh, 300px);
+}
+.ax-agent [data-astryx-insert-template="summary"][data-astryx-card-model="v2"] .ax-copy > ol > li {
+  counter-increment: ax-summary-point;
+}
+.ax-agent [data-astryx-insert-template="summary"][data-astryx-card-model="v2"] .ax-copy > ol > li::before {
+  content: counter(ax-summary-point, decimal-leading-zero);
+  border-radius: .33em;
+  inline-size: 2.06em;
+  font-size: .8em;
+}
+.ax-agent [data-astryx-insert-template="timeline"][data-astryx-card-model="v2"] .ax-copy > ol {
+  min-block-size: clamp(164px, 52vh, 426px);
+}
+.ax-agent [data-astryx-insert-template="timeline"][data-astryx-card-model="v2"] .ax-copy > ol > li {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: .38em;
+  border-inline-start: clamp(3px, .25vw, 5px) solid var(--ax-accent);
+}
+.ax-agent [data-astryx-insert-template="timeline"][data-astryx-card-model="v2"] .ax-copy > ol > li > strong {
+  justify-self: start;
+  padding: .25em .55em;
+  border-radius: .34em;
+  background: var(--ax-model-tint);
+  color: var(--ax-accent) !important;
+  font-size: .92em;
+  letter-spacing: .01em;
+}
+.ax-agent [data-astryx-insert-template="timeline"][data-astryx-card-model="v2"] .ax-copy > ol > li > p {
+  margin: 0;
+}
+@media (max-width: 720px) {
+  .ax-agent main.ax-page[data-astryx-card-model="v2"] { padding: 14px 16px !important; }
+  .ax-agent [data-astryx-card-model="v2"] .ax-viewport-text > h2 {
+    font-size: clamp(22px, 5.6vw, 38px) !important;
+  }
+  .ax-agent [data-astryx-card-model="v2"][data-astryx-insert-template] .ax-copy > :is(ul, ol) {
+    grid-template-columns: minmax(0, 1fr);
+    min-block-size: 0;
+  }
+}

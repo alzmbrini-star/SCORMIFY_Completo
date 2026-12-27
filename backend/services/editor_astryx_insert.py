@@ -3,6 +3,8 @@ import hashlib
 import html
 import json
 import math
+from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID, NAMESPACE_URL, uuid5
 
@@ -22,6 +24,7 @@ class AstryxMilestone(BaseModel):
 
 
 Point = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]
+CARD_MODELS = frozenset(('timeline', 'checklist', 'summary'))
 
 
 class AstryxInsertRequest(BaseModel):
@@ -91,7 +94,9 @@ def _source_signature(project, data):
     # Bind preview to position, dimensions, current theme and saved course revision.
     course = _course(project)
     slides = course.get('slides', [])
-    return _signature(['astryx-insert-v1', project['id'], project.get('companyId'), project.get('updatedAt'),
+    # Older previews of these models must be reviewed again before insertion.
+    version = 'astryx-insert-v2' if data.template in CARD_MODELS else 'astryx-insert-v1'
+    return _signature([version, project['id'], project.get('companyId'), project.get('updatedAt'),
                        _content_signature(data), [(s.get('id'), s.get('order')) for s in slides],
                        _dimensions(course), (course.get('metadata') or {}).get('astryxAppearance')])
 
@@ -113,47 +118,37 @@ def _dimensions(course):
     return dimension(first.get('width') or course.get('width'), 1920), dimension(first.get('height') or course.get('height'), 820)
 
 
-_NEW_TEMPLATE_CSS = {
-    'timeline': '''
-  S .ax-copy>ol{border-inline-start:2px solid var(--ax-border);padding-inline-start:clamp(20px,3vw,44px);margin-inline-start:.5em}
-  S .ax-copy>ol>li{padding:clamp(10px,1.35vw,22px);margin:0 0 .62em;background:var(--ax-surface);border:1px solid var(--ax-border);border-radius:.55em}
-  S .ax-copy>ol>li::marker{color:var(--ax-accent);font-weight:750}
-  S .ax-copy>ol>li>strong{display:block;font-size:.85em;letter-spacing:.035em;color:var(--ax-accent)}
-  S .ax-copy>ol>li>p{margin:.18em 0 0}
-''',
-    'case': '''
+_CASE_CSS = '''
   S .ax-copy{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(10px,1.6vw,24px)}
   S .ax-copy>div{padding:clamp(12px,1.75vw,26px);background:var(--ax-surface);border:1px solid var(--ax-border);border-radius:.65em}
   S .ax-copy>div:first-child{grid-column:1/-1;border-inline-start:.3em solid var(--ax-accent)}
   S .ax-copy>div>h3{margin:0 0 .4em;font-size:1.12em}
   S .ax-copy>div>p{margin:0}
   @media(max-width:740px){S .ax-copy{grid-template-columns:minmax(0,1fr)}}
-''',
-    'checklist': '''
-  S .ax-copy>ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(9px,1.3vw,20px);padding:0;margin:0;list-style-position:inside}
-  S .ax-copy>ul>li{padding:.65em .8em;margin:0;border:1px solid var(--ax-border);border-radius:.55em;background:var(--ax-surface)}
-  S .ax-copy>ul>li::marker{content:"✓  ";color:var(--ax-accent);font-weight:750}
-  @media(max-width:740px){S .ax-copy>ul{grid-template-columns:minmax(0,1fr)}}
-''',
-    'summary': '''
-  S .ax-copy>blockquote{margin:0 0 .7em;padding:.6em .8em;background:var(--ax-surface);color:var(--ax-ink);font-weight:650;border-radius:.35em}
-  S .ax-copy>ol{padding-inline-start:clamp(22px,3vw,42px);margin:.3em 0 0}
-  S .ax-copy>ol>li{margin:0;padding:.5em .3em;border-block-end:1px solid var(--ax-border)}
-  S .ax-copy>ol>li::marker{color:var(--ax-accent);font-weight:750}
-''',
-}
+'''
+
+
+@lru_cache(maxsize=1)
+def _card_styles():
+    path = Path(__file__).with_name('astryx_assets') / 'editor-insert-cards.css'
+    return path.read_text(encoding='utf-8')
 
 
 def _style_new_template(document, template):
     # The selector and declarations are fixed and local to this generated slide.
-    raw = _NEW_TEMPLATE_CSS.get(template)
-    if raw is None:
+    if template not in CARD_MODELS and template != 'case':
         return document
-    selector = f'.ax-agent .ax-page[data-astryx-insert-template="{template}"]'
-    css = raw.replace('S .ax-copy', selector + ' .ax-copy')
-    css += selector + ' .ax-reading{overflow-wrap:anywhere}'
-    return (document.replace('data-astryx-lesson="1"', f'data-astryx-lesson="1" data-astryx-insert-template="{template}"', 1)
-            .replace('</head>', f'<style id="astryx-insert-model-v1">{css}</style></head>', 1))
+    marker = f'data-astryx-lesson="1" data-astryx-insert-template="{template}"'
+    if template in CARD_MODELS:
+        marker += ' data-astryx-card-model="v2"'
+        css, version = _card_styles(), 'v2'
+    else:
+        selector = '.ax-agent .ax-page[data-astryx-insert-template="case"]'
+        css = _CASE_CSS.replace('S .ax-copy', selector + ' .ax-copy')
+        css += selector + ' .ax-reading{overflow-wrap:anywhere}'
+        version = 'v1'
+    return (document.replace('data-astryx-lesson="1"', marker, 1)
+            .replace('</head>', f'<style id="astryx-insert-model-{version}">{css}</style></head>', 1))
 
 
 def build_slide(project, data):
