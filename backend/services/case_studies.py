@@ -58,6 +58,46 @@ def source_catalog(reference):
     return result
 
 
+MIN_REFERENCE_CHARS = 80
+
+
+def storyboard_case_reference(reference, target, completed, planned_modules):
+    """Use finished teaching from the same module only when the selected excerpt is short.
+
+    Module identity comes from the approved plan, not from generated labels.
+    This does not edit the plan, checkpoints, source, or the paid envelope.
+    """
+    if len(reference.strip()) >= MIN_REFERENCE_CHARS:
+        return reference
+    from services.teaching_copy import lesson_html, validate_lesson, visible_teaching_text
+    members = {}
+    for index, module in enumerate(planned_modules):
+        for slide in module.get('slides', []):
+            key = slide.get('id')
+            if key:
+                members[key] = (index, slide.get('type')) if key not in members else None
+    target_module = members.get(target.get('id'))
+    if target_module is None or target_module[1] != 'case_study':
+        return reference
+    prose = []
+    for slide in reversed(completed):
+        if (members.get(slide.get('id')) != (target_module[0], 'content') or slide.get('type') != 'content'
+                or slide.get('sourceImageOnly') or slide.get('guidedActivity') or slide.get('assessmentActivity')):
+            continue
+        try:
+            validate_lesson(slide)
+        except ValueError:
+            continue
+        text = visible_teaching_text(lesson_html(slide))
+        if len(text) >= MIN_REFERENCE_CHARS and text not in prose:
+            prose.append(text[:2400].rsplit(' ', 1)[0] if len(text) > 2400 else text)
+        if len(prose) == 2:
+            break
+    if not prose:
+        return reference
+    return '\n\n'.join([*reversed(prose), *([reference.strip()] if reference.strip() else [])])
+
+
 def compile_case_content(raw, catalog):
     if not isinstance(raw, dict): return raw
     result = dict(raw)
@@ -160,7 +200,7 @@ def render_case(spec):
 
 
 async def generate_case_study(prompt, reference, send, session_id):
-    if len(reference.strip()) < 80:
+    if len(reference.strip()) < MIN_REFERENCE_CHARS:
         raise ValueError('O estudo de caso precisa de conteúdo didático do curso. Revise o storyboard.')
     reference = reference[:10000]
     catalog = source_catalog(reference)

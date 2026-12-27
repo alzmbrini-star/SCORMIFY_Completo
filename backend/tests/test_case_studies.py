@@ -1,7 +1,9 @@
 import copy
 import json
 import unittest
-from services.case_studies import validate_case, render_case, generate_case_study
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
+from services.case_studies import validate_case, render_case, generate_case_study, storyboard_case_reference
 
 REFERENCE = 'O feedback deve descrever comportamentos observáveis e seus impactos. O acordo de acompanhamento deve definir responsabilidades e prazos claros.'
 
@@ -18,6 +20,56 @@ def fixture():
 
 
 class CaseStudyTests(unittest.IsolatedAsyncioTestCase):
+    def test_protected_case_fallback_uses_only_saved_teaching_from_exact_module(self):
+        lesson={'id':'lesson','type':'content','elements':[{'type':'text','content':f'<p>{REFERENCE}</p><script>não usar</script>'}]}
+        case={'id':'case','type':'case_study','moduleName':'Unidade'}
+        other={'id':'other','type':'content','moduleName':'Unidade','elements':[{'type':'text','content':'Conteúdo de outro módulo. '*12}]}
+        image={'id':'image','type':'content','sourceImageOnly':True,'elements':[{'type':'text','content':'Captura antiga. '*12}]}
+        activity={'id':'activity','type':'quiz','elements':[{'type':'text','content':'Perguntas e gabarito. '*12}]}
+        modules=[{'title':'Unidade','slides':[other]},{'title':'Unidade','slides':[lesson,image,activity,case]}]
+        previous=[other,lesson,image,activity]
+        baseline=copy.deepcopy((case,previous,modules))
+        chosen=storyboard_case_reference('Técnicas eficazes',case,previous,modules)
+        self.assertEqual(chosen,REFERENCE+'\n\nTécnicas eficazes')
+        self.assertEqual((case,previous,modules),baseline)
+        self.assertEqual(storyboard_case_reference(REFERENCE,case,[],modules),REFERENCE)
+        self.assertEqual(storyboard_case_reference('Técnicas eficazes',case,[other,image,activity],modules),'Técnicas eficazes')
+        duplicated=[*modules,{'title':'Outro','slides':[{'id':'lesson','type':'content'}]}]
+        self.assertEqual(storyboard_case_reference('',case,previous,duplicated),'')
+
+    async def test_too_short_reference_still_blocks_before_any_send(self):
+        async def send(*args):
+            self.fail('A fonte insuficiente não deve iniciar envio')
+        with self.assertRaisesRegex(ValueError,'precisa de conteúdo didático'):
+            await generate_case_study('Caso', 'Somente um título', send, 'local')
+
+    async def test_storyboard_uses_the_checkpoint_before_the_case_without_regenerating_it(self):
+        from services import ai_agent
+        from services.agent_pilot_budget import active_pilot_budget
+        teaching={'id':'7','title':'Abordagens Comuns','type':'content','sourceExcerpt':'Título breve'}
+        case={'id':'8','title':'Técnicas Eficazes','type':'case_study','sourceExcerpt':'Técnicas eficazes'}
+        structure={'totalSlides':2,'modules':[{'title':'Abordagens e técnicas','slides':[teaching,case]}]}
+        saved={**teaching,'moduleName':'Abordagens e técnicas','elements':[{'type':'text','content':f'<p>{REFERENCE}</p>'}]}
+        baseline=copy.deepcopy((structure,saved))
+        cache=SimpleNamespace(load=AsyncMock(side_effect=[[copy.deepcopy(saved)],None]),
+                              load_candidate=AsyncMock(return_value=None),save=AsyncMock())
+        budget=SimpleNamespace(preserve_declared_types=True,check=Mock(),enter_batch=Mock())
+        run_case=AsyncMock(return_value={'spec':{'context':'Caso de teste','mission':'Avalie as evidências'},'html':'<section>Estudo de caso</section>'})
+        token=active_pilot_budget.set(budget)
+        try:
+            with patch.object(ai_agent,'ensure_coverage',side_effect=lambda planned,_:planned), \
+                 patch.object(ai_agent,'_new_chat',side_effect=AssertionError('Nenhum provedor no teste')), \
+                 patch('services.case_studies.generate_case_study',run_case):
+                result=await ai_agent.generate_storyboard('local','Original breve',structure,{},checkpoint_store=cache)
+        finally:
+            active_pilot_budget.reset(token)
+        self.assertIn(REFERENCE,run_case.await_args.args[1])
+        self.assertEqual(run_case.await_count,1)
+        self.assertEqual([s['id'] for s in result['slides']],['7','8'])
+        self.assertEqual((structure,saved),baseline)
+        self.assertEqual(budget.enter_batch.call_args.args[0],2)
+        self.assertEqual(budget.enter_batch.call_count,1)
+
     def test_editorial_overruns_are_preserved_with_bounded_hard_limits(self):
         raw=fixture()
         raw.update(context='Contexto detalhado. '*100, mission='Uma missão contextualizada. '*20,

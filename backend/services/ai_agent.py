@@ -1222,13 +1222,16 @@ async def generate_storyboard(session_id: str, content_text: str, structure: dic
             continue
 
         if len(batch) == 1 and batch[0].get("type") == "case_study":
-            from services.case_studies import generate_case_study
+            from services.case_studies import generate_case_study, storyboard_case_reference
             source = batch[0]
             try:
+                reference = batch_source(content_text, batch)
+                if getattr(spend_budget, 'preserve_declared_types', False):
+                    reference = storyboard_case_reference(reference, source, all_slides, structure.get('modules', []))
                 generated = await generate_case_study(
                     json.dumps({"slide": source, "courseTitle": config.get("title"),
                                 "audience": config.get("audience"), "depth": config.get("depth")}, ensure_ascii=False),
-                    batch_source(content_text, batch)+storytelling_instructions(config, structure.get('storytellingPlan'), batch), _resilient_send, f"{session_id}-case-{batch_start}")
+                    reference+storytelling_instructions(config, structure.get('storytellingPlan'), batch), _resilient_send, f"{session_id}-case-{batch_start}")
             except Exception as exc:
                 raise StoryboardActivityError('estudo de caso', source.get('title'), exc) from exc
             spec = generated["spec"]
