@@ -1,0 +1,77 @@
+"""Recover three exact, numbered steps from a previously received HQ timeline."""
+import html
+import re
+
+from services.comic_course import enabled
+from services.storyboard_batches import decode_batch
+from services.teaching_copy import lesson_html, visible_teaching_text
+
+_STAGE = re.compile(r'(?<!\w)Etapa\s+(\d+)\s*:\s*', re.IGNORECASE)
+
+
+def inspect_timeline(response, source, config):
+    if (not enabled(config) or source.get('type') != 'timeline' or not source.get('id')
+            or not source.get('title') or not isinstance(response, str) or len(response) > 200000):
+        raise ValueError('A recuperação exige uma única linha do tempo de HQ identificada.')
+    slide = decode_batch(response, [source])['slides'][0]
+    if any(slide.get(k) != source.get(k) for k in ('id', 'type', 'title')):
+        raise ValueError('A linha do tempo recebida não corresponde ao ID, tipo e título solicitados.')
+    if slide.get('quizQuestions') or slide.get('assessmentActivity') or slide.get('guidedActivity'):
+        raise ValueError('Há outra interação no slide; a recuperação não a substitui.')
+    if any(not isinstance(e, dict) or e.get('type') not in {'text', 'html'} for e in slide.get('elements') or []):
+        raise ValueError('Há outra camada neste slide; nada foi convertido.')
+    plain = visible_teaching_text(lesson_html(slide))
+    boundaries = list(_STAGE.finditer(plain))
+    if ([item[1] for item in boundaries] != ['1', '2', '3']
+            or plain[:boundaries[0].start()].strip() not in {'', source['title']}):
+        raise ValueError('A resposta não contém exatamente três etapas numeradas, na ordem original.')
+    items = []
+    for i, marker in enumerate(boundaries):
+        end = boundaries[i+1].start() if i+1 < len(boundaries) else len(plain)
+        text = plain[marker.end():end].strip()
+        if len(text.split()) < 8 or re.search(r'\[IMG:|lorem ipsum|\.\.\.|…', text, re.I):
+            raise ValueError('Uma etapa está incompleta ou contém instrução de produção.')
+        items.append({'label': f'Etapa {i+1}', 'text': text})
+    if len({item['text'].casefold() for item in items}) != 3:
+        raise ValueError('As três etapas precisam ser distintas.')
+    return {'title': source['title'], 'format': 'três etapas numeradas', 'timeline': items,
+            'readOnly': True, 'generated': False, 'applied': False}
+
+
+def render_timeline(title, items):
+    """Fixed navigation, plain escaped teaching text, no provider executable content."""
+    panels = ''.join(
+        f'<article id="step-{i}"{" hidden" if i else ""}><h2>{html.escape(item["label"])}</h2>'
+        f'<p>{html.escape(item["text"])}</p></article>'
+        for i, item in enumerate(items)
+    )
+    return '''<!doctype html><html lang="pt-BR" data-received-timeline="v1"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(135deg,#f5fafb,#dceef0);color:#12323b;font:clamp(18px,2.05vw,34px)/1.5 system-ui,sans-serif}
+main{max-width:1600px;margin:auto;padding:clamp(20px,4vw,75px)}h1{line-height:1.15;font-size:clamp(34px,4vw,65px);margin:.25em 0 .65em}
+.kicker{font-size:.65em;font-weight:800;color:#006060;letter-spacing:.13em;text-transform:uppercase}
+nav,footer{display:flex;gap:.6em;align-items:center;flex-wrap:wrap}button{font:inherit;font-weight:650;color:#134752;background:white;border:1px solid #467d86;border-radius:.6em;padding:.5em .8em;cursor:pointer}
+button[aria-current="step"]{background:#0f525b;color:white}button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid #824712;outline-offset:4px}
+article{margin:1.1em 0;background:white;border:1px solid #aac9ce;border-radius:.8em;border-inline-start:6px solid #087569;padding:1em 1.3em;overflow-wrap:anywhere}
+article h2{font-size:1.18em;margin:0 0 .4em;color:#0f525b}article p{margin:0;max-width:74ch}
+output{min-width:6em;text-align:center}
+</style></head><body><main><span class="kicker">Sequência de aprendizagem</span>
+<h1>__TITLE__</h1>
+<nav aria-label="Ir para uma etapa">
+<button type="button" data-step="0" aria-controls="step-0" aria-current="step">Etapa 1</button>
+<button type="button" data-step="1" aria-controls="step-1">Etapa 2</button>
+<button type="button" data-step="2" aria-controls="step-2">Etapa 3</button>
+</nav>__PANELS__
+<footer><button type="button" id="previous" disabled>← Anterior</button>
+<output id="progress" aria-live="polite">1 de 3</output><button type="button" id="next">Próximo →</button></footer>
+</main><script>
+(()=>{const steps=[...document.querySelectorAll('[data-step]')],previous=document.getElementById('previous'),
+next=document.getElementById('next'),progress=document.getElementById('progress');let active=0;
+function show(i){if(i<0||i>=steps.length)return;active=i;steps.forEach((button,index)=>{
+document.getElementById(button.getAttribute('aria-controls')).hidden=index!==i;
+if(index===i)button.setAttribute('aria-current','step');else button.removeAttribute('aria-current');});
+previous.disabled=i===0;next.disabled=i===steps.length-1;progress.textContent=(i+1)+' de '+steps.length;}
+steps.forEach((button,i)=>button.addEventListener('click',()=>show(i)));
+previous.addEventListener('click',()=>show(active-1));next.addEventListener('click',()=>show(active+1));})();
+</script></body></html>'''.replace('__PANELS__', panels).replace('__TITLE__', html.escape(title), 1)

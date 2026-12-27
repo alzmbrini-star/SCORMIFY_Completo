@@ -84,6 +84,28 @@ test('saving an exact received deck refreshes the inventory without resuming',as
  expect(started).not.toHaveBeenCalled();
 });
 
+test('received timeline keeps three stages and saves without any generation request',async()=>{
+ const started=jest.fn();
+ const previewId='d'.repeat(64);
+ const row={batch:13,status:'response_saved_review',slides:[{number:14,title:'Sequência visual'}],
+  receivedTimelinePreview:{previewId,title:'Sequência visual',
+   timeline:['Analisar um dado','Separar o que é observado','Registrar o resultado'].map((text,i)=>({label:`Etapa ${i+1}`,text}))}};
+ global.fetch.mockResolvedValueOnce({ok:true,json:async()=>({...result,rows:[row]})})
+  .mockResolvedValueOnce({ok:true,json:async()=>({saved:true,steps:3})})
+  .mockResolvedValueOnce({ok:true,json:async()=>({...result,reusableBatches:13,missingBatches:13})});
+ await act(async()=>root.render(<StoryboardInventory sessionId="draft" onStarted={started}/>));
+ await act(async()=>button('Consultar lotes salvos e orçamento — sem gerar').click());
+ await act(async()=>button('Salvar linha do tempo — sem retomar').closest('details').querySelector('summary').click());
+ expect(container.textContent).toContain('Registrar o resultado');
+ expect(fetch).toHaveBeenCalledTimes(1);
+ await act(async()=>button('Salvar linha do tempo — sem retomar').click());
+ expect(fetch.mock.calls.map(([,r])=>r.method)).toEqual(['GET','POST','GET']);
+ expect(fetch.mock.calls[1][0]).toBe('/api/agent/sessions/draft/confirm-received-timeline/13');
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({previewId,confirm:true});
+ expect(container.textContent).toContain('Linha do tempo salva com 3 etapas');
+ expect(started).not.toHaveBeenCalled();
+});
+
 test('spending requires separate checkbox and uses dedicated protected routes exactly once',async()=>{
  const started=jest.fn(async()=>{});
  global.fetch.mockResolvedValueOnce({ok:true,json:async()=>result})

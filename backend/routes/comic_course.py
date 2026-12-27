@@ -31,6 +31,19 @@ def register(router):
         except (ValueError, TypeError, KeyError) as exc:
             raise HTTPException(409, str(exc)) from None
 
+    @router.post('/agent/sessions/{session_id}/confirm-received-timeline/{batch_number}')
+    async def confirm_timeline(session_id: str, batch_number: int, data: FlashcardEnvelopeConfirmation,
+                               user: dict = Depends(require_agent_access)):
+        from routes.agent import _owned_diagnostic_session
+        from services.storyboard_flashcard_envelope import save_received_deck
+        if not data.confirm:
+            raise HTTPException(409, 'Confirme a prévia das três etapas recebidas antes de salvar.')
+        session = await _owned_diagnostic_session(session_id, user)
+        try:
+            return await save_received_deck(db, session, user['user_id'], batch_number, data.previewId, kind='timeline')
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(409, str(exc)) from None
+
     @router.post('/agent/sessions/{session_id}/recover-partial-storyboard/{batch_number}')
     async def recover_partial(session_id:str,batch_number:int,request:Request,user:dict=Depends(require_agent_access)):
         from routes.agent import _owned_diagnostic_session

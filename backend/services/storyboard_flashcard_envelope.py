@@ -1,16 +1,19 @@
-"""Authorized, local promotion of a verified, complete received flashcard deck."""
+"""Separate checkpoints for verified, complete resources from paid responses."""
 import hashlib
 from datetime import datetime, timezone
 
 from services.comic_course import digest
 from services.comic_generation import inspect_flashcard_envelope
 from services.storyboard_jobs import input_fingerprint, run_is_live
+from services.storyboard_received_timeline import inspect_timeline, render_timeline
 
 
-async def bound_preview(db, session, run, approval, fingerprint, batch_number, source, candidate):
+async def bound_preview(db, session, run, approval, fingerprint, batch_number, source, candidate, kind='flashcard'):
+    if kind not in {'flashcard', 'timeline'}:
+        raise ValueError('Tipo de recuperação não suportado.')
     receipt = candidate.get('response')
     ids = [slide.get('id') for slide in source]
-    if (len(source) != 1 or source[0].get('type') != 'flashcard' or candidate.get('sourceIds') != ids
+    if (len(source) != 1 or source[0].get('type') != kind or candidate.get('sourceIds') != ids
             or session.get('step') != 'structured' or session.get('projectId') or session.get('storyboard')
             or not approval.get('consumedAt') or approval.get('ownerId') != session.get('userId')
             or approval.get('fingerprint') != fingerprint or run.get('fingerprint') != fingerprint
@@ -24,15 +27,16 @@ async def bound_preview(db, session, run, approval, fingerprint, batch_number, s
              'operation': operation, 'sessionId': session['id'], 'ownerId': session['userId']}
     dispatch = await db.agent_storyboard_dispatches.find_one(match, {'response': 1})
     if not dispatch or not isinstance(receipt, str) or dispatch.get('response') != receipt:
-        raise ValueError('Não foi possível vincular os cartões à resposta original da etapa reservada. Nada foi recuperado.')
-    preview = inspect_flashcard_envelope(receipt, source[0], session.get('config') or {})
+        raise ValueError('Não foi possível vincular o recurso à resposta original da etapa reservada. Nada foi recuperado.')
+    inspect = inspect_flashcard_envelope if kind == 'flashcard' else inspect_timeline
+    preview = inspect(receipt, source[0], session.get('config') or {})
     preview_id = digest({'fingerprint': fingerprint, 'runId': run.get('runId'), 'cacheKey': run['cacheKey'],
                          'approvalId': approval['id'], 'candidate': candidate['_id'], 'original': digest(receipt),
                          'sourceIds': ids, 'preview': preview})
     return {**preview, 'previewId': preview_id}
 
 
-async def save_received_deck(db, session, owner, batch_number, revision):
+async def save_received_deck(db, session, owner, batch_number, revision, *, kind='flashcard'):
     from services.agent_language import normalize_structure_language
     from services.resource_layouts import prepare_resource_slide
     from services.storyboard_inventory import planned_batches, validate_saved
@@ -51,13 +55,20 @@ async def save_received_deck(db, session, owner, batch_number, revision):
     key = hashlib.sha256(f"{session['id']}:{run['cacheKey']}:{batch_number}".encode()).hexdigest()
     candidate = await db.agent_storyboard_batches.find_one({'_id': key + ':candidate', 'sessionId': session['id']})
     if not candidate:
-        raise ValueError('Resposta original não encontrada; nenhum cartão foi criado.')
-    view = await bound_preview(db, session, run, approval, fingerprint, batch_number, source, candidate)
+        raise ValueError('Resposta original não encontrada; nada foi gravado.')
+    view = await bound_preview(db, session, run, approval, fingerprint, batch_number, source, candidate, kind)
     if view['previewId'] != revision:
         raise ValueError('A prévia mudou. Consulte de novo antes de salvar.')
     # Reuse the product's renderer, never provider HTML. The only authored
     # content comes from the validated deck in the exact received response.
-    repaired = prepare_resource_slide({**source[0], 'elements': [], 'quizQuestions': [], 'resourceLayout': view['deck']})
+    if kind == 'timeline':
+        repaired = {**source[0], 'quizQuestions': [], 'elements': [{
+            'type': 'html', 'interactiveType': 'timeline', 'htmlDisplayMode': 'page',
+            'x': 0, 'y': 0, 'width': 1920, 'height': 820,
+            'htmlContent': render_timeline(view['title'], view['timeline']),
+        }]}
+    else:
+        repaired = prepare_resource_slide({**source[0], 'elements': [], 'quizQuestions': [], 'resourceLayout': view['deck']})
     validate_saved([repaired], source, config.get('adaptiveAssessments') is True, config)
     proof = {'previewId': revision, 'originalDigest': digest(candidate['response']), 'approvalId': approval['id'],
              'authorId': owner, 'format': view['format']}
@@ -86,5 +97,6 @@ async def save_received_deck(db, session, owner, batch_number, revision):
             'envelopeRecovery': proof, 'createdAt': datetime.now(timezone.utc)}}, upsert=True)
         if not matches(await db.agent_storyboard_batches.find_one({'_id': key, 'sessionId': session['id']})):
             raise ValueError('Outro checkpoint foi preservado. Nada foi sobrescrito.')
-    return {'saved': True, 'cards': len(view['deck']['items']), 'alreadySaved': bool(existing),
+    amount = {'steps': len(view['timeline'])} if kind == 'timeline' else {'cards': len(view['deck']['items'])}
+    return {'saved': True, **amount, 'alreadySaved': bool(existing),
             'originalPreserved': True, 'aiCalls': 0, 'generated': False, 'resumed': False}

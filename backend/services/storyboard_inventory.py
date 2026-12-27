@@ -107,6 +107,12 @@ async def inventory(database, session, exchange, model='gpt-4o', simulator_model
                             from services.storyboard_flashcard_envelope import bound_preview
                             try:row['flashcardEnvelopePreview']=await bound_preview(database,original,run,approval,fingerprint,index,batch,candidate)
                             except (ValueError,TypeError,KeyError) as error:row['flashcardEnvelopeIssue']=str(error)[:300]
+                    if (len(batch)==1 and batch[0].get('type')=='timeline' and candidate.get('sourceIds')==ids
+                            and matching and approval.get('consumedAt') and run.get('fingerprint')==fingerprint
+                            and original.get('step')=='structured' and not original.get('projectId') and not run_is_live(run)):
+                        from services.storyboard_flashcard_envelope import bound_preview
+                        try:row['receivedTimelinePreview']=await bound_preview(database,original,run,approval,fingerprint,index,batch,candidate,'timeline')
+                        except (ValueError,TypeError,KeyError) as error:row['receivedTimelineIssue']=str(error)[:300]
             elif (partial_approval.get('fingerprint')==fingerprint and partial_approval.get('ownerId')==original.get('userId')
                   and any(d.get('batch')==index for d in partial_approval.get('dispatches',[]))):
                 row.update(status='response_saved_review',reason='Envio da retomada já reservado; consulte Diagnóstico da retomada — sem gerar. Nunca reenviar como lote novo.')

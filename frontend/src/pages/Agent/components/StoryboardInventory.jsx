@@ -21,17 +21,19 @@ export default function StoryboardInventory({sessionId,onStarted}){
    setData(value);setCeiling(value.quote.brl==null?'':String(value.quote.brl).replace('.',','));
   }catch(e){setError(e.message)}finally{lock.current=false;setBusy(false)}
  }
- async function saveReceived(row){
-  const previewId=row.flashcardEnvelopePreview?.previewId;
+ async function saveReceived(row,timeline=false){
+  const previewId=(timeline?row.receivedTimelinePreview:row.flashcardEnvelopePreview)?.previewId;
   if(lock.current||!previewId)return;
   lock.current=true;setBusy(true);setError('');setSaveNotice('');
   let saved=false;
   try{
-   const response=await fetch(getApiUrl()+'/api/agent/sessions/'+sessionId+'/confirm-received-flashcard-envelope/'+row.batch,{
+   const path=timeline?'confirm-received-timeline':'confirm-received-flashcard-envelope';
+   const response=await fetch(getApiUrl()+'/api/agent/sessions/'+sessionId+'/'+path+'/'+row.batch,{
     method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({previewId,confirm:true})});
    const value=await response.json();
    if(!response.ok||value.saved!==true)throw Error(typeof value.detail==='string'?value.detail:'Não foi possível confirmar o salvamento. Consulte o inventário sem gerar.');
-   saved=true;setSaveNotice(`${value.cards} cartões salvos no rascunho. A resposta original foi preservada e a geração não foi retomada.`);
+   const label=timeline?`Linha do tempo salva com ${value.steps} etapas no rascunho.`:`${value.cards} cartões salvos no rascunho.`;
+   saved=true;setSaveNotice(label+' A resposta original foi preservada e a geração não foi retomada.');
   }catch(e){setError(e.message)}finally{lock.current=false;setBusy(false)}
   if(saved)await inspect();
  }
@@ -73,6 +75,13 @@ export default function StoryboardInventory({sessionId,onStarted}){
      {row.comicReviewError&&<p role="alert">{row.comicReviewError}</p>}
      {row.partialReviewError&&<p role="alert">{row.partialReviewError}</p>}
      {row.flashcardEnvelopeIssue&&<p role="status">{row.flashcardEnvelopeIssue}</p>}
+     {row.receivedTimelineIssue&&<p role="status">{row.receivedTimelineIssue}</p>}
+     {row.receivedTimelinePreview&&<details className="mt-3 rounded border border-cyan-700 p-3"><summary>Prévia das três etapas recebidas — sem gerar</summary>
+      <h4 className="font-semibold">{row.receivedTimelinePreview.title}</h4>
+      <p>As etapas ficam na ordem original, com navegação anterior, próxima e acesso direto. Nada é acrescentado ao texto.</p>
+      <ol className="list-decimal pl-5 space-y-2">{row.receivedTimelinePreview.timeline.map(step=><li key={step.label}><strong>{step.label}</strong><p>{step.text}</p></li>)}</ol>
+      {row.receivedTimelinePreview.previewId&&<button type="button" disabled={busy} onClick={()=>saveReceived(row,true)} className="mt-3 rounded border border-cyan-500 p-2">Salvar linha do tempo — sem retomar</button>}
+     </details>}
      {row.flashcardEnvelopePreview&&<details className="mt-3 rounded border border-cyan-700 p-3"><summary>Prévia dos flashcards recebidos — sem gerar</summary>
       <h4 className="font-semibold">{row.flashcardEnvelopePreview.title}</h4>
       <p>Encontrados {row.flashcardEnvelopePreview.deck.items.length} cartões completos na resposta vinculada: {row.flashcardEnvelopePreview.format}. Esta prévia não salva o lote, não inicia a retomada e não usa créditos.</p>
