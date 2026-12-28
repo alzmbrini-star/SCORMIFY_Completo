@@ -3,8 +3,9 @@ import {Button} from './ui/button';
 import {resolveAssetUrls} from '../utils/htmlUtils';
 import {prepareComicImages} from '../utils/comicImages';
 
-export default function ComicCompositionPanel({request,onSaved,onClose,busy,setBusy}) {
+export default function ComicCompositionPanel({projectId,request,onSaved,onClose,busy,setBusy}) {
  const [inventory,setInventory]=useState(null),[choices,setChoices]=useState({}),[preview,setPreview]=useState(null);
+ const [crops,setCrops]=useState({});
  const [index,setIndex]=useState(0),[confirmed,setConfirmed]=useState(false),[error,setError]=useState('');
  useEffect(()=>{
   // Inventory is read-only when this panel is opened; selection is never automatic.
@@ -20,8 +21,29 @@ export default function ComicCompositionPanel({request,onSaved,onClose,busy,setB
  const choose=(id,profile)=>{
   setChoices(current=>({...current,[id]:profile}));setConfirmed(false);setPreview(null);
  };
+ const importCrops=file=>action(async()=>{
+  if(!file)return;
+  if(file.size>40000)throw Error('O arquivo de enquadramentos é grande demais.');
+  const imported=JSON.parse(await file.text());
+  if(imported?.projectId!==projectId||!Array.isArray(imported.rows)||!imported.rows.length||imported.rows.length>50)
+   throw Error('Escolha o arquivo de enquadramentos deste curso.');
+  const selected={}, framing={};
+  for(const row of imported.rows){
+   const slide=inventory?.options.find(s=>s.slide===row.slide);
+   if(!slide?.profiles.some(p=>p.id==='full-bleed')||selected[slide.id]||
+      !Array.isArray(row.panels)||row.panels.length!==2||
+      row.panels.some(p=>!p||typeof p!=='object'||Array.isArray(p)))
+    throw Error('O arquivo contém um slide repetido ou sem dois quadros compatíveis.');
+   selected[slide.id]='full-bleed';
+   framing[slide.id]={panels:row.panels,leftWeight:row.leftWeight,frameHeight:row.frameHeight};
+  }
+  setChoices(selected);setCrops(framing);setPreview(null);setConfirmed(false);
+ });
  const prepare=()=>action(async()=>{
-  const selection={rows:(inventory?.options||[]).filter(row=>choices[row.id]).map(row=>({slideId:row.id,profile:choices[row.id]}))};
+  const selection={rows:(inventory?.options||[]).filter(row=>choices[row.id]).map(row=>({
+   slideId:row.id,profile:choices[row.id],
+   ...(choices[row.id]==='full-bleed'&&crops[row.id]?crops[row.id]:{})
+  }))};
   setPreview({selection,...await request('composition-preview',selection)});
   setConfirmed(false);setIndex(0);
  });
@@ -37,6 +59,14 @@ export default function ComicCompositionPanel({request,onSaved,onClose,busy,setB
   {!inventory&&!error&&<p role="status">Consultando os slides salvos…</p>}
   {inventory&&<>
    <p>{inventory.options.length} histórias compatíveis · {inventory.slides} slides no curso.</p>
+   <details className="rounded border p-2">
+    <summary>Importar ajustes de enquadramento por quadro</summary>
+    <label className="block mt-2">Arquivo de enquadramento deste curso (.json)
+     <input type="file" accept=".json,application/json" className="block mt-1" disabled={busy}
+       onChange={e=>{const file=e.target.files?.[0];e.target.value='';importCrops(file);}}/>
+    </label>
+    <p className="text-sm">Ajusta somente a seleção da prévia. Nunca troca a imagem original nem salva o curso.</p>
+   </details>
    <div className="grid md:grid-cols-2 gap-3">
     {inventory.options.map(row=><label key={row.id} className="block rounded border p-2">
      <span className="block text-sm font-medium">Slide {row.slide} · {row.title}</span>
@@ -45,6 +75,7 @@ export default function ComicCompositionPanel({request,onSaved,onClose,busy,setB
       <option value="">{row.current?'Manter composição aplicada':'Manter como está'}</option>
       {row.profiles.map(profile=><option key={profile.id} value={profile.id}>{profile.label}</option>)}
      </select>
+     {choices[row.id]==='full-bleed'&&crops[row.id]&&<span className="block text-xs mt-1">Recortes revisados dos dois quadros.</span>}
     </label>)}
    </div>
    <Button disabled={busy||!selected} onClick={prepare}>Preparar prévia da composição — sem aplicar</Button>

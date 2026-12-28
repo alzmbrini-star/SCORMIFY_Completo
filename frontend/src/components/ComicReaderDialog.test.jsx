@@ -89,3 +89,21 @@ test('asymmetric composition requests only the selected slide and the explicit p
  expect(props.onBeforeReview).not.toHaveBeenCalled();
  expect(props.onSaved).toHaveBeenCalledTimes(1);
 });
+
+test('imports a scoped two-panel crop as an editable preview selection, never as a save',async()=>{
+ const panels=[{top:20,bottom:4,focusX:39},{top:22,bottom:19,focusX:63}];
+ fetch.mockResolvedValueOnce(response({slides:27,options:[
+  {id:'s19',slide:19,title:'Análise',profiles:[{id:'full-bleed',label:'Arte até as bordas'}]}
+ ]})).mockResolvedValueOnce(response({slides:27,fingerprint:'crop',rows:[{id:'s19',slide:19,title:'Análise',html:'original',changed:true}]}));
+ const button=label=>[...div.querySelectorAll('button')].find(b=>b.textContent.includes(label));
+ await act(async()=>root.render(<ComicReaderDialog {...props}/>));
+ await act(async()=>button('Composição assimétrica').click());
+ let input=div.querySelector('input[type=file]');
+ Object.defineProperty(input,'files',{value:[{size:200,text:async()=>JSON.stringify({projectId:'p',rows:[{slide:19,panels}]})}]});
+ await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));
+ expect(fetch).toHaveBeenCalledTimes(1);
+ expect(div.querySelector('select').value).toBe('full-bleed');
+ await act(async()=>button('Preparar prévia da composição').click());
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({rows:[{slideId:'s19',profile:'full-bleed',panels}]});
+ expect(button('Aplicar somente a composição').disabled).toBe(true);
+});

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 import zipfile
 
 from fastapi import APIRouter, HTTPException
+from pydantic import ValidationError
 import pytest
 
 from models import Project
@@ -97,6 +98,32 @@ def test_whole_subjects_keeps_the_illustration_and_balloons_intact_and_is_scoped
     assert course == untouched
 
 
+def test_full_bleed_adds_only_bounded_css_with_independent_crops():
+    course = fixture_course()
+    original = course['slides'][1]['elements'][0]['htmlContent']
+    crop = editorial.Selection(rows=[editorial.Choice(
+        slideId='2', profile='full-bleed',
+        leftWeight=43, frameHeight=40,
+        panels=[editorial.PanelCrop(top=20,bottom=4,focusX=39),
+                editorial.PanelCrop(top=22,bottom=19,left=2,right=2,focusX=63)])])
+    fields, rows = editorial.placements(course, crop)
+    assert list(fields) == ['course.slides.1.elements.0.htmlContent']
+    result = rows[0]['html']
+    assert without_edit(result) == original
+    assert 'data-comic-framing="full-bleed"' in result and 'object-fit:cover' in editorial.stylesheet()
+    assert 'object-view-box:inset(20% 0% 4% 0%);object-position:39% 50%' in result
+    assert 'object-view-box:inset(22% 2% 19% 2%);object-position:63% 50%' in result
+    assert 'grid-template-columns:minmax(0,43fr) minmax(0,57fr);height:min(100%,40vw)' in result
+    assert result == editorial.compose(result, 'full-bleed', crop.rows[0].panels, left_weight=43, frame_height=40)
+    for invalid in ({'top': '20'}, {'focusX': 180}, {'top': 35, 'bottom': 35}, {'css': 'anything'}):
+        with pytest.raises(ValidationError):
+            editorial.PanelCrop.model_validate(invalid)
+    with pytest.raises(ValidationError):
+        editorial.Choice(slideId='2', profile='whole-subjects', panels=crop.rows[0].panels)
+    with pytest.raises(ValueError):
+        editorial.placements(course, editorial.Selection(rows=[editorial.Choice(slideId='25', profile='full-bleed')]))
+
+
 @pytest.mark.asyncio
 async def test_preview_is_read_only_apply_makes_backup_and_guards_exact_course(monkeypatch):
     from routes import comic_reader as routing
@@ -158,3 +185,24 @@ async def test_html_and_scorm_keep_editorial_style_and_feedback(tmp_path):
         if html.startswith('__B64__:'):
             html = base64.b64decode(html[8:]).decode()
         assert f'data-comic-framing="{profile}"' in html and 'id="feedback"' in html
+
+
+@pytest.mark.asyncio
+async def test_exports_keep_full_bleed_crops_and_original_question(tmp_path):
+    raw = fixture_course()['slides'][1]
+    raw['elements'][0]['htmlContent'] = editorial.compose(raw['elements'][0]['htmlContent'], 'full-bleed',
+        [editorial.PanelCrop(top=20,bottom=4,focusX=39), editorial.PanelCrop(top=22,bottom=19,focusX=63)])
+    p = {'id': 'p', 'name': 'Composição cheia', 'course': {'slides': [raw]}, 'enableVlibras': False}
+    assets = tmp_path/'p'/'assets'
+    assets.mkdir(parents=True)
+    standalone = await generate_standalone_html(copy.deepcopy(p),str(assets))
+    pages = [base64.b64decode(encoded).decode() for encoded in re.findall(r'__B64__:([A-Za-z0-9+/=]+)', standalone)]
+    package = export_scorm_package(Project(**p),str(tmp_path),str(tmp_path))
+    with zipfile.ZipFile(package) as archive:
+        packed = json.loads(archive.read('course.json'))['slides'][0]['elements'][0]['htmlContent']
+    if packed.startswith('__B64__:'):
+        packed = base64.b64decode(packed[8:]).decode()
+    for content in [pages[0], packed]:
+        assert 'object-view-box:inset(20% 0% 4% 0%)' in content
+        assert 'object-view-box:inset(22% 0% 19% 0%)' in content
+        assert 'const questions=' in content and 'id="feedback"' in content

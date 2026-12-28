@@ -49,7 +49,7 @@ export default function ComicReaderDialog({projectId,onClose,onSaved,onBeforeRev
       <Button className="ml-2" variant="outline" disabled={busy} onClick={()=>{setReadingMode(false);setCompositionMode(!compositionMode);setError('');setConfirm(false);}}>
         {compositionMode?'Voltar ao leitor':'Composição assimétrica'}
       </Button>
-      {compositionMode?<ComicCompositionPanel request={request} onSaved={onSaved} onClose={onClose} busy={busy} setBusy={setBusy}/>
+      {compositionMode?<ComicCompositionPanel projectId={projectId} request={request} onSaved={onSaved} onClose={onClose} busy={busy} setBusy={setBusy}/>
        :readingMode?<div className="space-y-4 rounded border p-4">
         <p>Use o arquivo JSON da revisão aprovada. Somente as telas Entenda da versão salva serão revistas. Salve edições pendentes antes de prosseguir.</p>
         <label className="block">Arquivo de revisão (.json)<input type="file" accept=".json,application/json" className="block mt-2" disabled={busy} onChange={e=>readRevision(e.target.files?.[0])}/></label>
