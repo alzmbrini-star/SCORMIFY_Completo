@@ -124,3 +124,61 @@ body[data-comic-framing="panorama-crop"] .comic.count-3>.scene:nth-child(3)>.art
 @media (max-width:850px){
  body[data-comic-framing="panorama-crop"] .comic.count-3>.scene:nth-child(2)>.art{aspect-ratio:1.75}
 }
+/* The diagonal belongs to the frame, not the photograph. Reserve independent
+   space for the entire image and the speech bubbles in the same panel. */
+body[data-comic-framing="whole-subjects"] .comic{
+ --safe-edge:clamp(9px,1.15vw,24px);
+ --ink:#183334;--matte:linear-gradient(155deg,#e6efeb,#9eb5ae)
+}
+body[data-comic-framing="whole-subjects"] .comic>.scene{
+ display:grid;grid-template-rows:minmax(145px,1fr) auto;min-height:0!important;
+ isolation:isolate;border:0;background:transparent
+}
+body[data-comic-framing="whole-subjects"] .comic>.scene::before,
+body[data-comic-framing="whole-subjects"] .comic>.scene::after{
+ content:"";position:absolute;inset:0;z-index:-2;background:var(--ink);clip-path:var(--outline,none);
+ pointer-events:none
+}
+body[data-comic-framing="whole-subjects"] .comic>.scene::after{
+ inset:3px;z-index:-1;background:var(--matte);clip-path:var(--inset,none)
+}
+body[data-comic-framing="whole-subjects"] .comic:is(.count-1,.count-2)>.scene>.art{
+ grid-row:1;position:relative;inset:auto;width:100%;height:100%;min-height:0;aspect-ratio:auto;
+ padding:var(--safe-edge);clip-path:none;border:0;background:transparent;overflow:visible
+}
+body[data-comic-framing="whole-subjects"] .comic:is(.count-1,.count-2)>.scene:nth-child(-n+2)>.art img{
+ object-fit:contain;object-position:center;object-view-box:none;clip-path:none;
+ transform:none;mask-image:none
+}
+body[data-comic-framing="whole-subjects"] .comic:is(.count-1,.count-2)>.scene[data-balloon-anchor]>.dialogues{
+ grid-row:2;position:relative;inset:auto;margin:0;padding:6px var(--safe-edge) var(--safe-edge);
+ justify-content:center;align-items:flex-start;flex-wrap:wrap;gap:8px
+}
+body[data-comic-framing="whole-subjects"] .comic>.scene>.dialogues>.bubble{
+ flex:1 1 min(42%,180px);max-width:100%;width:auto
+}
+body[data-comic-framing="whole-subjects"] .comic>.scene>.dialogues>.bubble:only-child{
+ flex:0 1 auto;max-width:min(100%,505px)
+}
+body[data-comic-framing="whole-subjects"] .comic>.scene .bubble::after{
+ bottom:auto;top:-9px;transform:rotate(180deg)
+}
+@media(min-width:851px){
+ body[data-comic-framing="whole-subjects"] .comic.count-2>.scene:nth-child(-n+2)>.art{inset:auto;clip-path:none}
+ body[data-comic-framing="whole-subjects"] .comic.count-2>.scene:first-child::before{right:calc(var(--slant) / -2)}
+ body[data-comic-framing="whole-subjects"] .comic.count-2>.scene:first-child::after{right:calc(3px - var(--slant) / 2)}
+ body[data-comic-framing="whole-subjects"] .comic.count-2>.scene:nth-child(2)::before{left:calc(var(--slant) / -2)}
+ body[data-comic-framing="whole-subjects"] .comic.count-2>.scene:nth-child(2)::after{left:calc(3px - var(--slant) / 2)}
+ body[data-comic-framing="whole-subjects"] .comic.count-2>.scene:first-child>.art,
+ body[data-comic-framing="whole-subjects"] .comic.count-2>.scene:first-child[data-balloon-anchor]>.dialogues{
+  padding-right:calc(var(--safe-edge) + var(--slant) / 2)
+ }
+ body[data-comic-framing="whole-subjects"] .comic.count-2>.scene:nth-child(2)>.art,
+ body[data-comic-framing="whole-subjects"] .comic.count-2>.scene:nth-child(2)[data-balloon-anchor]>.dialogues{
+  padding-left:calc(var(--safe-edge) + var(--slant) / 2)
+ }
+}
+@media(max-width:850px){
+ body[data-comic-framing="whole-subjects"] .comic>.scene{grid-template-rows:auto auto}
+ body[data-comic-framing="whole-subjects"] .comic:is(.count-1,.count-2)>.scene>.art{aspect-ratio:3/2;height:auto}
+}

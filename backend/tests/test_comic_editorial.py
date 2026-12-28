@@ -81,6 +81,22 @@ def test_selected_fields_only_exact_script_images_text_and_no_other_slide_change
         editorial.placements(course, editorial.Selection(rows=[editorial.Choice(slideId='2', profile='panorama-left')]))
 
 
+def test_whole_subjects_keeps_the_illustration_and_balloons_intact_and_is_scoped_to_pairs():
+    course = fixture_course()
+    original = course['slides'][1]['elements'][0]['htmlContent']
+    untouched = copy.deepcopy(course)
+    available = {row['slide']: [p['id'] for p in row['profiles']] for row in editorial.options(course)}
+    assert 'whole-subjects' in available[2] and 'whole-subjects' not in available[25]
+    chosen = editorial.Selection(rows=[editorial.Choice(slideId='2', profile='whole-subjects')])
+    fields, rows = editorial.placements(course, chosen)
+    assert list(fields) == ['course.slides.1.elements.0.htmlContent']
+    assert without_edit(rows[0]['html']) == original
+    assert 'data-comic-framing="whole-subjects"' in rows[0]['html']
+    assert 'object-view-box:none;clip-path:none' in editorial.stylesheet()
+    assert 'grid-row:2;position:relative' in editorial.stylesheet()
+    assert course == untouched
+
+
 @pytest.mark.asyncio
 async def test_preview_is_read_only_apply_makes_backup_and_guards_exact_course(monkeypatch):
     from routes import comic_reader as routing
@@ -121,7 +137,9 @@ async def test_preview_is_read_only_apply_makes_backup_and_guards_exact_course(m
 @pytest.mark.asyncio
 async def test_html_and_scorm_keep_editorial_style_and_feedback(tmp_path):
     course = fixture_course()
-    fields, _ = editorial.placements(course, selection())
+    approved = editorial.Selection(rows=[
+        *selection().rows, editorial.Choice(slideId='12', profile='whole-subjects')])
+    fields, _ = editorial.placements(course, approved)
     for field, value in fields.items():
         i = int(field.split('.')[2])
         course['slides'][i]['elements'][0]['htmlContent'] = value
@@ -130,11 +148,12 @@ async def test_html_and_scorm_keep_editorial_style_and_feedback(tmp_path):
     assets.mkdir(parents=True)
     standalone = await generate_standalone_html(copy.deepcopy(p), str(assets))
     pages = [base64.b64decode(encoded).decode() for encoded in re.findall(r'__B64__:([A-Za-z0-9+/=]+)', standalone)]
-    assert len([h for h in pages if 'comic-editorial-v1' in h and 'id="feedback"' in h]) == 2
+    assert len([h for h in pages if 'comic-editorial-v1' in h and 'id="feedback"' in h]) == 3
+    assert any('data-comic-framing="whole-subjects"' in h for h in pages)
     package = export_scorm_package(Project(**p), str(tmp_path), str(tmp_path))
     with zipfile.ZipFile(package) as archive:
         slides = json.loads(archive.read('course.json'))['slides']
-    for index, profile in ((1, 'opening-reply'), (24, 'panorama-crop')):
+    for index, profile in ((1, 'opening-reply'), (11, 'whole-subjects'), (24, 'panorama-crop')):
         html = slides[index]['elements'][0]['htmlContent']
         if html.startswith('__B64__:'):
             html = base64.b64decode(html[8:]).decode()

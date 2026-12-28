@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 DEFAULT = 'editorial'
 PROFILES = {
     DEFAULT: 'Assimétrico automático',
+    'whole-subjects': 'Dois quadros · imagem inteira, sem cortar personagens',
     'opening-reply': 'Dois quadros · fala no alto e réplica abaixo',
     'panorama-left': 'Três quadros · fechamento panorâmico à esquerda',
     'panorama-crop': 'Três quadros · panorâmica com recorte da lembrança',
@@ -24,7 +25,7 @@ _EDITORIAL_STYLE = re.compile(r'<style id="comic-editorial-v1">[\s\S]*?</style>'
 class Choice(BaseModel):
     model_config = ConfigDict(extra='forbid')
     slideId: str = Field(min_length=1, max_length=200)
-    profile: Literal['editorial', 'opening-reply', 'panorama-left', 'panorama-crop']
+    profile: Literal['editorial', 'opening-reply', 'panorama-left', 'panorama-crop', 'whole-subjects']
 
 
 class Selection(BaseModel):
@@ -75,6 +76,8 @@ def compatibility(document):
         return None
     lines = [scene.select('.dialogues > .bubble') for scene in scenes]
     available = [DEFAULT]
+    if len(scenes) == 2:
+        available.append('whole-subjects')
     if list(map(len, lines)) == [1, 2] and all(len(b.get_text(strip=True)) <= 112 for panel in lines for b in panel):
         available.append('opening-reply')
     if list(map(len, lines)) == [1, 1, 1] and all(len(b.get_text(strip=True)) <= 140 for panel in lines for b in panel):
