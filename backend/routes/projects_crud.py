@@ -570,6 +570,9 @@ async def get_project(project_id: str, user: dict = Depends(require_auth)):
     if needs_fix:
         await update_project(project_id, {"course": project["course"]})
 
+    from services.course_display_layout import upgrade_course_display
+    if 'course' in project:
+        project = {**project, 'course': upgrade_course_display(project['course'])}
     return project
 
 

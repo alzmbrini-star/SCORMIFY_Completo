@@ -123,6 +123,8 @@ def light_image(source, on_state=None):
 
 
 def prepare_comic_export_images(document, assets_dir, *, package=False, replaced=None, on_progress=None):
+    from services.course_display_layout import upgrade_display_html
+    document = upgrade_display_html(document)
     if not isinstance(document, str) or not re.search(r'data-comic-course=["\']v3["\']', document) or not assets_dir:
         return document
     root = Path(assets_dir)

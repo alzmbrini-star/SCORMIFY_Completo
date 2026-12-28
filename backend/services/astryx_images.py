@@ -68,9 +68,11 @@ def prepare_astryx_images(document, assets_dir=None, on_comic_progress=None):
     Only explicit generated illustration URLs in controlled Astryx lessons qualify.
     Screenshots, logos, quizzes, arbitrary URLs and scripts remain untouched.
     """
-    if isinstance(document, str) and assets_dir and re.search(r'data-comic-course=["\']v3["\']', document):
+    if isinstance(document, str) and re.search(r'data-comic-course=["\']v3["\']', document):
         from services.comic_export_images import prepare_comic_export_images
         return prepare_comic_export_images(document, assets_dir, on_progress=on_comic_progress)
+    from services.course_display_layout import upgrade_display_html
+    document = upgrade_display_html(document)
     if not isinstance(document, str) or not re.search(r'data-astryx-lesson=["\']', document):
         return document
     def replace(match):

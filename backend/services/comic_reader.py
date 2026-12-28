@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 from bs4 import BeautifulSoup, Comment, NavigableString
+from services.course_display_layout import TWO_PANEL_RULE
 
 
 def fingerprint(course):
@@ -226,7 +227,7 @@ def render(lessons, layout='classic'):
         ident = '' if index == 0 else '-'+str(index)
         sections.append('<section class="screen practice" data-stage="Pratique" data-question="'+str(index)+'"><fieldset><legend>'+esc(question['prompt'])+'</legend>'+choices+'</fieldset><div class="actions"><button id="check'+ident+'" type="button" disabled class="check">Conferir</button><button id="reset'+ident+'" type="button" class="reset">Tentar novamente</button></div><div id="feedback'+ident+'" role="status" aria-live="polite" hidden class="feedback"></div></section>')
     data = json.dumps(questions, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
-    css = Path(__file__).with_name('comic_reader.css').read_text(encoding='utf-8')
+    css = Path(__file__).with_name('comic_reader.css').read_text(encoding='utf-8') + '\n' + TWO_PANEL_RULE
     script = Path(__file__).with_name('comic_reader.js').read_text(encoding='utf-8')
     sections = [section if i == 0 else section.replace('<section ', '<section hidden ',1) for i,section in enumerate(sections)]
     return ('<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(lessons[0]['title'])+'</title><style id="comic-reader-v4">'+css+'</style></head>'
