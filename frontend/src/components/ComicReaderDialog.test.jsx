@@ -107,3 +107,23 @@ test('imports a scoped two-panel crop as an editable preview selection, never as
  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({rows:[{slideId:'s19',profile:'full-bleed',panels}]});
  expect(button('Aplicar somente a composição').disabled).toBe(true);
 });
+
+test('pasting scoped crop settings works without file access or network mutation',async()=>{
+ const data={projectId:'p',rows:[{slide:19,leftWeight:43,frameHeight:40,panels:[{top:20},{bottom:19}]}]};
+ fetch.mockResolvedValueOnce(response({slides:27,options:[
+  {id:'s19',slide:19,title:'Análise',profiles:[{id:'full-bleed',label:'Arte até as bordas'}]}
+ ]})).mockResolvedValueOnce(response({slides:27,fingerprint:'crop',rows:[{id:'s19',slide:19,title:'Análise',html:'original',changed:true}]}));
+ const button=label=>[...div.querySelectorAll('button')].find(b=>b.textContent.includes(label));
+ await act(async()=>root.render(<ComicReaderDialog {...props}/>));
+ await act(async()=>button('Composição assimétrica').click());
+ await act(async()=>{
+  const field=div.querySelector('textarea');
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,JSON.stringify(data));
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+ });
+ await act(async()=>button('Carregar ajustes colados').click());
+ expect(fetch).toHaveBeenCalledTimes(1);
+ await act(async()=>button('Preparar prévia da composição').click());
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({rows:[{slideId:'s19',profile:'full-bleed',leftWeight:43,frameHeight:40,panels:data.rows[0].panels}]});
+ expect(button('Aplicar somente a composição').disabled).toBe(true);
+});

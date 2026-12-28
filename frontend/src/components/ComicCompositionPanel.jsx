@@ -6,6 +6,7 @@ import {prepareComicImages} from '../utils/comicImages';
 export default function ComicCompositionPanel({projectId,request,onSaved,onClose,busy,setBusy}) {
  const [inventory,setInventory]=useState(null),[choices,setChoices]=useState({}),[preview,setPreview]=useState(null);
  const [crops,setCrops]=useState({});
+ const [cropText,setCropText]=useState('');
  const [index,setIndex]=useState(0),[confirmed,setConfirmed]=useState(false),[error,setError]=useState('');
  useEffect(()=>{
   // Inventory is read-only when this panel is opened; selection is never automatic.
@@ -21,10 +22,9 @@ export default function ComicCompositionPanel({projectId,request,onSaved,onClose
  const choose=(id,profile)=>{
   setChoices(current=>({...current,[id]:profile}));setConfirmed(false);setPreview(null);
  };
- const importCrops=file=>action(async()=>{
-  if(!file)return;
-  if(file.size>40000)throw Error('O arquivo de enquadramentos é grande demais.');
-  const imported=JSON.parse(await file.text());
+ const checkCrops=text=>{
+  if(text.length>40000)throw Error('O arquivo de enquadramentos é grande demais.');
+  const imported=JSON.parse(text);
   if(imported?.projectId!==projectId||!Array.isArray(imported.rows)||!imported.rows.length||imported.rows.length>50)
    throw Error('Escolha o arquivo de enquadramentos deste curso.');
   const selected={}, framing={};
@@ -38,6 +38,11 @@ export default function ComicCompositionPanel({projectId,request,onSaved,onClose
    framing[slide.id]={panels:row.panels,leftWeight:row.leftWeight,frameHeight:row.frameHeight};
   }
   setChoices(selected);setCrops(framing);setPreview(null);setConfirmed(false);
+ };
+ const importCrops=file=>action(async()=>{
+  if(!file)return;
+  if(file.size>40000)throw Error('O arquivo de enquadramentos é grande demais.');
+  checkCrops(await file.text());
  });
  const prepare=()=>action(async()=>{
   const selection={rows:(inventory?.options||[]).filter(row=>choices[row.id]).map(row=>({
@@ -65,6 +70,12 @@ export default function ComicCompositionPanel({projectId,request,onSaved,onClose
      <input type="file" accept=".json,application/json" className="block mt-1" disabled={busy}
        onChange={e=>{const file=e.target.files?.[0];e.target.value='';importCrops(file);}}/>
     </label>
+    <label className="block mt-2">Ou cole o JSON de enquadramento
+     <textarea className="w-full rounded border bg-slate-900 p-2 mt-1" rows={3} maxLength={40000}
+       value={cropText} disabled={busy} onChange={e=>setCropText(e.target.value)}/>
+    </label>
+    <Button variant="outline" disabled={busy||!cropText.trim()}
+      onClick={()=>action(async()=>{checkCrops(cropText);setCropText('');})}>Carregar ajustes colados — sem aplicar</Button>
     <p className="text-sm">Ajusta somente a seleção da prévia. Nunca troca a imagem original nem salva o curso.</p>
    </details>
    <div className="grid md:grid-cols-2 gap-3">
