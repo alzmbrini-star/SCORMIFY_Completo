@@ -10,6 +10,7 @@ from routes.deps import db
 from routes.projects_common import can_access_project
 from services.comic_reader import fingerprint, plan
 from services.comic_reading_revision import ReadingRevision, revise
+from services import comic_editorial
 
 
 class Approval(BaseModel):
@@ -22,6 +23,10 @@ class ReadingApproval(Approval):
     revision: ReadingRevision
 
 
+class CompositionApproval(Approval):
+    selection: comic_editorial.Selection
+
+
 async def editable(pid, user):
     if not has_any_role(user, 'editor', 'company_admin'):
         raise HTTPException(403, 'É necessária permissão de edição.')
@@ -32,6 +37,45 @@ async def editable(pid, user):
 
 
 def register(router):
+    def composition(course, pid, selection):
+        try:
+            fields, rows = comic_editorial.placements(course, selection)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise HTTPException(409, str(exc) if type(exc) is ValueError else 'A seleção mudou.') from None
+        return fields, rows, fingerprint([pid, course, selection.model_dump(), fields])
+
+    @router.get('/projects/{pid}/comic-reader/composition-options')
+    async def composition_options(pid: str, user=Depends(require_auth)):
+        project = await editable(pid, user)
+        course = project.get('course') or {}
+        return {'slides': len(course.get('slides') or []), 'options': list(comic_editorial.options(course))}
+
+    @router.post('/projects/{pid}/comic-reader/composition-preview')
+    async def composition_preview(pid: str, selection: comic_editorial.Selection, user=Depends(require_auth)):
+        project = await editable(pid, user)
+        course = project.get('course') or {}
+        _, rows, token = composition(course, pid, selection)
+        return {'fingerprint': token, 'rows': rows, 'slides': len(course.get('slides') or [])}
+
+    @router.post('/projects/{pid}/comic-reader/composition-apply')
+    async def composition_apply(pid: str, approval: CompositionApproval, user=Depends(require_auth)):
+        project = await editable(pid, user)
+        course = project.get('course') or {}
+        fields, rows, token = composition(course, pid, approval.selection)
+        if not approval.confirm or token != approval.fingerprint:
+            raise HTTPException(409, 'O curso ou a seleção mudou. Confira uma nova prévia antes de aplicar.')
+        if not fields:
+            return {'applied': [], 'alreadyApplied': True, 'slides': len(course.get('slides') or [])}
+        from services.layout_recovery import backup_layout_source
+        backup = await backup_layout_source(db, project, user.get('user_id'), fields)
+        guard = {'id': pid, 'course': course,
+                 'updatedAt': project['updatedAt'] if 'updatedAt' in project else {'$exists': False}}
+        result = await db.projects.update_one(guard, {'$set': {**fields, 'updatedAt': datetime.now(timezone.utc).isoformat()}})
+        if result.modified_count != 1:
+            raise HTTPException(409, 'Outra edição foi salva. O curso atual foi preservado.')
+        return {'applied': [row['slide'] for row in rows if row['changed']],
+                'slides': len(course.get('slides') or []), 'backupId': str(backup)}
+
     def propose(course, pid, revision):
         try:
             return revise(course, pid, revision)

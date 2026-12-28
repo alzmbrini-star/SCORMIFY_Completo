@@ -61,3 +61,31 @@ test('imports only an approved reading revision and requires explicit confirmati
  expect(props.onSaved).toHaveBeenCalledTimes(1);
  expect(props.onClose).toHaveBeenCalledTimes(1);
 });
+
+test('asymmetric composition requests only the selected slide and the explicit preview token',async()=>{
+ const choices={slides:27,options:[{id:'second',slide:2,title:'Primeiros passos',profiles:[{id:'opening-reply',label:'Réplica'}]},
+  {id:'other',slide:25,title:'Aplicação',profiles:[{id:'panorama-left',label:'Panorama'}]}]};
+ fetch.mockResolvedValueOnce(response(choices))
+  .mockResolvedValueOnce(response({slides:27,fingerprint:'layout-proof',rows:[{id:'second',slide:2,title:'Primeiros passos',html:'<img src="/api/projects/p/assets/a.png">',changed:true}]}))
+  .mockResolvedValueOnce(response({slides:27,applied:[2]}));
+ const button=text=>[...div.querySelectorAll('button')].find(b=>b.textContent.includes(text));
+ await act(async()=>root.render(<ComicReaderDialog {...props}/>));
+ await act(async()=>button('Composição assimétrica').click());
+ expect(fetch.mock.calls[0][0]).toBe('/api/projects/p/comic-reader/composition-options');
+ expect(fetch.mock.calls[0][1].method).toBe('GET');
+ expect(button('Preparar prévia da composição').disabled).toBe(true);
+ await act(async()=>{
+  const input=div.querySelector('select');input.value='opening-reply';input.dispatchEvent(new Event('change',{bubbles:true}));
+ });
+ await act(async()=>button('Preparar prévia da composição').click());
+ const selection={rows:[{slideId:'second',profile:'opening-reply'}]};
+ expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual(selection);
+ expect(div.querySelector('iframe').getAttribute('srcdoc')).toContain('https://backend.test/api/projects/');
+ const apply=button('Aplicar somente a composição');
+ expect(apply.disabled).toBe(true);
+ await act(async()=>div.querySelector('input[type=checkbox]').click());
+ await act(async()=>apply.click());
+ expect(JSON.parse(fetch.mock.calls[2][1].body)).toEqual({fingerprint:'layout-proof',confirm:true,selection});
+ expect(props.onBeforeReview).not.toHaveBeenCalled();
+ expect(props.onSaved).toHaveBeenCalledTimes(1);
+});

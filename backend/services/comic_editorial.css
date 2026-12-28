@@ -1,0 +1,82 @@
+/* Only composition changes: saved scenes, dialog, lesson and assessment keep their markup. */
+@media (min-width:851px){
+body[data-comic-framing] .comic:is(.count-2,.count-3){
+ --slant:clamp(28px,6vw,112px);--gutter:clamp(6px,.7vw,13px);
+ padding:0;border:0;background:transparent;gap:var(--gutter);
+ grid-template-columns:minmax(0,57fr) minmax(0,43fr);
+ grid-template-rows:minmax(0,1fr)
+}
+body[data-comic-framing] .comic.count-3{
+ grid-template-columns:minmax(0,55fr) minmax(0,45fr);
+ grid-template-rows:minmax(0,55fr) minmax(0,45fr)
+}
+body[data-comic-framing] .comic:is(.count-2,.count-3)>.scene{
+ grid-row:auto;grid-column:auto;border:0;background:transparent
+}
+body[data-comic-framing] .comic.count-3>.scene:nth-child(3){grid-column:1/-1}
+body[data-comic-framing] .comic:is(.count-2,.count-3)>.scene>.art{
+ position:absolute;inset:0;width:auto;height:auto;min-height:0;
+ background:#183334;border:3px solid #183334
+}
+body[data-comic-framing] .comic:is(.count-2,.count-3)>.scene:nth-child(1){
+ --outline:polygon(0 0,100% 0,calc(100% - var(--slant)) 100%,0 100%);
+ --inset:polygon(0 0,calc(100% - 2px) 0,calc(100% - var(--slant) - 2px) 100%,0 100%)
+}
+body[data-comic-framing] .comic:is(.count-2,.count-3)>.scene:nth-child(2){
+ --outline:polygon(var(--slant) 0,100% 0,100% 100%,0 100%);
+ --inset:polygon(calc(var(--slant) + 2px) 0,100% 0,100% 100%,2px 100%)
+}
+body[data-comic-framing] .comic:is(.count-2,.count-3)>.scene:nth-child(-n+2)>.art{
+ clip-path:var(--outline)
+}
+body[data-comic-framing] .comic:is(.count-2,.count-3)>.scene:nth-child(-n+2)>.art img{
+ clip-path:var(--inset)
+}
+body[data-comic-framing] .comic:is(.count-2,.count-3)>.scene:first-child>.art{
+ right:calc(var(--slant) / -2)
+}
+body[data-comic-framing] .comic:is(.count-2,.count-3)>.scene:nth-child(2)>.art{
+ left:calc(var(--slant) / -2)
+}
+body[data-comic-framing] .comic:is(.count-2,.count-3)>.scene:first-child>.dialogues{
+ right:calc(3% + var(--slant) / 2)
+}
+body[data-comic-framing] .comic:is(.count-2,.count-3)>.scene:nth-child(2)>.dialogues{
+ left:calc(3% + var(--slant) / 2)
+}
+body[data-comic-framing] .comic.count-3>.scene:nth-child(3)>.art img{object-position:50% 32%}
+body[data-comic-framing] .comic:is(.count-2,.count-3) .scene .bubble{
+ max-width:100%;font-size:clamp(16px,1.55vw,28px);padding:clamp(7px,.85vw,17px) clamp(10px,1.1vw,22px)
+}
+body[data-comic-framing] .comic:is(.count-2,.count-3) .scene .bubble:only-child{max-width:min(91%,490px)}
+body[data-comic-framing] .comic:is(.count-2,.count-3) .scene .bubble small{
+ font-size:clamp(10px,.81vw,15px);margin-bottom:4px
+}
+body[data-comic-framing="opening-reply"] .comic.count-2>.scene:first-child>.dialogues,
+body[data-comic-framing="panorama-left"] .comic.count-3>.scene:nth-child(-n+2)>.dialogues{
+ top:4%;bottom:auto;align-items:flex-start
+}
+body[data-comic-framing="opening-reply"] .comic.count-2>.scene:first-child .bubble:after,
+body[data-comic-framing="panorama-left"] .comic.count-3>.scene:nth-child(-n+2) .bubble:after{
+ top:auto;bottom:-9px;transform:none
+}
+body[data-comic-framing="opening-reply"] .comic.count-2>.scene:nth-child(2){
+ /* Approved short lines are arranged top/bottom rather than in the same flex row. */
+ min-height:0!important
+}
+body[data-comic-framing="opening-reply"] .comic.count-2>.scene:nth-child(2)>.dialogues{
+ top:4%;bottom:4%;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between
+}
+body[data-comic-framing="opening-reply"] .comic.count-2>.scene:nth-child(2) .bubble{
+ flex:none;max-width:min(94%,470px)
+}
+body[data-comic-framing="opening-reply"] .comic.count-2>.scene:nth-child(2) .bubble:first-child:after{
+ top:auto;bottom:-9px;transform:none
+}
+body[data-comic-framing="opening-reply"] .comic.count-2>.scene:nth-child(2) .bubble:last-child{align-self:flex-end}
+body[data-comic-framing="panorama-left"] .comic.count-3>.scene:nth-child(2)>.art img{object-position:43% 43%}
+body[data-comic-framing="panorama-left"] .comic.count-3>.scene:nth-child(3)>.art img{object-position:50% 27%}
+body[data-comic-framing="panorama-left"] .comic.count-3>.scene:nth-child(3)>.dialogues{
+ justify-content:flex-start;right:59%
+}
+}
