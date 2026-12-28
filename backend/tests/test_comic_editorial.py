@@ -68,6 +68,8 @@ def test_selected_fields_only_exact_script_images_text_and_no_other_slide_change
     assert [row['slide'] for row in rows] == [2, 25]
     assert 'and (min-height:495px)' in rows[1]['html']
     assert 'object-view-box:inset(24% 1.5% 23% 2.5%)' in rows[1]['html']
+    assert 'object-view-box:inset(16% 1.5% 16% 1.5%)' in rows[1]['html']
+    assert 'object-fit:contain' in editorial.stylesheet()
     for row in rows:
         original = before['slides'][row['slide']-1]['elements'][0]['htmlContent']
         assert without_edit(row['html']) == original

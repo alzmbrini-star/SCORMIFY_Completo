@@ -44,7 +44,12 @@ body[data-comic-framing] .comic:is(.count-2,.count-3)>.scene:first-child>.dialog
 body[data-comic-framing] .comic:is(.count-2,.count-3)>.scene:nth-child(2)>.dialogues{
  left:calc(3% + var(--slant) / 2)
 }
-body[data-comic-framing] .comic.count-3>.scene:nth-child(3)>.art img{object-position:50% 32%}
+body[data-comic-framing] .comic.count-3>.scene:nth-child(3)>.art{
+ background:linear-gradient(115deg,#6d8985,#bed4cf 57%,#d6e5e3)
+}
+body[data-comic-framing] .comic.count-3>.scene:nth-child(3)>.art img{
+ object-fit:contain;object-position:center
+}
 body[data-comic-framing] .comic:is(.count-2,.count-3) .scene .bubble{
  max-width:100%;font-size:clamp(16px,1.55vw,28px);padding:clamp(7px,.85vw,17px) clamp(10px,1.1vw,22px)
 }
@@ -75,7 +80,6 @@ body[data-comic-framing="opening-reply"] .comic.count-2>.scene:nth-child(2) .bub
 }
 body[data-comic-framing="opening-reply"] .comic.count-2>.scene:nth-child(2) .bubble:last-child{align-self:flex-end}
 body[data-comic-framing="panorama-left"] .comic.count-3>.scene:nth-child(2)>.art img{object-position:43% 43%}
-body:is([data-comic-framing="panorama-left"],[data-comic-framing="panorama-crop"]) .comic.count-3>.scene:nth-child(3)>.art img{object-position:50% 27%}
 body:is([data-comic-framing="panorama-left"],[data-comic-framing="panorama-crop"]) .comic.count-3>.scene:nth-child(3)>.dialogues{
  justify-content:flex-start;right:59%
 }
@@ -98,6 +102,19 @@ body[data-comic-framing="panorama-crop"] .comic.count-3>.scene:nth-child(2)>.dia
 }
 body[data-comic-framing="panorama-crop"] .comic.count-3>.scene:nth-child(2) .bubble:after{
  top:-9px;bottom:auto;transform:rotate(180deg)
+}
+/* The panoramic strip is wider than the source drawing. Reserve a matte for
+   the dialogue instead of magnifying the figures to fill the strip. */
+body[data-comic-framing="panorama-crop"] .comic.count-3>.scene:nth-child(3)>.art img{
+ object-fit:contain;
+ object-view-box:inset(16% 1.5% 16% 1.5%);
+}
+@media (min-width:851px){
+ body[data-comic-framing="panorama-crop"] .comic.count-3>.scene:nth-child(3)>.art img{
+  width:auto!important;max-width:76%!important;height:100%!important;
+  aspect-ratio:2.12;margin-left:auto;object-position:right center;
+  mask-image:linear-gradient(to right,transparent,#000 7%)
+ }
 }
 @supports not (object-view-box:inset(2%)){
  body[data-comic-framing="panorama-crop"] .comic.count-3>.scene:nth-child(2)>.art img{
