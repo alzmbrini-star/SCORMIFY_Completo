@@ -1,7 +1,8 @@
-"""Visual-only compatibility for the HQ reader and legacy timeline cards."""
+"""Read-time compatibility for the HQ reader and legacy interactions."""
 import re
 
 from bs4 import BeautifulSoup
+from services.problem_map_display import upgrade_problem_map
 
 
 # Two panels on a banner must not inherit the three tracks used by four panels.
@@ -42,7 +43,7 @@ body:has(>.timeline){box-sizing:border-box;margin:0;min-height:100vh;display:gri
 
 
 def upgrade_display_html(document):
-    """Do not rewrite source text, scripts, panel positions, or stored projects."""
+    """Adapt legacy display content without writing to stored projects."""
     if not isinstance(document, str):
         return document
     if 'data-comic-reader="v4"' in document and 'id="comic-reader-v4"' in document:
@@ -53,6 +54,9 @@ def upgrade_display_html(document):
             return '<style id="comic-reader-v4">' + css + '\n' + TWO_PANEL_RULE + '</style>'
 
         return _READER.sub(fix_reader, document, count=1)
+    fixed_map = upgrade_problem_map(document)
+    if fixed_map != document:
+        return fixed_map
     # Scope to the old one-row template, not structured resources, vendor HTML,
     # or custom documents that merely mention a timeline in text or a script.
     if (_TIMELINE_ID in document or 'timeline-item' not in document or

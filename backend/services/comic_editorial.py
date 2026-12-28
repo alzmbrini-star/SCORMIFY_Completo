@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 DEFAULT = 'editorial'
+AGENT_BLEED = 'agent-bleed'
 PROFILES = {
     DEFAULT: 'Assimétrico automático',
     'whole-subjects': 'Dois quadros · imagem inteira, sem cortar personagens',
@@ -21,6 +22,8 @@ _BODY = re.compile(r'<body\b[^>]*\bdata-comic-reader="v4"[^>]*>')
 _FRAMING = re.compile(r' data-comic-framing="[^"]+"')
 _READER_STYLE = re.compile(r'<style id="comic-reader-v4">[\s\S]*?</style>')
 _EDITORIAL_STYLE = re.compile(r'<style id="comic-editorial-v1">[\s\S]*?</style>')
+_AGENT_STYLE = '<style id="comic-safe-bleed-style">'
+_AGENT_RUNTIME = '<script id="comic-safe-bleed-runtime">'
 
 
 class PanelCrop(BaseModel):
@@ -64,9 +67,19 @@ def stylesheet():
     return Path(__file__).with_name('comic_editorial.css').read_text(encoding='utf-8')
 
 
+@lru_cache(maxsize=2)
+def _agent_asset(suffix):
+    return Path(__file__).with_name(f'comic_safe_bleed.{suffix}').read_text(encoding='utf-8')
+
+
+def compose_agent(document):
+    """Default to edge-filled frames only when assembling a new comic."""
+    return compose(document, AGENT_BLEED)
+
+
 def compose(document, profile=DEFAULT, panels=None, *, left_weight=None, frame_height=None):
     """Only add/replace an allowlisted body attribute and a known stylesheet."""
-    if profile not in PROFILES:
+    if profile not in PROFILES and profile != AGENT_BLEED:
         raise ValueError('Composição desconhecida.')
     if document.startswith('__B64__:'):
         decoded = base64.b64decode(document[8:], validate=True).decode()
@@ -75,6 +88,9 @@ def compose(document, profile=DEFAULT, panels=None, *, left_weight=None, frame_h
     if not _BODY.search(document) or not _READER_STYLE.search(document):
         raise ValueError('Este slide não usa o leitor HQ compatível.')
     document = _BODY.sub(lambda m: _FRAMING.sub('', m[0][:-1]) + f' data-comic-framing="{profile}">', document, count=1)
+    if profile == AGENT_BLEED and _AGENT_RUNTIME not in document:
+        document = document.replace('</head>', _AGENT_STYLE + _agent_asset('css') + '</style></head>', 1)
+        document = document.replace('</body>', _AGENT_RUNTIME + _agent_asset('js') + '</script></body>', 1)
     css = stylesheet()
     if profile == 'full-bleed' and (left_weight is not None or frame_height is not None):
         left = 54 if left_weight is None else left_weight

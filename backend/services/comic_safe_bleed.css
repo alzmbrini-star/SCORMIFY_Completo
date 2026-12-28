@@ -1,0 +1,38 @@
+/* Default only on newly assembled Agent comics. Legacy profile pixels stay unchanged. */
+body[data-comic-framing="agent-bleed"] .scene>.art{
+ position:relative;inset:0;width:100%;height:100%;border:0;background:transparent;clip-path:none
+}
+body[data-comic-framing="agent-bleed"] .scene>.art img{
+ position:relative;z-index:1;object-fit:contain;object-position:center;clip-path:none
+}
+body[data-comic-framing="agent-bleed"] .scene>.art[data-bleed-ready] img{opacity:0}
+body[data-comic-framing="agent-bleed"] .comic-safe-bleed{
+ position:absolute;display:block;pointer-events:none;outline:2px solid #173a3d;outline-offset:-2px
+}
+body[data-comic-framing="agent-bleed"] .art:focus-within .comic-safe-bleed{
+ outline:4px solid #ed9e43;outline-offset:-4px
+}
+body[data-comic-framing="agent-bleed"] .comic-safe-bleed[data-lean="right"]{
+ clip-path:polygon(0 0,100% 0,calc(100% - var(--bleed-slope)) 100%,0 100%)
+}
+body[data-comic-framing="agent-bleed"] .comic-safe-bleed[data-lean="left"]{
+ clip-path:polygon(var(--bleed-slope) 0,100% 0,100% 100%,0 100%)
+}
+body[data-comic-framing="agent-bleed"] .comic>.scene[data-balloon-anchor][data-safe-speech]>.dialogues{
+ top:auto;bottom:var(--bleed-bottom);left:var(--bleed-left);right:var(--bleed-right);
+ justify-content:center;align-items:flex-end
+}
+body[data-comic-framing="agent-bleed"] .comic>.scene .bubble{
+ font-size:clamp(14px,1.25vw,24px);padding:clamp(7px,.8vw,14px) clamp(10px,1vw,18px)
+}
+@media(min-width:851px){
+ body[data-comic-framing="agent-bleed"] .scene>.art{position:absolute}
+ body[data-comic-framing="agent-bleed"] .comic:is(.count-2,.count-3)>.scene:nth-child(-n+2)>.art,
+ body[data-comic-framing="agent-bleed"] .comic:is(.count-2,.count-3)>.scene:nth-child(-n+2)>.art img{
+  inset:0;clip-path:none
+ }
+}
+@media(max-width:850px){
+ body[data-comic-framing="agent-bleed"] .scene>.art{aspect-ratio:4/3}
+ body[data-comic-framing="agent-bleed"] .scene{border:0;background:transparent}
+}

@@ -52,7 +52,10 @@ def without_edit(html):
 def test_new_agent_uses_editorial_grid_without_changing_story_or_quiz(count):
     spec, urls = source(count)
     result = agent_render(spec, 'Título', urls, explanation_html='<p>Explicação original.</p>')
-    assert 'data-comic-framing="editorial"' in result and 'comic-editorial-v1' in result
+    assert 'data-comic-framing="agent-bleed"' in result and 'comic-editorial-v1' in result
+    assert 'comic-safe-bleed-runtime' in result and 'comic-safe-bleed-style' in result
+    assert editorial.compose_agent(result) == result
+    assert 'comic-safe-bleed-runtime' not in fixture_course()['slides'][1]['elements'][0]['htmlContent']
     assert 'editorial?1.55:2.8' in result
     assert result.count('class="scene"') == count
     assert 'Explicação original.' in result

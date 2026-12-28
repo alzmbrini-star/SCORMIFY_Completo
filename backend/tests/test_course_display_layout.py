@@ -18,6 +18,20 @@ from tests.test_comic_reader import lesson
 
 
 TIMELINE_ID = 'scormify-timeline-cards-v1'
+MAP_ID = 'scormify-problem-map-v1'
+
+
+def problem_map():
+    nodes = ''.join(
+        f"<circle class='node' cx='{x}' cy='{y}' r='30'></circle><text x='{x}' y='{y}' "
+        f"text-anchor='middle' dominant-baseline='middle'>{label}</text>"
+        for label, x, y in [('Problema',480,270),('Causa',380,150),('Impacto',580,150),('Contexto',480,400)])
+    return ("<!doctype html><html><head><style>.node{fill:#e0f7fa;stroke:#006064}</style></head>"
+            "<body><svg width='960' height='540'><g class='nodes'>" + nodes + "</g>"
+            "<text class='details' x='60' y='500'>Clique nos nós para explorar detalhes sobre cada aspecto "
+            "da definição de problemas.</text></svg><script>document.querySelectorAll('.node').forEach(function(node)"
+            "{node.onclick = function(){alert('Detalhes do ' + this.querySelector('text').textContent);}});"
+            "</script></body></html>")
 
 
 def sources():
@@ -38,7 +52,8 @@ def project():
     slides = [{'id': str(i), 'title': title, 'order': i, 'width': 1920, 'height': height,
                'elements': [{'type': 'html', 'width': 1920, 'height': height, 'x': 0, 'y': 0,
                              'htmlDisplayMode': 'page', 'htmlContent': page}]}
-              for i, (title, height, page) in enumerate((('História', 1080, reader), ('Sequência', 820, timeline)))]
+              for i, (title, height, page) in enumerate(
+                  (('História', 1080, reader), ('Sequência', 820, timeline), ('Mapa', 820, problem_map())))]
     return {'id': 'p', 'name': 'Verificação local', 'enableVlibras': False, 'course': {'slides': slides}}
 
 
@@ -64,6 +79,21 @@ def test_timeline_changes_only_compatible_styles_not_markup_or_scripts():
         assert upgrade_display_html(protected) == protected
 
 
+def test_map_fixes_only_the_legacy_stub():
+    raw = problem_map()
+    updated = upgrade_display_html(raw)
+    assert MAP_ID in updated and 'alert(' not in updated
+    assert upgrade_display_html(updated) == updated
+    doc = BeautifulSoup(updated, 'html.parser')
+    buttons = doc.select('svg g[role=button][tabindex="0"]')
+    assert [node['aria-label'] for node in buttons] == ['Problema', 'Causa', 'Impacto', 'Contexto']
+    assert all(node['data-detail'] and node.circle and node.text == node['aria-label'] for node in buttons)
+    assert doc.select_one('aside[role=status]')
+    for protected in (raw.replace('.node\'','button\''), raw.replace('>Causa<','>Outra causa<'),
+                      raw.replace('width=\'960\'', 'width=\'1000\''), raw.replace('alert(', 'customDetails(')):
+        assert upgrade_display_html(protected) == protected
+
+
 @pytest.mark.asyncio
 async def test_editor_route_adjusts_returned_html_without_a_save(monkeypatch):
     from routes import projects_crud
@@ -74,7 +104,8 @@ async def test_editor_route_adjusts_returned_html_without_a_save(monkeypatch):
     monkeypatch.setattr(projects_crud, 'update_project', save)
     response = await projects_crud.get_project('p', {'user_id': 'editor'})
     assert response['course'] == upgrade_course_display(p['course'])
-    assert len(response['course']['slides']) == 2
+    assert len(response['course']['slides']) == 3
+    assert MAP_ID in response['course']['slides'][2]['elements'][0]['htmlContent']
     assert p == before
     save.assert_not_awaited()
 
@@ -89,6 +120,7 @@ async def test_new_exports_use_the_same_grid_for_existing_projects(tmp_path):
     docs = [base64.b64decode(value).decode() for value in re.findall(r'__B64__:([A-Za-z0-9+/=]+)', html)]
     assert any(TWO_PANEL_RULE in d and 'id="feedback"' in d for d in docs)
     assert any(TIMELINE_ID in d and 'classList.toggle("active")' in d for d in docs)
+    assert any(MAP_ID in d and 'alert(' not in d for d in docs)
     package = export_scorm_package(Project(**p), str(tmp_path), str(tmp_path))
     with zipfile.ZipFile(package) as archive:
         data = json.loads(archive.read('course.json'))
@@ -96,4 +128,5 @@ async def test_new_exports_use_the_same_grid_for_existing_projects(tmp_path):
     decoded = [base64.b64decode(d[8:]).decode() if d.startswith('__B64__:') else d for d in scorm_docs]
     assert TWO_PANEL_RULE in decoded[0] and 'id="feedback"' in decoded[0]
     assert TIMELINE_ID in decoded[1] and 'classList.toggle("active")' in decoded[1]
+    assert MAP_ID in decoded[2] and 'alert(' not in decoded[2]
     assert p == before
