@@ -40,7 +40,7 @@ def fixture_course():
 
 def selection():
     return editorial.Selection(rows=[editorial.Choice(slideId='2', profile='opening-reply'),
-                                     editorial.Choice(slideId='25', profile='panorama-left')])
+                                     editorial.Choice(slideId='25', profile='panorama-crop')])
 
 
 def without_edit(html):
@@ -52,6 +52,7 @@ def test_new_agent_uses_editorial_grid_without_changing_story_or_quiz(count):
     spec, urls = source(count)
     result = agent_render(spec, 'Título', urls, explanation_html='<p>Explicação original.</p>')
     assert 'data-comic-framing="editorial"' in result and 'comic-editorial-v1' in result
+    assert 'editorial?1.55:2.8' in result
     assert result.count('class="scene"') == count
     assert 'Explicação original.' in result
     data, _ = json.JSONDecoder().raw_decode(result.split('const questions=', 1)[1])
@@ -65,6 +66,8 @@ def test_selected_fields_only_exact_script_images_text_and_no_other_slide_change
     fields, rows = editorial.placements(course, selection())
     assert list(fields) == ['course.slides.1.elements.0.htmlContent', 'course.slides.24.elements.0.htmlContent']
     assert [row['slide'] for row in rows] == [2, 25]
+    assert 'and (min-height:495px)' in rows[1]['html']
+    assert 'object-view-box:inset(24% 1.5% 23% 2.5%)' in rows[1]['html']
     for row in rows:
         original = before['slides'][row['slide']-1]['elements'][0]['htmlContent']
         assert without_edit(row['html']) == original
@@ -129,7 +132,7 @@ async def test_html_and_scorm_keep_editorial_style_and_feedback(tmp_path):
     package = export_scorm_package(Project(**p), str(tmp_path), str(tmp_path))
     with zipfile.ZipFile(package) as archive:
         slides = json.loads(archive.read('course.json'))['slides']
-    for index, profile in ((1, 'opening-reply'), (24, 'panorama-left')):
+    for index, profile in ((1, 'opening-reply'), (24, 'panorama-crop')):
         html = slides[index]['elements'][0]['htmlContent']
         if html.startswith('__B64__:'):
             html = base64.b64decode(html[8:]).decode()

@@ -53,11 +53,11 @@ body[data-comic-framing] .comic:is(.count-2,.count-3) .scene .bubble small{
  font-size:clamp(10px,.81vw,15px);margin-bottom:4px
 }
 body[data-comic-framing="opening-reply"] .comic.count-2>.scene:first-child>.dialogues,
-body[data-comic-framing="panorama-left"] .comic.count-3>.scene:nth-child(-n+2)>.dialogues{
+body:is([data-comic-framing="panorama-left"],[data-comic-framing="panorama-crop"]) .comic.count-3>.scene:nth-child(-n+2)>.dialogues{
  top:4%;bottom:auto;align-items:flex-start
 }
 body[data-comic-framing="opening-reply"] .comic.count-2>.scene:first-child .bubble:after,
-body[data-comic-framing="panorama-left"] .comic.count-3>.scene:nth-child(-n+2) .bubble:after{
+body:is([data-comic-framing="panorama-left"],[data-comic-framing="panorama-crop"]) .comic.count-3>.scene:nth-child(-n+2) .bubble:after{
  top:auto;bottom:-9px;transform:none
 }
 body[data-comic-framing="opening-reply"] .comic.count-2>.scene:nth-child(2){
@@ -75,8 +75,35 @@ body[data-comic-framing="opening-reply"] .comic.count-2>.scene:nth-child(2) .bub
 }
 body[data-comic-framing="opening-reply"] .comic.count-2>.scene:nth-child(2) .bubble:last-child{align-self:flex-end}
 body[data-comic-framing="panorama-left"] .comic.count-3>.scene:nth-child(2)>.art img{object-position:43% 43%}
-body[data-comic-framing="panorama-left"] .comic.count-3>.scene:nth-child(3)>.art img{object-position:50% 27%}
-body[data-comic-framing="panorama-left"] .comic.count-3>.scene:nth-child(3)>.dialogues{
+body:is([data-comic-framing="panorama-left"],[data-comic-framing="panorama-crop"]) .comic.count-3>.scene:nth-child(3)>.art img{object-position:50% 27%}
+body:is([data-comic-framing="panorama-left"],[data-comic-framing="panorama-crop"]) .comic.count-3>.scene:nth-child(3)>.dialogues{
  justify-content:flex-start;right:59%
 }
+}
+@media (min-width:851px) and (min-height:495px){
+ /* This reviewed preset admits one short balloon per scene. The legacy
+    2.8x height heuristic must not turn its panorama into another page. */
+ body:is([data-comic-framing="panorama-left"],[data-comic-framing="panorama-crop"]) .comic.count-3>.scene{min-height:0!important}
+}
+/* Explicit view-only crop of the middle illustration. Its authored empty
+   strips stay out of the frame; .full-art still loads the whole original. */
+body[data-comic-framing="panorama-crop"] .comic.count-3>.scene:nth-child(2)>.art img{
+ object-view-box:inset(24% 1.5% 23% 2.5%);object-position:66% 50%
+}
+body[data-comic-framing="panorama-crop"] .comic.count-3>.scene:nth-child(2)>.dialogues{
+ top:auto;bottom:4%;justify-content:flex-end;align-items:flex-end
+}
+body[data-comic-framing="panorama-crop"] .comic.count-3>.scene:nth-child(2)>.dialogues>.bubble:only-child{
+ max-width:min(64%,365px)
+}
+body[data-comic-framing="panorama-crop"] .comic.count-3>.scene:nth-child(2) .bubble:after{
+ top:-9px;bottom:auto;transform:rotate(180deg)
+}
+@supports not (object-view-box:inset(2%)){
+ body[data-comic-framing="panorama-crop"] .comic.count-3>.scene:nth-child(2)>.art img{
+  transform:scale(1.86);transform-origin:63% 51%;clip-path:none
+ }
+}
+@media (max-width:850px){
+ body[data-comic-framing="panorama-crop"] .comic.count-3>.scene:nth-child(2)>.art{aspect-ratio:1.75}
 }

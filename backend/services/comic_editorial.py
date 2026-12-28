@@ -13,6 +13,7 @@ PROFILES = {
     DEFAULT: 'Assimétrico automático',
     'opening-reply': 'Dois quadros · fala no alto e réplica abaixo',
     'panorama-left': 'Três quadros · fechamento panorâmico à esquerda',
+    'panorama-crop': 'Três quadros · panorâmica com recorte da lembrança',
 }
 _BODY = re.compile(r'<body\b[^>]*\bdata-comic-reader="v4"[^>]*>')
 _FRAMING = re.compile(r' data-comic-framing="[^"]+"')
@@ -23,7 +24,7 @@ _EDITORIAL_STYLE = re.compile(r'<style id="comic-editorial-v1">[\s\S]*?</style>'
 class Choice(BaseModel):
     model_config = ConfigDict(extra='forbid')
     slideId: str = Field(min_length=1, max_length=200)
-    profile: Literal['editorial', 'opening-reply', 'panorama-left']
+    profile: Literal['editorial', 'opening-reply', 'panorama-left', 'panorama-crop']
 
 
 class Selection(BaseModel):
@@ -77,7 +78,7 @@ def compatibility(document):
     if list(map(len, lines)) == [1, 2] and all(len(b.get_text(strip=True)) <= 112 for panel in lines for b in panel):
         available.append('opening-reply')
     if list(map(len, lines)) == [1, 1, 1] and all(len(b.get_text(strip=True)) <= 140 for panel in lines for b in panel):
-        available.append('panorama-left')
+        available.extend(('panorama-left', 'panorama-crop'))
     current = _FRAMING.search(match[0])
     return {'panels': len(scenes), 'profiles': [{'id': k, 'label': PROFILES[k]} for k in available],
             'current': current[0].split('"')[1] if current else None}

@@ -6,7 +6,15 @@ document.querySelectorAll('.art img').forEach(image=>{
  image.addEventListener('click',open);image.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();open();}});
 });
 document.getElementById('close-art').addEventListener('click',()=>artDialog.close());
-function fitBalloons(){document.querySelectorAll('.scene').forEach(scene=>{const group=scene.querySelector('.dialogues');if(!group)return;scene.style.minHeight=Math.max(160,group.scrollHeight*2.8)+'px';});}
+function fitBalloons(){
+ const editorial=document.body.hasAttribute('data-comic-framing')&&innerWidth>850;
+ document.querySelectorAll('.scene').forEach(scene=>{
+  const group=scene.querySelector('.dialogues');if(!group)return;
+  // Editorial rows have dedicated space above/below the dialogue. Still let
+  // genuinely long copy split into a new reading page instead of clipping.
+  scene.style.minHeight=Math.max(160,group.scrollHeight*(editorial?1.55:2.8))+'px';
+ });
+}
 const previous=document.getElementById('previous'),next=document.getElementById('next'),reading=document.getElementById('reading');
 let current=0;
 function fitStory(screen){
